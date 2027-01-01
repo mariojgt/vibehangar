@@ -3,6 +3,9 @@ import { ApiError } from '../../shared/api.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 
+/** Where this vault is served: empty for a private server, /v/<name> on a hosted one. */
+export const BASE = location.pathname.replace(/\/[^/]*$/, '')
+
 /** The decrypted vault lives only in this module's memory. Locking or reloading drops it. */
 let vault: Vault | null = null
 let version = 0
@@ -11,6 +14,8 @@ const emit = () => {
   version++
   for (const f of subs) f()
 }
+/** Redraws after a change that did not go through `act`. */
+export const redraw = emit
 const subscribe = (f: () => void) => {
   subs.add(f)
   return () => void subs.delete(f)

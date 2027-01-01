@@ -6,17 +6,20 @@ import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
 import { PROVIDERS, providerForKey } from '../../../shared/providers.ts'
+import { appLive } from '../../../shared/live.ts'
 import { appMonthly, costReport, money } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
 import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
+import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
+import { ReleasesTab } from './releases.tsx'
 
-const TABS = { map: 'Map', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
+const TABS = { map: 'Map', releases: 'Releases', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
 type Tab = keyof typeof TABS
 
 export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
@@ -33,6 +36,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     files: d.files.filter((f) => f.appId === app.id).length,
     tasks: d.tasks.filter((t) => t.appId === app.id && !t.done).length,
   }
+  const live = appLive(d, app.id)
   const site = d.environments.find((e) => e.appId === app.id && e.type === 'production' && e.url)?.url
   return (
     <div className="brand" style={brandVar(appColor(app))}>
@@ -45,6 +49,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
           <p className="mt-1 text-ink2">{[app.description, app.stack?.join(', ')].filter(Boolean).join('. ') || 'No description yet.'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {live.rows.length > 0 && <a href={`#/apps/${app.slug}/releases`} className="mr-2 rounded-lg px-1 py-2 underline-offset-3 hover:underline"><AppState x={live} /></a>}
           <p className="mr-2 text-right leading-tight"><span className="font-display text-[1.5rem] font-semibold tracking-[-0.02em] tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2"> a month</span></p>
           {site && <LinkButton href={site} icon={ExternalLink}>Open site</LinkButton>}
           {app.repos?.[0] && <LinkButton href={app.repos[0].url} icon={FolderGit2}>Code</LinkButton>}
@@ -62,6 +67,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     </div>
     <div className="mx-auto max-w-[1380px] px-5 pt-6 pb-16 sm:px-8">
       {current === 'map' && <MapTab app={app} d={d} />}
+      {current === 'releases' && <ReleasesTab app={app} d={d} />}
       {current === 'setup' && <SetupTab app={app} d={d} />}
       {current === 'variables' && <VariablesTab app={app} d={d} />}
       {current === 'services' && <ServicesTab app={app} d={d} />}
@@ -289,7 +295,7 @@ function Compare({ envs, d }: { envs: Rec<Environment>[]; d: Data }) {
   const has = new Map(envs.map((e) => [e.id, new Set(variables(d, e.id).map((s) => s.key))]))
   const keys = [...new Set(envs.flatMap((e) => [...has.get(e.id)!]))].sort()
   return (
-    <Card flush className="overflow-x-auto">
+    <Card flush className="relative overflow-x-auto">
       <table className="w-full text-left">
         <thead><tr className="border-b border-line">{['Variable', ...envs.map((e) => e.name)].map((h, i) => <th key={i} className="px-5 py-3 font-medium whitespace-nowrap text-ink2">{h}</th>)}</tr></thead>
         <tbody>

@@ -7,6 +7,7 @@
 | App, service and domain names, costs, notes, links, tasks | Number of records, their size and when they changed |
 | Variable names and values | Token names, access levels and last use |
 | File names and contents | Activity log: which token touched which record id |
+| Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
 
 Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
@@ -31,6 +32,19 @@ flowchart TD
 - The password, recovery key and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
 - A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check.
 - The client refuses password settings below a safe minimum, so a hostile server cannot ask for an easy-to-guess sign-in value.
+
+## Connected accounts
+
+- Tokens for GitHub, Vercel, Netlify, AWS and Sentry are stored in the secret slot, like the value of a variable.
+- The browser, command line or MCP server on your computer calls the provider directly. The App Tracker server never receives a token or an answer in readable form.
+- The web app's content policy allows requests to those providers' API addresses and nothing else, which also limits where injected code could send data.
+- AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
+- App Tracker only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
+- An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
+
+## Several vaults on one server
+
+With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and failed-password limit. A session or token from one vault is refused by every other. Invitations are stored hashed. See [Hosting](HOSTING.md) for what the operator can see.
 
 ## What it protects against
 

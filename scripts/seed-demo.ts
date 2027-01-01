@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { createApp } from '../server/app.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { addDemoData, PASSWORD } from './demo-data.ts'
+import { addDemoLive } from './demo-live.ts'
+import { addDemoHistory } from './demo-history.ts'
 
 const port = Number(process.env.PORT || 7430)
 const url = `http://localhost:${port}`
@@ -17,8 +19,10 @@ await new Promise<void>((r) => server.listen(port, '127.0.0.1', r))
 
 const { vault } = await createVault(url, 'demo', PASSWORD)
 await addDemoData(vault)
+await addDemoLive(vault)
 
-const token = await createToken(vault, 'Claude Code', { write: true, secrets: 'use' }, null)
+const token = await createToken(vault, 'Claude Code', { write: true, secrets: 'use' }, Date.now() + 24 * 86400000)
+addDemoHistory(app.db, vault)
 console.log(`Demo running at ${url}\nPassword: ${PASSWORD}`)
 if (process.env.SHOW_TOKEN) console.log(`Token: ${token}`)
 

@@ -129,7 +129,85 @@ export interface Settings {
   lastBackupAt?: number
 }
 
-export type Entity = App | Environment | Service | Domain | Secret | FileEntry | Task | Settings
+// ---- accounts at other providers, and what was last read from them
+
+export type LinkProvider = 'github' | 'vercel' | 'netlify' | 'aws' | 'sentry'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'vercel', 'netlify', 'aws', 'sentry']
+/** A connected account. Its token is in the secret slot, like the value of a variable. */
+export interface Connection {
+  kind: 'connection'
+  provider: LinkProvider
+  name: string
+  /** A team or organization, when the token can see several. */
+  scope?: string
+  /** The service whose price this account pays. */
+  serviceId?: string
+  /** Keep that price equal to the last full month. */
+  updatePrice?: boolean
+  /** Project id to app id, where the user chose it. null means "not one of my apps". */
+  projects: Record<string, string | null>
+}
+export type RunState = 'ok' | 'failed' | 'running' | 'stopped'
+export type AlertLevel = 'critical' | 'high' | 'medium' | 'low'
+export interface LiveRun { state: RunState; at: number; title?: string; branch?: string; url?: string }
+export interface LiveProject {
+  id: string
+  name: string
+  url?: string
+  adminUrl?: string
+  repo?: string
+  description?: string
+  stack?: string
+  private?: boolean
+  fork?: boolean
+  updatedAt?: number
+  domains?: string[]
+  deploy?: LiveRun
+  check?: LiveRun
+  pulls?: number
+  issues?: number
+  alerts?: Record<AlertLevel, number>
+  errors?: { open: number; events: number; users: number }
+}
+export interface LiveEvent {
+  type: 'deploy' | 'push' | 'error'
+  state?: RunState
+  at: number
+  projectId: string
+  title: string
+  branch?: string
+  url?: string
+  preview?: boolean
+  count?: number
+}
+export interface LiveCost {
+  /** YYYY-MM */
+  month: string
+  currency: string
+  total: number
+  items: { name: string; amount: number }[]
+  projects: { id: string; amount: number }[]
+}
+export interface LiveAlert { projectId: string; level: AlertLevel; package: string; ecosystem: string; title: string; fixedIn?: string; url: string; at: number }
+/** Replaced on every refresh, so older versions are not kept. */
+export interface Live {
+  kind: 'live'
+  connectionId: string
+  /** When it was last read, and when a refresh last failed. */
+  at: number
+  error?: string
+  failedAt?: number
+  account: string
+  plan?: string
+  notes: string[]
+  projects: LiveProject[]
+  events: LiveEvent[]
+  costs: LiveCost[]
+  domains: { name: string; expiresOn?: string; autoRenew?: boolean; registrar?: string }[]
+  alerts: LiveAlert[]
+}
+
+export type Entity = App | Environment | Service | Domain | Secret | FileEntry | Task | Settings | Connection | Live
 export type Kind = Entity['kind']
 export type Rec<T extends Entity = Entity> = T & { id: string; rev: number; updatedAt: number; hasSecret: boolean }
 
@@ -145,6 +223,8 @@ export interface Data {
   secrets: Rec<Secret>[]
   files: Rec<FileEntry>[]
   tasks: Rec<Task>[]
+  connections: Rec<Connection>[]
+  live: Rec<Live>[]
   settings: Settings
 }
 
@@ -152,7 +232,7 @@ const envRank: Record<EnvType, number> = { production: 0, staging: 1, local: 2, 
 
 export function toData(records: Iterable<Rec>): Data {
   const d: Data = {
-    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], settings: DEFAULT_SETTINGS,
+    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], connections: [], live: [], settings: DEFAULT_SETTINGS,
   }
   for (const r of records) {
     if (r.kind === 'app') d.apps.push(r)
@@ -162,6 +242,8 @@ export function toData(records: Iterable<Rec>): Data {
     else if (r.kind === 'secret') d.secrets.push(r)
     else if (r.kind === 'file') d.files.push(r)
     else if (r.kind === 'task') d.tasks.push(r)
+    else if (r.kind === 'connection') d.connections.push(r)
+    else if (r.kind === 'live') d.live.push(r)
     else if (r.kind === 'settings') d.settings = { ...DEFAULT_SETTINGS, ...r }
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
@@ -169,6 +251,7 @@ export function toData(records: Iterable<Rec>): Data {
   d.services.sort(byName)
   d.domains.sort(byName)
   d.files.sort(byName)
+  d.connections.sort(byName)
   d.environments.sort((a, b) => envRank[a.type] - envRank[b.type] || byName(a, b))
   d.secrets.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key))
   d.tasks.sort((a, b) => Number(a.done) - Number(b.done) || b.createdAt - a.createdAt)

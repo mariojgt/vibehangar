@@ -55,6 +55,12 @@ export async function unlockWithRecovery(base: string, recoveryKey: string): Pro
   return login(base, 'recovery', auth, wrapKey)
 }
 
+/** Shows the server that someone knows the password, without sending it. */
+export async function passwordProof(vault: Vault, password: string): Promise<string> {
+  const s = await getStatus(vault.api.base)
+  return (await fromPassword(password, s.salt!, s.kdf!)).auth
+}
+
 /** `current` is not needed right after signing in with the recovery key. */
 export async function changePassword(vault: Vault, current: string | null, next: string): Promise<void> {
   const s = await getStatus(vault.api.base)

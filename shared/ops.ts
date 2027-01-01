@@ -147,5 +147,6 @@ export async function deleteRecord(vault: Vault, id: string): Promise<void> {
   if (r.kind === 'app') return deleteApp(vault, id)
   if (r.kind === 'environment') return deleteEnvironment(vault, id)
   if (r.kind === 'service') return deleteService(vault, id)
+  if (r.kind === 'connection') return void (await vault.commit([{ remove: id }, ...vault.data.live.filter((l) => l.connectionId === id).map((l) => ({ remove: l.id }))]))
   await vault.commit([{ remove: id }])
 }

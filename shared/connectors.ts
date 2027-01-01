@@ -1,0 +1,371 @@
+import type { AlertLevel, LinkProvider, Live, LiveCost, LiveEvent, LiveProject, RunState } from './model.ts'
+import { repoUrl } from './model.ts'
+
+/**
+ * Reads accounts at other providers. This runs where the vault is unlocked (the browser, the CLI or the MCP server)
+ * and talks to the provider directly, so the App Tracker server never sees a token. Nothing here changes anything there.
+ */
+
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', vercel: 'Vercel', netlify: 'Netlify', aws: 'AWS', sentry: 'Sentry' }
+/** The only hosts the web app may contact besides its own server. */
+export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io']
+
+export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts'>
+interface Ctx {
+  name: string
+  fetch: typeof fetch
+  now: number
+  /** A team, organization or account name. */
+  scope?: string
+  before?: Live
+}
+
+class Refused extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function call(c: Ctx, url: string, init: RequestInit = {}): Promise<Response> {
+  let res: Response
+  try {
+    res = await c.fetch(url, { ...init, signal: AbortSignal.timeout(30000), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  } catch {
+    throw new Refused(0, `Could not reach ${c.name}. Check your internet connection and try again.`)
+  }
+  if (res.ok) return res
+  const body = await res.text().catch(() => '')
+  if (res.status === 429 || /rate limit/i.test(body)) throw new Refused(429, `${c.name} asks to wait before trying again.`)
+  if (res.status === 401 || /"invalidToken":\s*true|UnrecognizedClient|InvalidSignature|SignatureDoesNotMatch|InvalidClientTokenId/.test(body)) throw new Refused(401, `${c.name} did not accept this token. It may have expired or been revoked.`)
+  if (res.status === 403 || /AccessDenied/.test(body)) throw new Refused(403, `This token is not allowed to read that from ${c.name}.`)
+  throw new Refused(res.status, `${c.name} answered with an error (${res.status}).`)
+}
+const json = async <T>(c: Ctx, url: string, init?: RequestInit): Promise<T> => (await (await call(c, url, init)).json()) as T
+
+const empty = (account: string): LiveResult => ({ account, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] })
+/** For parts that are nice to have: a missing permission becomes a note instead of a failed refresh. */
+async function optional<T>(out: LiveResult, note: string, fn: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await fn()
+  } catch (e) {
+    if (e instanceof Refused && e.status === 401) throw e
+    if (!out.notes.includes(note)) out.notes.push(note)
+    return undefined
+  }
+}
+
+const cut = (s: string | null | undefined, n = 120): string | undefined => (s ? (s.length > n ? `${s.slice(0, n - 1)}…` : s).split('\n')[0] : undefined)
+const time = (s: string | number | null | undefined): number | undefined => {
+  const t = typeof s === 'number' ? s : s ? Date.parse(s) : NaN
+  return Number.isFinite(t) ? t : undefined
+}
+const day = (t: number) => new Date(t).toISOString().slice(0, 10)
+/** First day of the month, `back` months ago. */
+export const monthStart = (now: number, back = 0): string => {
+  const d = new Date(now)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)
+}
+
+/** Adds up charges per month, by what was used and by project. */
+class Ledger {
+  private months = new Map<string, { items: Map<string, number>; projects: Map<string, number> }>()
+  private currency: string
+  constructor(currency: string) {
+    this.currency = currency
+  }
+  add(month: string, item: string, amount: number, project?: string): void {
+    if (!Number.isFinite(amount)) return
+    const m = this.months.get(month) ?? { items: new Map<string, number>(), projects: new Map<string, number>() }
+    this.months.set(month, m)
+    m.items.set(item, (m.items.get(item) ?? 0) + amount)
+    if (project) m.projects.set(project, (m.projects.get(project) ?? 0) + amount)
+  }
+  /** Keeps older months that were read before. */
+  result(before: LiveCost[] = []): LiveCost[] {
+    const cents = (n: number) => Math.round(n * 100) / 100
+    const mine = [...this.months].map(([month, m]): LiveCost => {
+      const items = [...m.items].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount)
+      const rest = items.splice(9).reduce((n, x) => n + x.amount, 0)
+      if (cents(rest)) items.push({ name: 'Everything else', amount: rest })
+      const total = cents([...m.items.values()].reduce((a, b) => a + b, 0))
+      return {
+        month, currency: this.currency, total, items: items.map((x) => ({ ...x, amount: cents(x.amount) })).filter((x) => x.amount),
+        projects: [...m.projects].map(([id, amount]) => ({ id, amount: cents(amount) })).filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 60),
+      }
+    })
+    const have = new Set(mine.map((m) => m.month))
+    return [...before.filter((m) => !have.has(m.month)), ...mine].sort((a, b) => a.month.localeCompare(b.month)).slice(-24)
+  }
+}
+
+// ------------------------------------------------------------------ GitHub
+
+const REPOS = `query($login:String!,$after:String){ repositoryOwner(login:$login){ __typename login
+  repositories(first:50,after:$after,ownerAffiliations:[OWNER],isArchived:false,orderBy:{field:PUSHED_AT,direction:DESC}){ pageInfo{hasNextPage endCursor}
+  nodes{ nameWithOwner url isPrivate isFork pushedAt description homepageUrl primaryLanguage{name} issues(states:OPEN){totalCount} pullRequests(states:OPEN){totalCount}
+    defaultBranchRef{ name target{ ... on Commit { messageHeadline committedDate url statusCheckRollup{state} } } }
+    vulnerabilityAlerts(first:25,states:OPEN){ totalCount nodes{ number createdAt securityVulnerability{ severity package{name ecosystem} firstPatchedVersion{identifier} } securityAdvisory{summary} } } } } } }`
+interface GhRepo {
+  nameWithOwner: string; url: string; isPrivate: boolean; isFork: boolean; pushedAt: string | null; description: string | null; homepageUrl: string | null
+  primaryLanguage: { name: string } | null; issues: { totalCount: number } | null; pullRequests: { totalCount: number } | null
+  defaultBranchRef: { name: string; target: { messageHeadline?: string; committedDate?: string; url?: string; statusCheckRollup?: { state: string } | null } | null } | null
+  vulnerabilityAlerts: { totalCount: number; nodes: { number: number; createdAt: string; securityVulnerability: { severity: string; package: { name: string; ecosystem: string }; firstPatchedVersion: { identifier: string } | null } | null; securityAdvisory: { summary: string } | null }[] } | null
+}
+const GH_STATE: Record<string, RunState> = { SUCCESS: 'ok', FAILURE: 'failed', ERROR: 'failed', PENDING: 'running', EXPECTED: 'running' }
+const SEVERITY: Record<string, AlertLevel> = { CRITICAL: 'critical', HIGH: 'high', MODERATE: 'medium', LOW: 'low' }
+
+async function github(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+  const me = await json<{ login: string; plan?: { name: string } }>(c, 'https://api.github.com/user', { headers })
+  const login = c.scope || me.login
+  const out = empty(login)
+  if (!c.scope && me.plan) out.plan = me.plan.name[0]!.toUpperCase() + me.plan.name.slice(1)
+
+  const repos: GhRepo[] = []
+  let organization = false
+  let after: string | null = null
+  const blocked = new Set<string>()
+  for (let page = 0; page < 4; page++) {
+    const r: { data?: { repositoryOwner: { __typename: string; repositories: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: (GhRepo | null)[] } } | null }; errors?: { message: string; path?: (string | number)[] }[] } =
+      await json(c, 'https://api.github.com/graphql', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: REPOS, variables: { login, after } }) })
+    for (const e of r.errors ?? []) for (const p of e.path ?? []) if (typeof p === 'string') blocked.add(p)
+    const owner = r.data?.repositoryOwner
+    if (!owner) throw new Refused(404, r.errors?.[0]?.message && !r.data ? `GitHub answered: ${cut(r.errors[0].message)}` : `GitHub has no account called "${login}", or this token cannot see it.`)
+    organization = owner.__typename === 'Organization'
+    repos.push(...owner.repositories.nodes.filter((x) => x !== null))
+    if (!owner.repositories.pageInfo.hasNextPage) break
+    after = owner.repositories.pageInfo.endCursor
+  }
+  if (blocked.has('vulnerabilityAlerts')) out.notes.push('Security alerts could not be read for every repository. Give the token "Dependabot alerts: Read".')
+
+  for (const r of repos) {
+    const commit = r.defaultBranchRef?.target
+    const check = commit?.statusCheckRollup ? GH_STATE[commit.statusCheckRollup.state] : undefined
+    const alerts = { critical: 0, high: 0, medium: 0, low: 0 }
+    for (const a of r.vulnerabilityAlerts?.nodes ?? []) {
+      const v = a.securityVulnerability
+      if (!v) continue
+      const level = SEVERITY[v.severity] ?? 'low'
+      alerts[level]++
+      out.alerts.push({ projectId: r.nameWithOwner, level, package: v.package.name, ecosystem: v.package.ecosystem.toLowerCase(), title: cut(a.securityAdvisory?.summary) ?? 'Known vulnerability', fixedIn: v.firstPatchedVersion?.identifier, url: `${r.url}/security/dependabot/${a.number}`, at: time(a.createdAt) ?? c.now })
+    }
+    out.projects.push({
+      id: r.nameWithOwner, name: r.nameWithOwner.split('/')[1]!, repo: r.url, adminUrl: r.url, url: r.homepageUrl || undefined, description: cut(r.description, 200), stack: r.primaryLanguage?.name,
+      private: r.isPrivate || undefined, fork: r.isFork || undefined, updatedAt: time(r.pushedAt), pulls: r.pullRequests?.totalCount ?? 0, issues: r.issues?.totalCount ?? 0,
+      alerts: r.vulnerabilityAlerts ? alerts : undefined,
+      check: check && { state: check, at: time(commit?.committedDate) ?? c.now, title: cut(commit?.messageHeadline), branch: r.defaultBranchRef?.name, url: `${r.url}/actions` },
+    })
+    if (commit?.committedDate) out.events.push({ type: 'push', state: check, at: time(commit.committedDate)!, projectId: r.nameWithOwner, title: cut(commit.messageHeadline) ?? 'Commit', branch: r.defaultBranchRef?.name, url: commit.url ?? r.url })
+  }
+
+  // Fine-grained tokens may not read check results, but they can read workflow runs, one repository at a time.
+  if (blocked.has('statusCheckRollup')) {
+    const recent = out.projects.slice(0, 20)
+    await optional(out, 'Build results could not be read. Give the token "Actions: Read".', () => Promise.all(recent.map(async (p) => {
+      const branch = repos.find((r) => r.nameWithOwner === p.id)?.defaultBranchRef?.name
+      if (!branch) return
+      const r = await json<{ workflow_runs: { status: string; conclusion: string | null; created_at: string; display_title: string; html_url: string }[] }>(c, `https://api.github.com/repos/${p.id}/actions/runs?per_page=1&exclude_pull_requests=true&branch=${encodeURIComponent(branch)}`, { headers })
+      const run = r.workflow_runs[0]
+      if (!run) return
+      const state: RunState = run.status !== 'completed' ? 'running' : run.conclusion === 'success' ? 'ok' : ['cancelled', 'skipped', 'neutral', 'stale'].includes(run.conclusion ?? '') ? 'stopped' : 'failed'
+      p.check = { state, at: time(run.created_at) ?? c.now, title: cut(run.display_title), branch, url: run.html_url }
+    })))
+  }
+
+  const year = new Date(c.now).getUTCFullYear()
+  const usage = await optional(out, organization ? 'Costs could not be read. Give the token the organization permission "Administration: Read".' : 'Costs could not be read. Give the token the account permission "Plan: Read".', () =>
+    Promise.all([year - 1, year].map((y) => json<{ usageItems?: { date: string; product: string; netAmount: number; repositoryName?: string }[] }>(c, `https://api.github.com/${organization ? 'organizations' : 'users'}/${encodeURIComponent(login)}/settings/billing/usage?year=${y}`, { headers }))))
+  if (usage) {
+    const ledger = new Ledger('USD')
+    const ids = new Map(out.projects.map((p) => [p.name.toLowerCase(), p.id]))
+    for (const x of usage.flatMap((u) => u.usageItems ?? [])) {
+      const product = x.product[0]!.toUpperCase() + x.product.slice(1)
+      ledger.add(x.date.slice(0, 7), product, x.netAmount, x.repositoryName ? ids.get(x.repositoryName.split('/').at(-1)!.toLowerCase()) : undefined)
+    }
+    out.costs = ledger.result()
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ Vercel
+
+const VERCEL_STATE: Record<string, RunState> = { READY: 'ok', ERROR: 'failed', BUILDING: 'running', INITIALIZING: 'running', QUEUED: 'running', CANCELED: 'stopped', DELETED: 'stopped', BLOCKED: 'stopped' }
+interface VcProject {
+  id: string; name: string; framework?: string | null; updatedAt?: number; link?: { type?: string; org?: string; repo?: string } | null
+  targets?: { production?: { alias?: string[]; readyState?: string; createdAt?: number; url?: string } | null } | null
+}
+interface VcDeployment { uid: string; projectId?: string; name: string; url?: string; created?: number; createdAt?: number; state?: string; readyState?: string; target?: string | null; inspectorUrl?: string; meta?: Record<string, string> }
+
+async function vercel(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const get = <T>(path: string, team?: string) => json<T>(c, `https://api.vercel.com${path}${team ? `${path.includes('?') ? '&' : '?'}teamId=${encodeURIComponent(team)}` : ''}`, { headers })
+  const { teams } = await get<{ teams: { id: string; slug: string; name: string; billing?: { plan?: string } }[] }>('/v2/teams?limit=20')
+  const chosen = c.scope ? teams.filter((t) => t.slug === c.scope || t.id === c.scope || t.name === c.scope) : teams
+  if (c.scope && !chosen.length) throw new Refused(404, `This token sees no Vercel team called "${c.scope}".`)
+  const out = empty(chosen.map((t) => t.name).join(', ') || 'Personal account')
+  const plans = [...new Set(chosen.flatMap((t) => (t.billing?.plan ? [t.billing.plan] : [])))]
+  if (plans.length) out.plan = plans.map((p) => p[0]!.toUpperCase() + p.slice(1)).join(', ')
+  const ledger = new Ledger('USD')
+
+  for (const team of chosen.length ? chosen.map((t) => t.id) : [undefined]) {
+    const slug = chosen.find((t) => t.id === team)?.slug
+    const [list, deploys] = await Promise.all([
+      get<VcProject[] | { projects: VcProject[] }>('/v10/projects?limit=100', team),
+      get<{ deployments: VcDeployment[] }>('/v7/deployments?limit=60', team),
+    ])
+    const projects = Array.isArray(list) ? list : list.projects
+    for (const d of deploys.deployments) {
+      const state = VERCEL_STATE[d.state ?? d.readyState ?? ''] ?? 'stopped'
+      const at = d.created ?? d.createdAt
+      if (!at || !d.projectId) continue
+      out.events.push({ type: 'deploy', state, at, projectId: d.projectId, title: cut(d.meta?.githubCommitMessage ?? d.meta?.gitlabCommitMessage) ?? d.name, branch: d.meta?.githubCommitRef ?? d.meta?.gitlabCommitRef, url: d.inspectorUrl ?? (d.url && `https://${d.url}`), preview: d.target !== 'production' || undefined })
+    }
+    for (const p of projects) {
+      const prod = p.targets?.production
+      const domains = (prod?.alias ?? []).filter((a) => !a.endsWith('.vercel.app'))
+      const latest = out.events.find((e) => e.projectId === p.id && !e.preview)
+      const address = domains.toSorted((a, b) => a.length - b.length)[0] ?? prod?.alias?.[0]
+      out.projects.push({
+        id: p.id, name: p.name, stack: p.framework ?? undefined, updatedAt: p.updatedAt, url: address && `https://${address}`, adminUrl: `https://vercel.com/${slug ?? 'dashboard'}${slug ? `/${p.name}` : ''}`,
+        repo: p.link?.org && p.link.repo ? `https://${p.link.type?.startsWith('gitlab') ? 'gitlab' : 'github'}.com/${p.link.org}/${p.link.repo}` : undefined,
+        domains: domains.length ? domains : undefined,
+        deploy: latest ? { state: latest.state!, at: latest.at, title: latest.title, branch: latest.branch, url: latest.url } : prod?.readyState ? { state: VERCEL_STATE[prod.readyState] ?? 'stopped', at: prod.createdAt ?? c.now } : undefined,
+      })
+    }
+    const names = await optional(out, 'Domains could not be read.', () => get<{ domains: { name: string; expiresAt?: number | null; renew?: boolean; boughtAt?: number | null }[] }>('/v5/domains?limit=100', team))
+    for (const x of names?.domains ?? []) out.domains.push({ name: x.name, expiresOn: x.expiresAt ? day(x.expiresAt) : undefined, autoRenew: x.renew, registrar: x.boughtAt ? 'Vercel' : undefined })
+
+    // The first time reads half a year. Later refreshes only need the two months that can still change.
+    const from = monthStart(c.now, c.before?.costs.length ? 1 : 5)
+    await optional(out, 'Costs could not be read. Vercel only shares them for paid teams, with a token that may see billing.', async () => {
+      const res = await call(c, `https://api.vercel.com/v1/billing/charges?from=${from}T00:00:00.000Z&to=${new Date(c.now).toISOString()}${team ? `&teamId=${encodeURIComponent(team)}` : ''}`, { headers })
+      for (const line of (await res.text()).split('\n')) {
+        if (!line.trim()) continue
+        const x = JSON.parse(line) as { BilledCost: number; ChargePeriodStart: string; ServiceName?: string; ChargeDescription?: string; Tags?: { ProjectId?: string } }
+        ledger.add(x.ChargePeriodStart.slice(0, 7), x.ServiceName ?? x.ChargeDescription ?? 'Other', x.BilledCost, x.Tags?.ProjectId)
+      }
+    })
+  }
+  out.costs = ledger.result(c.before?.costs)
+  return out
+}
+
+// ------------------------------------------------------------------ Netlify
+
+const netlifyState = (s?: string): RunState => (s === 'ready' ? 'ok' : s === 'error' || s === 'rejected' ? 'failed' : s ? 'running' : 'stopped')
+interface NfDeploy { id: string; state?: string; title?: string | null; branch?: string; context?: string; created_at?: string; published_at?: string | null; admin_url?: string; error_message?: string | null; skipped?: boolean | null }
+interface NfSite {
+  id: string; name: string; url?: string; ssl_url?: string; admin_url?: string; custom_domain?: string | null; domain_aliases?: string[] | null; updated_at?: string; account_slug?: string
+  published_deploy?: NfDeploy | null; build_settings?: { repo_url?: string | null } | null
+}
+async function netlify(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const get = <T>(path: string) => json<T>(c, `https://api.netlify.com/api/v1${path}`, { headers })
+  const accounts = await get<{ name: string; slug: string; type_name?: string }[]>('/accounts')
+  const chosen = c.scope ? accounts.filter((a) => a.slug === c.scope || a.name === c.scope) : accounts
+  if (c.scope && !chosen.length) throw new Refused(404, `This token sees no Netlify team called "${c.scope}".`)
+  const out = empty(chosen.map((a) => a.name).join(', ') || 'Netlify')
+  out.plan = [...new Set(chosen.flatMap((a) => (a.type_name ? [a.type_name] : [])))].join(', ') || undefined
+  out.notes.push('Netlify does not share costs. Type the price into the Netlify service yourself.')
+  const sites = (await get<NfSite[]>('/sites?per_page=100')).filter((s) => !c.scope || chosen.some((a) => a.slug === s.account_slug)).sort((a, b) => (time(b.updated_at) ?? 0) - (time(a.updated_at) ?? 0))
+  for (const s of sites) {
+    const d = s.published_deploy
+    const domains = [s.custom_domain, ...(s.domain_aliases ?? [])].filter((x): x is string => !!x)
+    out.projects.push({
+      id: s.id, name: s.name, url: s.ssl_url ?? s.url, adminUrl: s.admin_url, updatedAt: time(s.updated_at), repo: s.build_settings?.repo_url ? repoUrl(s.build_settings.repo_url) : undefined, domains: domains.length ? domains : undefined,
+      deploy: d ? { state: netlifyState(d.state), at: time(d.published_at) ?? time(d.created_at) ?? c.now, title: cut(d.title), branch: d.branch, url: d.admin_url } : undefined,
+    })
+  }
+  await optional(out, 'Some deploys could not be read.', () => Promise.all(sites.slice(0, 12).map(async (s) => {
+    const list = (await get<NfDeploy[]>(`/sites/${s.id}/deploys?per_page=6`)).filter((d) => !d.skipped)
+    for (const d of list) out.events.push({ type: 'deploy', state: netlifyState(d.state), at: time(d.created_at) ?? c.now, projectId: s.id, title: cut(d.title ?? d.error_message) ?? s.name, branch: d.branch, url: d.admin_url, preview: d.context !== 'production' || undefined })
+    // The published deploy is the last good one, so a newer failed one would go unnoticed.
+    const last = list.find((d) => d.context === 'production')
+    if (last) out.projects.find((p) => p.id === s.id)!.deploy = { state: netlifyState(last.state), at: time(last.created_at) ?? c.now, title: cut(last.title ?? last.error_message), branch: last.branch, url: last.admin_url }
+  })))
+  return out
+}
+
+// ------------------------------------------------------------------ Sentry
+
+async function sentry(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const all = await json<{ slug: string; name: string; links?: { regionUrl?: string } }[]>(c, 'https://sentry.io/api/0/organizations/', { headers })
+  const orgs = c.scope ? all.filter((o) => o.slug === c.scope || o.name === c.scope) : all
+  if (!orgs.length) throw new Refused(404, c.scope ? `This token sees no Sentry organization called "${c.scope}".` : 'This token sees no Sentry organization.')
+  const out = empty(orgs.map((o) => o.name).join(', '))
+  for (const o of orgs.slice(0, 5)) {
+    const base = o.links?.regionUrl && CONNECTOR_HOSTS.includes(o.links.regionUrl) ? o.links.regionUrl : 'https://sentry.io'
+    const [projects, issues] = await Promise.all([
+      json<{ id: string; slug: string; name: string; platform?: string | null }[]>(c, `${base}/api/0/organizations/${o.slug}/projects/`, { headers }),
+      json<{ id: string; title: string; count: string; userCount: number; lastSeen: string; permalink: string; level?: string; project: { id: string } }[]>(c, `${base}/api/0/organizations/${o.slug}/issues/?statsPeriod=14d&sort=date&limit=100&query=${encodeURIComponent('is:unresolved')}`, { headers }),
+    ])
+    if (issues.length === 100) out.notes.push(`${o.name} has more than 100 open errors. Only the latest 100 are counted.`)
+    for (const p of projects) {
+      const mine = issues.filter((i) => i.project.id === p.id)
+      out.projects.push({ id: p.id, name: p.name, stack: p.platform ?? undefined, adminUrl: `https://${o.slug}.sentry.io/projects/${p.slug}/`, errors: { open: mine.length, events: mine.reduce((n, i) => n + (Number(i.count) || 0), 0), users: mine.reduce((n, i) => Math.max(n, i.userCount || 0), 0) }, updatedAt: time(mine[0]?.lastSeen) })
+    }
+    for (const i of issues.slice(0, 40)) out.events.push({ type: 'error', state: 'failed', at: time(i.lastSeen) ?? c.now, projectId: i.project.id, title: cut(i.title) ?? 'Error', url: i.permalink, count: Number(i.count) || undefined })
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ AWS
+
+const enc = new TextEncoder()
+const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
+const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)))
+async function hmac(key: ArrayBuffer | Uint8Array<ArrayBuffer>, s: string): Promise<ArrayBuffer> {
+  return crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(s))
+}
+export interface AwsKeys { accessKeyId: string; secretAccessKey: string }
+/** AWS Signature Version 4. Returns the headers to send; the browser adds Host by itself. */
+export async function signAws(r: { method: string; url: string; headers: Record<string, string>; body: string }, keys: AwsKeys, region: string, service: string, now: number): Promise<Record<string, string>> {
+  const url = new URL(r.url)
+  const stamp = new Date(now).toISOString().replace(/[-:]|\.\d{3}/g, '')
+  const date = stamp.slice(0, 8)
+  const headers: Record<string, string> = { ...Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k.toLowerCase(), v.trim()])), host: url.host, 'x-amz-date': stamp }
+  const names = Object.keys(headers).sort()
+  const query = [...url.searchParams].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).sort().join('&')
+  const canonical = [r.method, url.pathname, query, ...names.map((n) => `${n}:${headers[n]}`), '', names.join(';'), await sha256(r.body)].join('\n')
+  const scope = `${date}/${region}/${service}/aws4_request`
+  let key: ArrayBuffer | Uint8Array<ArrayBuffer> = enc.encode(`AWS4${keys.secretAccessKey}`)
+  for (const part of [date, region, service, 'aws4_request']) key = await hmac(key, part)
+  const signature = hex(await hmac(key, ['AWS4-HMAC-SHA256', stamp, scope, await sha256(canonical)].join('\n')))
+  const { host: _, ...send } = headers
+  return { ...send, authorization: `AWS4-HMAC-SHA256 Credential=${keys.accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}` }
+}
+
+/** One request, which AWS bills at $0.01: a year of monthly costs by service. */
+async function aws(c: Ctx, secret: string): Promise<LiveResult> {
+  const keys = JSON.parse(secret) as AwsKeys
+  const out = empty(c.scope || 'AWS account')
+  const ledger = new Ledger('USD')
+  const url = 'https://ce.us-east-1.amazonaws.com/'
+  const body = JSON.stringify({ TimePeriod: { Start: monthStart(c.now, 11), End: day(c.now) }, Granularity: 'MONTHLY', Metrics: ['UnblendedCost'], GroupBy: [{ Type: 'DIMENSION', Key: 'SERVICE' }] })
+  const headers = await signAws({ method: 'POST', url, body, headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSInsightsIndexService.GetCostAndUsage' } }, keys, 'us-east-1', 'ce', c.now)
+  let r: { NextPageToken?: string; ResultsByTime: { TimePeriod: { Start: string }; Groups: { Keys: string[]; Metrics: { UnblendedCost: { Amount: string } } }[] }[] }
+  try {
+    r = await json(c, url, { method: 'POST', headers, body })
+  } catch (e) {
+    if (e instanceof Refused && e.status === 403) throw new Refused(403, 'AWS did not allow this. The user needs the permission ce:GetCostAndUsage, and Cost Explorer has to be switched on once in the AWS billing console.')
+    throw e
+  }
+  for (const m of r.ResultsByTime) for (const g of m.Groups) ledger.add(m.TimePeriod.Start.slice(0, 7), (g.Keys[0] ?? 'Other').replace(/^(Amazon|AWS) /, ''), Number(g.Metrics.UnblendedCost.Amount))
+  if (r.NextPageToken) out.notes.push('AWS had more services than fit in one answer, so the smallest ones are missing.')
+  out.costs = ledger.result(c.before?.costs)
+  return out
+}
+
+// ------------------------------------------------------------------
+
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, sentry, aws }
+
+export async function readAccount(provider: LinkProvider, secret: string, o: { scope?: string; before?: Live; now?: number; fetch?: typeof fetch } = {}): Promise<LiveResult> {
+  const c: Ctx = { name: CONNECTOR_NAME[provider], fetch: o.fetch ?? ((...a) => fetch(...a)), now: o.now ?? Date.now(), scope: o.scope?.trim() || undefined, before: o.before }
+  const out = await READ[provider](c, secret.trim())
+  const newest = (a: { at: number }, b: { at: number }) => b.at - a.at
+  return { ...out, events: out.events.sort(newest).slice(0, 80) as LiveEvent[], projects: out.projects.slice(0, 200) as LiveProject[], alerts: out.alerts.slice(0, 200) }
+}

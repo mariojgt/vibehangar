@@ -114,6 +114,41 @@ test('the yearly chart names what renews in a month', async () => {
   assert.equal(await p.getByRole('listitem', { name: /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}: \$/ }).count(), 12)
 })
 
+test('the dashboard: money flow, calendar, log and checklist', async () => {
+  await open(p, '/')
+  const flow = p.getByRole('region', { name: 'Where the money goes' })
+  const tile = (await flow.boundingBox())!
+  const chart = (await flow.locator('[data-flow]').boundingBox())!
+  assert.ok(chart.y >= tile.y && chart.y + chart.height <= tile.y + tile.height, 'the chart stays inside its tile')
+  await flow.getByRole('button', { name: /^Supabase/ }).hover()
+  await flow.getByText('Supabase: $25 across 3 apps').waitFor()
+
+  const month = (n: number) => new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + n, 1)).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  await p.getByRole('heading', { name: month(0) }).waitFor()
+  await p.getByRole('button', { name: 'Next month' }).click()
+  await p.getByRole('heading', { name: month(1) }).waitFor()
+  // Vercel is billed monthly, so it is in every month.
+  await p.getByRole('button', { name: 'Vercel charges $20' }).first().click()
+  await p.getByRole('dialog', { name: 'Edit service' }).waitFor()
+  await p.keyboard.press('Escape')
+
+  await p.getByRole('region', { name: 'Latest entries' }).getByText('You created the vault').waitFor()
+  await p.getByRole('button', { name: 'Invoice Fox, Domain: invoicefox.example is about to expire' }).click()
+  await p.getByRole('heading', { name: /Invoice Fox/ }).waitFor()
+})
+
+test('the log can be filtered and read further back', async () => {
+  await open(p, '/activity')
+  await p.getByText(/^You signed in/).first().waitFor()
+  await p.getByRole('button', { name: 'AI tools' }).click()
+  await p.getByRole('button', { name: 'Key reads' }).click()
+  await p.getByText(/^(Claude Code|Cursor) read the value of/).first().waitFor()
+  assert.equal(await p.getByText(/^You /).count(), 0)
+  const before = await p.getByText(/read the value of/).count()
+  await p.getByRole('button', { name: 'Show older' }).click()
+  await p.waitForFunction((n) => document.body.innerText.split('read the value of').length - 1 > n, before)
+})
+
 test('nothing was logged as an error, and locking hides everything', async () => {
   assert.deepEqual(ui.problems, [])
   await p.getByRole('button', { name: 'Lock' }).click()

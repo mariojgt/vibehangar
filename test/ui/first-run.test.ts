@@ -70,7 +70,7 @@ test('first run, forgotten password, and moving to another server with a backup'
     await p.getByRole('heading', { name: 'Unlock App Tracker' }).waitFor()
     await p.getByLabel('Master password').fill('first password here')
     await p.keyboard.press('Enter')
-    await p.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+    await p.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor()
     await p.evaluate(() => void (location.hash = '/apps/survivor/files'))
     const [restored] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Download upload.jks' }).click()])
     assert.equal(readFileSync(await restored.path(), 'utf8'), 'keystore bytes')

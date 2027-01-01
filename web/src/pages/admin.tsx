@@ -1,19 +1,12 @@
 import { Download, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { AuditEntry, Revision, SecretsScope, TokenInfo } from '../../../shared/api.ts'
-import { changePassword, createToken, replaceRecoveryKey } from '../../../shared/auth.ts'
+import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
+import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import type { Entity } from '../../../shared/model.ts'
 import { CURRENCIES, MIN_PASSWORD, RecoveryKeyBox } from '../gate.tsx'
-import { act, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
+import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
+import { act, BASE, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
 import { ago, Button, Card, CodeBlock, ConfirmButton, Dialog, download, Empty, Field, Input, Page, PasswordInput, Segmented, Select, Tag } from '../ui.tsx'
-
-/** Loads something from the server and keeps it fresh after `reload`. */
-function useLoad<T>(load: () => Promise<T>): [T | null, () => void] {
-  const [v, setV] = useState<T | null>(null)
-  const reload = () => void load().then(setV, (e: unknown) => toast(message(e), true))
-  useEffect(reload, [])
-  return [v, reload]
-}
 
 // ------------------------------------------------------------------ connect AI
 
@@ -30,7 +23,7 @@ export function ConnectPage() {
   const [secrets, setSecrets] = useState<SecretsScope>('use')
   const [days, setDays] = useState('90')
   const [token, setToken] = useState<string | null>(null)
-  const url = location.origin
+  const url = location.origin + BASE
   const add = async () => {
     await act(async (v) => setToken(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
     reload()
@@ -82,28 +75,25 @@ export function ConnectPage() {
 
 // ------------------------------------------------------------------ activity
 
-const ACTIONS: Record<string, string> = {
-  'vault.created': 'created the vault', login: 'signed in', 'login.recovery': 'signed in with the recovery key', 'login.failed': 'tried a wrong password',
-  'record.created': 'added', 'record.updated': 'changed', 'record.deleted': 'deleted', 'record.restored': 'restored', 'secret.read': 'read the value of', 'file.read': 'downloaded',
-  'token.created': 'created a token', 'token.revoked': 'revoked a token', 'password.changed': 'changed the password', 'recovery.changed': 'replaced the recovery key',
-  'backup.downloaded': 'downloaded a backup', 'backup.restored': 'restored a backup', 'history.cleared': 'emptied the trash and history',
-}
-const nameOf = (r: Entity | undefined) => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.name)
-
 export function ActivityPage() {
   const d = useData()
   const [view, setView] = useState<'log' | 'trash'>('log')
-  const [log, reloadLog] = useLoad(() => getVault().api.json<AuditEntry[]>('GET', '/audit'))
-  const [trash, reloadTrash] = useLoad(async () => {
-    const v = getVault()
-    const list = await v.api.json<Revision[]>('GET', '/revisions')
-    return Promise.all(list.map(async (r) => ({ ...r, data: await v.openRevision(r) })))
-  })
-  useEffect(() => (reloadLog(), reloadTrash()), [d])
+  const [who, setWho] = useState<'all' | 'you' | 'tools'>('all')
+  const [what, setWhat] = useState<'all' | 'changes' | 'reads' | 'access'>('all')
+  const latest = useLive(loadLog)
+  const counts = useLive(loadCounts)
+  const [older, setOlder] = useState<AuditEntry[]>([])
+  const [end, setEnd] = useState(false)
+  const [trash, reloadTrash] = useLoad(loadTrash)
+  useEffect(reloadTrash, [d])
   const gone = new Map(trash?.map((t) => [t.recordId, t.data]))
-  const describe = (ids: string[]) => {
-    const names = ids.map((id) => nameOf(getVault().get(id) ?? gone.get(id)) ?? 'a deleted item')
-    return names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ')
+  const log = [...(latest ?? []), ...older.filter((o) => !latest?.some((l) => l.id === o.id))]
+  const shown = log.filter((l) => (who === 'all' || (who === 'tools') === isTool(l.actor)) && (what === 'all' || (what === 'changes' ? isChange(l.action) : what === 'reads' ? isRead(l.action) : !isChange(l.action) && !isRead(l.action))))
+  const more = async () => {
+    const list = await loadLog(log.at(-1)!.id).catch((e: unknown) => (toast(message(e), true), null))
+    if (!list) return
+    setOlder([...older, ...list])
+    setEnd(list.length < 200)
   }
   const appOf = (r: Entity) => ('appId' in r ? (nameOf(getVault().get(r.appId) ?? gone.get(r.appId)) ?? '') : '')
   /** An app comes back together with what was inside it. */
@@ -117,12 +107,15 @@ export function ActivityPage() {
   return (
     <Page title="Activity" actions={<Segmented label="View" value={view} onChange={setView} options={[{ value: 'log', label: 'Log' }, { value: 'trash', label: 'Trash', count: trash?.length }]} />}>
       {view === 'log' ? (
-        <Card flush>{log?.length ? <ul>{log.map((l) => (
-          <li key={l.id} className="flex items-baseline gap-4 border-b border-line px-5 py-2.5 last:border-0">
-            <p className="min-w-0 flex-1"><strong className="font-semibold">{l.actor}</strong> <span className={l.action === 'login.failed' ? 'text-danger' : ''}>{ACTIONS[l.action] ?? l.action}</span>{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l.recordIds)}</span></>}</p>
-            <time dateTime={new Date(l.at).toISOString()} title={new Date(l.at).toLocaleString()} className="shrink-0 text-[0.9rem] text-ink3 tabular-nums">{ago(l.at)}</time>
-          </li>
-        ))}</ul> : log && <Empty title="Nothing yet" />}</Card>
+        <>
+          <Card title="Last 26 weeks">{counts && <ActivityGrid wide counts={counts} />}</Card>
+          <div className="flex flex-wrap gap-2">
+            <Segmented label="Who" value={who} onChange={setWho} options={[{ value: 'all', label: 'Everyone' }, { value: 'you', label: 'You' }, { value: 'tools', label: 'AI tools' }]} />
+            <Segmented label="What" value={what} onChange={setWhat} options={[{ value: 'all', label: 'Everything' }, { value: 'changes', label: 'Changes' }, { value: 'reads', label: 'Key reads' }, { value: 'access', label: 'Sign-ins and settings' }]} />
+          </div>
+          <Card flush>{shown.length ? <div className="pb-3"><LogList entries={shown} gone={gone} /></div> : latest && <Empty title="Nothing here">{log.length ? 'No entry matches these filters.' : undefined}</Empty>}</Card>
+          {latest && latest.length >= 200 && !end && <div className="text-center"><Button onClick={() => void more()}>Show older</Button></div>}
+        </>
       ) : (
         <Card flush>{trash?.length ? <ul>{trash.map((t) => (
           <li key={t.recordId} className="flex items-center gap-4 border-b border-line py-2 pr-3 pl-5 last:border-0">
@@ -170,7 +163,7 @@ export function SettingsPage() {
             <div className="space-y-4">
               <Field label="Main currency" hint={s.currency !== 'USD' || used.length ? 'Check the rates below after changing this.' : undefined}><Select value={s.currency} onChange={(e) => void saveSettings({ currency: e.target.value, rates: {} }, 'Saved')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
               {used.map((c) => <Rate key={`${s.currency}${c}`} from={c} to={s.currency} value={s.rates[c]} onSave={(n) => void saveSettings({ rates: { ...s.rates, [c]: n } }, 'Saved')} />)}
-              {used.length > 0 && <p className="text-[0.9rem] text-ink2">You set the rates yourself, because App Tracker never contacts other services.</p>}
+              {used.length > 0 && <p className="text-[0.9rem] text-ink2">You set the rates yourself. App Tracker does not look them up.</p>}
             </div>
           </Card>
           <Card title="Look and lock">
@@ -196,9 +189,32 @@ export function SettingsPage() {
             <p className="mb-3 text-ink2">Deleted items and older versions stay, encrypted, so mistakes can be undone. Empty them to remove old values for good.</p>
             <ConfirmButton label="Empty trash and history" question="Deleted items, older versions and deleted files are removed for good. This cannot be undone." onConfirm={() => void act((v) => v.api.json('DELETE', '/revisions'), 'Trash and history emptied')} className="-ml-3" />
           </Card>
+          {/\/v\/[^/]+$/.test(BASE) && <DeleteVault />}
         </div>
       </div>
     </Page>
+  )
+}
+
+/** Only on a server that holds many vaults: whoever owns one can take it away again. */
+function DeleteVault() {
+  const [password, setPassword] = useState('')
+  const [open, setOpen] = useState(false)
+  const remove = async () => {
+    if (await act(async (v) => v.api.json('DELETE', '/vault', { currentAuth: await passwordProof(v, password) }))) location.assign(BASE.replace(/\/v\/[^/]+$/, '') + '/')
+  }
+  return (
+    <Card title="Delete this vault">
+      <p className="mb-3 text-ink2">Removes everything in it from this server for good: apps, keys, files and log. Download a backup first if you may need it again.</p>
+      <Button look="danger" onClick={() => setOpen(true)}>Delete this vault</Button>
+      <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title="Delete this vault?">
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void remove())}>
+          <p className="text-ink2">This cannot be undone. Type your master password to confirm.</p>
+          <Field label="Master password"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+          <div className="flex justify-end gap-2"><Button look="quiet" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" look="danger">Delete for good</Button></div>
+        </form>
+      </Dialog>
+    </Card>
   )
 }
 

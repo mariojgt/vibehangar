@@ -1,4 +1,6 @@
-import type { App, Cost, Data, Domain, Rec, Service } from './model.ts'
+import { CONNECTOR_NAME } from './connectors.ts'
+import { actuals, appLive, usageShares } from './live.ts'
+import type { App, Cost, Data, Domain, Rec, Secret, Service } from './model.ts'
 import { looksSensitive } from './providers.ts'
 
 /** Monthly equivalent in the cost's own currency. One-off payments do not count as running cost. */
@@ -25,6 +27,10 @@ export interface CostLine {
   cost: Cost
   /** In the main currency; null when the exchange rate is missing. */
   monthly: number | null
+  /** That amount divided over apps. id is null when no app uses it. */
+  split: { id: string | null; monthly: number }[]
+  /** True when the division follows real usage instead of being even. */
+  measured?: boolean
   renewsOn?: string
 }
 export interface CostReport {
@@ -36,11 +42,22 @@ export interface CostReport {
   missingRates: string[]
 }
 
-/** A service used by several apps is split evenly between them. */
+/** A service used by several apps is split by what each one really used when the provider says so, else evenly. */
 export function costReport(d: Data): CostReport {
   const lines: CostLine[] = []
+  const names = new Map(d.apps.map((a) => [a.id, a.name]))
+  const divide = (id: string, appIds: string[], monthly: number): Pick<CostLine, 'split' | 'measured'> => {
+    const apps = appIds.filter((a) => names.has(a))
+    const shares = usageShares(d, id)
+    const parts = new Map<string | null, number>(shares)
+    const rest = 1 - [...parts.values()].reduce((a, b) => a + b, 0)
+    const even = apps.length ? apps : shares ? [...shares.keys()] : [null]
+    if (rest > 0.0001) for (const a of even) parts.set(a, (parts.get(a) ?? 0) + rest / even.length)
+    return { split: [...parts].map(([a, n]) => ({ id: a, monthly: n * monthly })), measured: !!shares || undefined }
+  }
   const add = (r: Rec<Service> | Rec<Domain>) => {
     if (!r.cost || !r.cost.amount) return
+    const monthly = convert(perMonth(r.cost), r.cost.currency, d.settings)
     lines.push({
       id: r.id,
       type: r.kind,
@@ -49,7 +66,8 @@ export function costReport(d: Data): CostReport {
       category: r.kind === 'service' ? r.category : 'domain',
       appIds: r.appIds,
       cost: r.cost,
-      monthly: convert(perMonth(r.cost), r.cost.currency, d.settings),
+      monthly,
+      ...divide(r.id, r.appIds, monthly ?? 0),
       renewsOn: r.kind === 'service' ? r.renewsOn : r.expiresOn,
     })
   }
@@ -57,13 +75,8 @@ export function costReport(d: Data): CostReport {
   d.domains.forEach(add)
   lines.sort((a, b) => (b.monthly ?? 0) - (a.monthly ?? 0))
 
-  const names = new Map(d.apps.map((a) => [a.id, a.name]))
   const totals = new Map<string | null, number>()
-  for (const l of lines) {
-    const apps = l.appIds.filter((id) => names.has(id))
-    for (const id of apps.length ? apps : [null])
-      totals.set(id, (totals.get(id) ?? 0) + (l.monthly ?? 0) / (apps.length || 1))
-  }
+  for (const x of lines.flatMap((l) => l.split)) totals.set(x.id, (totals.get(x.id) ?? 0) + x.monthly)
   const monthly = lines.reduce((n, l) => n + (l.monthly ?? 0), 0)
   return {
     currency: d.settings.currency,
@@ -80,10 +93,11 @@ export function costReport(d: Data): CostReport {
 
 export const appMonthly = (r: CostReport, appId: string): number => r.byApp.find((x) => x.id === appId)?.monthly ?? 0
 
-export function money(n: number, currency: string): string {
+/** Whole amounts drop the cents, except in columns (`exact`), where every row should look the same. */
+export function money(n: number, currency: string, exact = false): string {
   try {
     return new Intl.NumberFormat('en', {
-      style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2,
+      style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) && !exact ? 0 : 2, maximumFractionDigits: 2,
     }).format(n)
   } catch {
     return `${n.toFixed(2)} ${currency}`
@@ -102,6 +116,8 @@ export interface Issue {
   detail: string
   appId?: string
   recordId?: string
+  /** Page of the web app that shows more. */
+  link?: string
 }
 
 const list = (items: string[], max = 4) =>
@@ -153,12 +169,42 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     out.push({ level: 'info', title: `${names.get(fp)} is the same value in ${apps.size} apps`, detail: `${list([...apps].map((id) => app.get(id)?.name ?? '?'))}. Replacing it means updating all of them.` })
   }
 
+  for (const c of d.connections) {
+    const l = d.live.find((x) => x.connectionId === c.id)
+    if (l?.error) out.push({ level: 'warning', title: `${c.name} could not be refreshed`, detail: l.error, link: 'connections' })
+  }
+  for (const a of active) {
+    const x = appLive(d, a.id)
+    if (x.deploy?.deploy?.state === 'failed') out.push({ level: 'critical', title: `${a.name}: the last release failed`, detail: [CONNECTOR_NAME[x.deploy.provider], x.deploy.deploy.title].filter(Boolean).join(', '), appId: a.id, link: `apps/${a.slug}/releases` })
+    if (x.check?.check?.state === 'failed') out.push({ level: 'warning', title: `${a.name}: the build on ${x.check.check.branch ?? 'the main branch'} is broken`, detail: x.check.check.title ?? 'The last checks failed.', appId: a.id, link: `apps/${a.slug}/releases` })
+    if (x.urgentAlerts) out.push({ level: 'critical', title: `${a.name}: ${x.urgentAlerts} serious security ${x.urgentAlerts === 1 ? 'alert' : 'alerts'}`, detail: 'Vulnerable packages that have a critical or high rating.', appId: a.id, link: 'security' })
+  }
+  for (const x of actuals(d, now)) {
+    const cost = x.service?.cost
+    if (!x.last || !cost || cost.currency !== x.currency || cost.interval === 'once') continue
+    const gap = x.last.total - perMonth(cost)
+    if (Math.abs(gap) >= 5 && Math.abs(gap) > perMonth(cost) * 0.2)
+      out.push({ level: gap > 0 ? 'warning' : 'info', title: `${x.service!.name} charged ${money(x.last.total, x.currency)} last month`, detail: `You have ${money(Math.round(perMonth(cost) * 100) / 100, x.currency)} a month saved.`, recordId: x.service!.id, link: 'costs' })
+  }
+
   const yearAgo = now - 365 * 86400000
   const old = d.secrets.filter((s) => looksSensitive(s.key) && s.changedAt < yearAgo)
   if (old.length) out.push({ level: 'info', title: `${old.length} ${old.length === 1 ? 'key has' : 'keys have'} not changed in over a year`, detail: list(old.map((s) => s.key)) })
 
   const order = { critical: 0, warning: 1, info: 2 }
   return out.sort((a, b) => order[a.level] - order[b.level])
+}
+
+/** Keys worth replacing: not changed for half a year, or the same value in several apps. */
+export function keyReview(d: Data, now = Date.now()): { old: { secret: Rec<Secret>; days: number }[]; shared: { key: string; apps: Rec<App>[] }[] } {
+  const active = new Set(d.apps.filter((a) => a.status !== 'archived').map((a) => a.id))
+  const keys = d.secrets.filter((s) => active.has(s.appId) && s.hasSecret && looksSensitive(s.key))
+  const by = new Map<string, Rec<Secret>[]>()
+  for (const s of keys) if (s.fp) by.set(s.fp, [...(by.get(s.fp) ?? []), s])
+  return {
+    old: keys.map((secret) => ({ secret, days: Math.floor((now - secret.changedAt) / 86400000) })).filter((x) => x.days >= 180).sort((a, b) => b.days - a.days),
+    shared: [...by.values()].map((l) => ({ key: l[0]!.key, apps: d.apps.filter((a) => l.some((s) => s.appId === a.id)) })).filter((x) => x.apps.length > 1),
+  }
 }
 
 export interface Renewal {
@@ -209,6 +255,111 @@ export function yearAhead(d: Data, now = Date.now()): { months: MonthPlan[]; und
     m.total += l.monthly * 12
   }
   return { months, undated }
+}
+
+export interface DateEvent {
+  /** YYYY-MM-DD */
+  date: string
+  type: 'payment' | 'domain' | 'task' | 'access'
+  title: string
+  id?: string
+  cost?: Cost | null
+  /** A domain that will lapse unless someone renews it. */
+  urgent?: boolean
+}
+/** Month may run past December. A day the month does not have becomes its last one. */
+const isoDay = (year: number, month: number, day: number) =>
+  new Date(Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate()))).toISOString().slice(0, 10)
+const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
+
+/** Everything with a date between two days, both included. Payments repeat as often as they are billed. */
+export function datesBetween(d: Data, from: string, to: string, tokens: { name: string; expiresAt: number | null }[] = []): DateEvent[] {
+  const out: DateEvent[] = []
+  const add = (e: DateEvent) => e.date >= from && e.date <= to && out.push(e)
+  for (const s of d.services) {
+    if (daysUntil(s.renewsOn) === null) continue
+    const start = s.renewsOn!.slice(0, 10)
+    const event = (date: string) => add({ date, type: 'payment', title: s.name, id: s.id, cost: s.cost })
+    const every = !s.cost || s.cost.interval === 'once' ? 0 : s.cost.interval === 'year' ? 12 : 1
+    if (!every) event(start)
+    else
+      for (let n = monthIndex(from); n <= monthIndex(to); n++)
+        if ((n - monthIndex(start)) % every === 0) event(isoDay(Math.floor(n / 12), n % 12, Number(start.slice(8))))
+  }
+  for (const x of d.domains) if (x.expiresOn) add({ date: x.expiresOn.slice(0, 10), type: 'domain', title: x.name, id: x.id, cost: x.cost, urgent: !x.autoRenew })
+  for (const t of d.tasks) if (t.due && !t.done) add({ date: t.due.slice(0, 10), type: 'task', title: t.title, id: t.id })
+  for (const t of tokens) if (t.expiresAt) add({ date: new Date(t.expiresAt).toISOString().slice(0, 10), type: 'access', title: t.name })
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))
+}
+
+export interface MoneyFlow {
+  total: number
+  from: { id: string; name: string; provider?: string; value: number }[]
+  to: { id: string; name: string; value: number }[]
+  links: { from: string; to: string; value: number }[]
+}
+/** Who gets the money and which app it is for. Domains count as one payee, and the smallest services are put together. */
+export function moneyFlow(d: Data, max = 9): MoneyFlow {
+  const { lines, byApp, monthly } = costReport(d)
+  const paid = lines.filter((l) => l.monthly)
+  const services = paid.filter((l) => l.type === 'service')
+  const shown = new Set((services.length > max ? services.slice(0, max - 1) : services).map((l) => l.id))
+  const from = new Map<string, MoneyFlow['from'][number]>()
+  const links = new Map<string, MoneyFlow['links'][number]>()
+  for (const l of paid) {
+    const own = shown.has(l.id)
+    const id = own ? l.id : l.type === 'domain' ? 'domains' : 'rest'
+    const payee = from.get(id) ?? { id, name: own ? l.name : id === 'domains' ? 'Domains' : 'Other services', provider: own ? l.provider : undefined, value: 0 }
+    payee.value += l.monthly!
+    from.set(id, payee)
+    for (const part of l.split) {
+      const app = part.id ?? 'none'
+      const link = links.get(`${id}>${app}`) ?? { from: id, to: app, value: 0 }
+      link.value += part.monthly
+      links.set(`${id}>${app}`, link)
+    }
+  }
+  return {
+    total: monthly,
+    from: [...from.values()].sort((a, b) => Number(a.id === 'rest') - Number(b.id === 'rest') || b.value - a.value),
+    to: byApp.map((a) => ({ id: a.id ?? 'none', name: a.name, value: a.monthly })).sort((a, b) => Number(a.id === 'none') - Number(b.id === 'none') || b.value - a.value),
+    links: [...links.values()],
+  }
+}
+
+export const CHECKS = { code: 'Code', live: 'Address', domain: 'Domain', keys: 'Keys', setup: 'Setup', prices: 'Prices' } as const
+export type Check = keyof typeof CHECKS
+export interface CheckResult {
+  state: 'done' | 'problem' | 'missing'
+  text: string
+}
+/** What is written down about each app that is being built, running or paused. */
+export function checklist(d: Data, now = Date.now()): { app: Rec<App>; checks: Record<Check, CheckResult>; done: number }[] {
+  const ok = (text: string): CheckResult => ({ state: 'done', text })
+  const no = (text: string): CheckResult => ({ state: 'missing', text })
+  const bad = (text: string): CheckResult => ({ state: 'problem', text })
+  return d.apps.filter((a) => a.status !== 'archived' && a.status !== 'idea').map((app) => {
+    const envs = d.environments.filter((e) => e.appId === app.id)
+    const prod = envs.find((e) => e.type === 'production')
+    const local = envs.find((e) => e.type === 'local')
+    const keys = (id?: string) => new Set(d.secrets.filter((s) => s.environmentId === id).map((s) => s.key))
+    const all = new Set(d.secrets.filter((s) => s.appId === app.id).map((s) => s.key)).size
+    const inProd = keys(prod?.id)
+    const gap = inProd.size ? [...keys(local?.id)].filter((k) => !inProd.has(k)).length : 0
+    const domains = d.domains.filter((x) => x.appIds.includes(app.id))
+    const lapsing = domains.find((x) => !x.autoRenew && (daysUntil(x.expiresOn, now) ?? 999) <= 45)
+    const services = d.services.filter((s) => s.appIds.includes(app.id))
+    const unpriced = services.filter((s) => !s.cost).length
+    const checks: Record<Check, CheckResult> = {
+      code: app.repos?.length ? ok('Repository saved') : no('No repository saved'),
+      live: prod?.url ? ok(prod.url.replace(/^https?:\/\//, '')) : no('No production address'),
+      domain: lapsing ? bad(`${lapsing.name} ${daysUntil(lapsing.expiresOn, now)! < 0 ? 'has expired' : 'is about to expire'}`) : domains.length ? ok(domains.map((x) => x.name).join(', ')) : no('No domain linked'),
+      keys: gap ? bad(`${gap} ${gap === 1 ? 'key is' : 'keys are'} missing in production`) : all ? ok(`${all} saved`) : no('No keys saved'),
+      setup: app.setup ? ok('Setup steps written') : no('No setup steps'),
+      prices: !services.length ? no('No services linked') : unpriced ? bad(`${unpriced} ${unpriced === 1 ? 'service has' : 'services have'} no price`) : ok('Every service has a price'),
+    }
+    return { app, checks, done: Object.values(checks).filter((c) => c.state === 'done').length }
+  })
 }
 
 export const appsOf = (d: Data, ids: string[]): Rec<App>[] => d.apps.filter((a) => ids.includes(a.id))

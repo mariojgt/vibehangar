@@ -198,7 +198,7 @@ export function Canvas({ graph, height = 'h-[560px]', bare, onOpen, onMove, onCo
             {wires.map((w, i) => (
               <g key={w.e.id} className="brand transition-opacity duration-150" style={color(w)} opacity={near && !lit(w) ? 0.12 : 1}>
                 <path d={w.d} stroke="var(--brand)" strokeWidth={lit(w) ? 3 : 2.25} {...(w.e.dashed ? { className: 'appear', strokeDasharray: '1 7' } : { className: 'cable', pathLength: 1 })} style={{ animationDelay: `${150 + Math.min(i * 22, 500)}ms` }} />
-                {lit(w) && <path d={w.d} stroke="#fff" strokeWidth={3} className="pulse" />}
+                {lit(w) ? <path d={w.d} stroke="#fff" strokeWidth={3} className="pulse" /> : bare && <path d={w.d} stroke="#fff" strokeOpacity={0.85} strokeWidth={2.25} className="stream" style={{ animationDelay: `${-i * 0.53}s` }} />}
               </g>
             ))}
             {from && <path d={`M${from.x + W} ${from.y + H / 2}L${wire.to.x} ${wire.to.y}`} stroke="var(--c-accent)" strokeWidth={2.5} strokeDasharray="5 6" />}

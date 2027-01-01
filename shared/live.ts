@@ -1,0 +1,284 @@
+import { CONNECTOR_NAME, readAccount, type LiveResult } from './connectors.ts'
+import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
+import { slugify } from './model.ts'
+import { uniqueSlug } from './ops.ts'
+import { PROVIDER } from './providers.ts'
+import { ApiError } from './api.ts'
+import type { Change, Vault } from './vault.ts'
+
+// ------------------------------------------------------------------ which project belongs to which app
+
+const repoKey = (url?: string) => url?.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/(\.git)?\/*$/, '')
+const host = (url?: string) => url?.toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '')
+
+/** The app someone picked, else the one with the same repository, address, domain or name. */
+export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undefined {
+  const picked = c.projects[p.id]
+  if (picked === null) return undefined
+  const chosen = picked && d.apps.find((a) => a.id === picked)
+  if (chosen) return chosen
+  const repo = repoKey(p.repo)
+  const byRepo = repo && d.apps.find((a) => a.repos?.some((r) => repoKey(r.url) === repo))
+  if (byRepo) return byRepo
+  const names = new Set([host(p.url), ...(p.domains ?? []).map((x) => host(x))].filter((x) => x))
+  const byAddress = d.environments.find((e) => e.url && names.has(host(e.url)))?.appId ?? d.domains.find((x) => names.has(x.name))?.appIds[0]
+  return d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name))
+}
+
+export interface LiveRow extends LiveProject {
+  key: string
+  connection: Rec<Connection>
+  provider: LinkProvider
+  app?: Rec<App>
+  /** The user said it is not one of their apps. */
+  ignored: boolean
+}
+const rows = new WeakMap<Data, LiveRow[]>()
+export function liveRows(d: Data): LiveRow[] {
+  let out = rows.get(d)
+  if (!out) {
+    out = d.live.flatMap((l) => {
+      const connection = d.connections.find((c) => c.id === l.connectionId)
+      return connection ? l.projects.map((p): LiveRow => ({ ...p, key: `${connection.id}/${p.id}`, connection, provider: connection.provider, app: appFor(d, connection, p), ignored: connection.projects[p.id] === null })) : []
+    })
+    rows.set(d, out)
+  }
+  return out
+}
+
+const withRow = <T extends { projectId: string }>(d: Data, pick: (l: Live) => T[]): (T & { row: LiveRow })[] => {
+  const by = new Map(liveRows(d).map((r) => [r.key, r]))
+  return d.live.flatMap((l) => pick(l).flatMap((x) => {
+    const row = by.get(`${l.connectionId}/${x.projectId}`)
+    return row && !row.ignored ? [{ ...x, row }] : []
+  }))
+}
+export const liveEvents = (d: Data): (LiveEvent & { row: LiveRow })[] => withRow(d, (l) => l.events).sort((a, b) => b.at - a.at)
+export const LEVELS: AlertLevel[] = ['critical', 'high', 'medium', 'low']
+export const liveAlerts = (d: Data): (LiveAlert & { row: LiveRow })[] => withRow(d, (l) => l.alerts).sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || b.at - a.at)
+
+export interface AppLive {
+  rows: LiveRow[]
+  state: 'failed' | 'running' | 'ok' | 'unknown'
+  /** The latest production release and the latest build of the main branch. */
+  deploy?: LiveRow
+  check?: LiveRow
+  pulls: number
+  errors: number
+  alerts: number
+  urgentAlerts: number
+  lastAt: number
+}
+export function appLive(d: Data, appId: string): AppLive {
+  const mine = liveRows(d).filter((r) => r.app?.id === appId)
+  const latest = (f: 'deploy' | 'check') => mine.filter((r) => r[f]).sort((a, b) => b[f]!.at - a[f]!.at)[0]
+  const sum = (f: (r: LiveRow) => number | undefined) => mine.reduce((n, r) => n + (f(r) ?? 0), 0)
+  const deploy = latest('deploy')
+  const check = latest('check')
+  const states = [deploy?.deploy?.state, check?.check?.state]
+  return {
+    rows: mine, deploy, check, pulls: sum((r) => r.pulls), errors: sum((r) => r.errors?.open),
+    alerts: sum((r) => r.alerts && Object.values(r.alerts).reduce((a, b) => a + b, 0)), urgentAlerts: sum((r) => r.alerts && r.alerts.critical + r.alerts.high),
+    state: states.includes('failed') ? 'failed' : states.includes('running') ? 'running' : states.includes('ok') ? 'ok' : 'unknown',
+    lastAt: Math.max(0, ...mine.map((r) => Math.max(r.deploy?.at ?? 0, r.check?.at ?? 0, r.updatedAt ?? 0))),
+  }
+}
+
+// ------------------------------------------------------------------ what was really charged
+
+export interface Actual {
+  connection: Rec<Connection>
+  service?: Rec<Service>
+  currency: string
+  months: LiveCost[]
+  thisMonth: number
+  /** The last month that is complete, when there is one. */
+  last?: LiveCost
+}
+const monthOf = (now: number, back = 0) => {
+  const d = new Date(now)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 7)
+}
+export function actuals(d: Data, now = Date.now()): Actual[] {
+  return d.connections.flatMap((connection) => {
+    const costs = d.live.find((l) => l.connectionId === connection.id)?.costs ?? []
+    if (!costs.length) return []
+    return [{
+      connection, service: d.services.find((s) => s.id === connection.serviceId), currency: costs[0]!.currency, months: costs,
+      thisMonth: costs.find((m) => m.month === monthOf(now))?.total ?? 0, last: costs.find((m) => m.month === monthOf(now, 1)),
+    }]
+  })
+}
+/** How a service's price divides over apps, from what each project really used. Parts add up to 1 or less. */
+export function usageShares(d: Data, serviceId: string, now = Date.now()): Map<string, number> | undefined {
+  const a = actuals(d, now).find((x) => x.connection.serviceId === serviceId)
+  const m = a?.last?.total ? a.last : a?.months.at(-1)
+  if (!a || !m || m.total <= 0) return undefined
+  const app = new Map(liveRows(d).filter((r) => r.connection.id === a.connection.id && r.app).map((r) => [r.id, r.app!.id]))
+  const out = new Map<string, number>()
+  for (const p of m.projects) {
+    const id = app.get(p.id)
+    if (id) out.set(id, (out.get(id) ?? 0) + p.amount / m.total)
+  }
+  const sum = [...out.values()].reduce((x, y) => x + y, 0)
+  if (sum > 1) for (const [id, v] of out) out.set(id, v / sum)
+  return out.size ? out : undefined
+}
+
+// ------------------------------------------------------------------ refreshing
+
+const HOUR = 3600000
+/** AWS bills every look at its costs, so it is asked once a day. */
+export const refreshEvery = (p: LinkProvider): number => (p === 'aws' ? 24 : 6) * HOUR
+export function isDue(d: Data, c: Rec<Connection>, now = Date.now()): boolean {
+  const l = d.live.find((x) => x.connectionId === c.id)
+  if (!l) return true
+  return now - l.at > refreshEvery(c.provider) && now - (l.failedAt ?? 0) > (c.provider === 'aws' ? 24 : 1) * HOUR
+}
+
+/** The change that makes a saved price equal to the last full month, when it is not already. */
+function priceChange(service: (Service & { id: string }) | undefined, costs: LiveCost[], now: number): Change[] {
+  const last = costs.find((m) => m.month === monthOf(now, 1))
+  if (!service || !last || (service.cost?.interval === 'usage' && service.cost.amount === last.total && service.cost.currency === last.currency)) return []
+  return [{ id: service.id, put: { ...service, cost: { amount: last.total, currency: last.currency, interval: 'usage' } } }]
+}
+const bare = (l: Live): Live => ({
+  kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, domains: l.domains, alerts: l.alerts,
+})
+/** Reads the account again and saves the result. A failure is saved too, next to what was known before. */
+export async function refresh(vault: Vault, id: string, o: { now?: number; fetch?: typeof fetch } = {}): Promise<Live> {
+  const c = vault.get<Connection>(id)
+  if (c?.kind !== 'connection') throw new Error('That connection no longer exists.')
+  // Checked first, because AWS bills every look even when the result could not be saved.
+  if (!vault.scopes.write || vault.scopes.secrets === 'none') throw new Error('This token may not refresh accounts. It needs to be able to edit and to use secret values.')
+  const now = o.now ?? Date.now()
+  const before = vault.data.live.find((l) => l.connectionId === id)
+  const secret = (await vault.readSecrets([id])).get(id)
+  let live: Live
+  try {
+    if (!secret) throw new Error('No token is saved for this connection.')
+    live = { kind: 'live', connectionId: id, at: now, ...(await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch })) }
+  } catch (e) {
+    const none: Live = { kind: 'live', connectionId: id, at: 0, account: c.name, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] }
+    live = { ...(before ? bare(before) : none), error: e instanceof Error ? e.message : String(e), failedAt: now }
+  }
+  const changes: Change[] = [{ id: before?.id ?? `live${id}`, put: live, live: true }]
+  if (!live.error && c.updatePrice && c.serviceId) changes.push(...priceChange(vault.get<Service>(c.serviceId), live.costs, now))
+  try {
+    await vault.commit(changes)
+  } catch (e) {
+    // Another window or the command line refreshed it at the same moment. Theirs is just as new.
+    if (!(e instanceof ApiError && e.status === 409)) throw e
+    await vault.sync()
+  }
+  return live
+}
+
+/** Saves a new account together with the service it belongs to, and what was read from it while checking the token. */
+export async function addConnection(vault: Vault, newId: () => string, o: { provider: LinkProvider; name?: string; scope?: string; secret: string; first?: LiveResult; now?: number }): Promise<string> {
+  const p = PROVIDER.get(o.provider)!
+  const mine = vault.data.services.filter((s) => s.provider === o.provider && !vault.data.connections.some((c) => c.serviceId === s.id))
+  const service = mine.find((s) => s.cost) ?? mine[0]
+  const serviceId = service?.id ?? newId()
+  const id = newId()
+  const now = o.now ?? Date.now()
+  const plain = CONNECTOR_NAME[o.provider]
+  const name = o.name?.trim() || (o.first && vault.data.connections.some((c) => c.name === plain) ? `${plain} (${o.first.account})` : plain)
+  const changes: Change[] = [{
+    id, secret: o.secret,
+    put: { kind: 'connection', provider: o.provider, name, scope: o.scope?.trim() || undefined, serviceId, updatePrice: !service?.cost, projects: {} },
+  }]
+  const blank: Service & { id: string } = { id: serviceId, kind: 'service', name: o.name?.trim() || p.name, provider: p.id, category: p.category, appIds: [], dashboardUrl: p.dashboard, cost: null }
+  const priced = service?.cost ? [] : priceChange(service ?? blank, o.first?.costs ?? [], now)
+  if (priced.length) changes.push(...priced)
+  else if (!service) {
+    const { id: _, ...put } = blank
+    changes.push({ id: serviceId, put })
+  }
+  if (o.first) changes.push({ id: `live${id}`, put: { kind: 'live', connectionId: id, at: now, ...o.first }, live: true })
+  await vault.commit(changes)
+  return id
+}
+
+// ------------------------------------------------------------------ bringing projects in
+
+type Put = Extract<Change, { put: unknown }>
+const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify'
+/** Fills in what the app does not have yet: repository, production address and the service. Never overwrites. */
+function fillIn(d: Data, row: LiveRow, app: App & { id: string }, newId: () => string, pending: Map<string, Put>): void {
+  const current = <T>(id: string, saved?: T): T | undefined => (pending.get(id)?.put as T | undefined) ?? saved
+  const put = (id: string, entity: Put) => void pending.set(id, entity)
+  const a = current<App>(app.id, app)!
+  if (row.repo && !a.repos?.length) put(app.id, { id: app.id, put: { ...a, repos: [{ url: row.repo }] } })
+  const serviceId = row.connection.serviceId
+  const s = serviceId ? current<Service>(serviceId, d.services.find((x) => x.id === serviceId)) : undefined
+  if (s && serviceId && !s.appIds.includes(app.id)) put(serviceId, { id: serviceId, put: { ...s, appIds: [...s.appIds, app.id] } })
+  if (!isHost(row.provider) || !row.url) return
+  const env = d.environments.find((e) => e.appId === app.id && e.type === 'production') ?? [...pending.values()].map((c) => ({ ...(c.put as Environment), id: c.id! })).find((e) => e.kind === 'environment' && e.appId === app.id)
+  if (!env) {
+    const id = newId()
+    put(id, { id, put: { kind: 'environment', appId: app.id, name: 'production', type: 'production', url: row.url, hostId: s ? serviceId : undefined } })
+  } else if (!env.url || !env.hostId) put(env.id, { id: env.id, put: { ...env, url: env.url ?? row.url, hostId: env.hostId ?? (s ? serviceId : undefined) } })
+}
+
+/** Says which app a project belongs to. null hides it; undefined goes back to guessing. */
+export async function linkProject(vault: Vault, newId: () => string, row: LiveRow, appId: string | null | undefined): Promise<void> {
+  const c = vault.get<Connection>(row.connection.id)!
+  const { [row.id]: _, ...others } = c.projects
+  const pending = new Map<string, Put>([[c.id, { id: c.id, put: { ...c, projects: appId === undefined ? others : { ...others, [row.id]: appId } } }]])
+  const app = appId ? vault.get<App>(appId) : undefined
+  if (app) fillIn(vault.data, row, app, newId, pending)
+  await vault.commit([...pending.values()])
+}
+
+const title = (name: string) => name.replace(/[-_]+/g, ' ').replace(/\b\w/g, (x) => x.toUpperCase()).trim() || name
+/** Makes an app for each project. Projects with the same repository become one app. Returns the new app ids. */
+export async function importProjects(vault: Vault, newId: () => string, list: LiveRow[]): Promise<string[]> {
+  const d = vault.data
+  const pending = new Map<string, Put>()
+  const made = new Map<string, App & { id: string }>()
+  const slugs = new Set<string>()
+  const choose = (row: LiveRow, appId: string) => {
+    const c = (pending.get(row.connection.id)?.put as Connection | undefined) ?? row.connection
+    pending.set(row.connection.id, { id: row.connection.id, put: { ...c, projects: { ...c.projects, [row.id]: appId } } })
+  }
+  // Hosting first: it knows the address. The repository then joins the same app.
+  for (const row of list.toSorted((a, b) => Number(isHost(b.provider)) - Number(isHost(a.provider)))) {
+    const keys = [repoKey(row.repo), slugify(row.name)].filter((k): k is string => !!k)
+    let app = row.app ?? keys.map((k) => made.get(k)).find((x) => x)
+    if (!app) {
+      let slug = uniqueSlug(d, row.name)
+      for (let n = 2; slugs.has(slug); n++) slug = `${uniqueSlug(d, row.name)}-${n}`
+      slugs.add(slug)
+      app = { id: newId(), kind: 'app', name: title(row.name), slug, status: row.deploy?.state === 'ok' ? 'live' : 'building', description: row.description, stack: row.stack ? [row.stack] : [], repos: row.repo ? [{ url: row.repo }] : [] }
+      const { id, ...put } = app
+      pending.set(id, { id, put })
+    }
+    for (const k of keys) made.set(k, app)
+    choose(row, app.id)
+    fillIn(d, row, app, newId, pending)
+  }
+  await vault.commit([...pending.values()])
+  return [...new Set([...made.values()].map((a) => a.id))]
+}
+
+export interface FoundDomain { name: string; expiresOn?: string; autoRenew?: boolean; registrar?: string; provider: LinkProvider; appId?: string; saved?: Rec<Domain> }
+/** Domains at a provider that are not saved here yet, or whose expiry date is missing. */
+export function foundDomains(d: Data): FoundDomain[] {
+  const out = new Map<string, FoundDomain>()
+  for (const l of d.live) {
+    const c = d.connections.find((x) => x.id === l.connectionId)
+    if (!c) continue
+    const app = (name: string) => liveRows(d).find((r) => r.connection.id === c.id && r.domains?.some((x) => x === name || x.endsWith(`.${name}`)))?.app?.id
+    for (const x of l.domains) {
+      const saved = d.domains.find((y) => y.name === x.name)
+      if (!saved || (x.expiresOn && !saved.expiresOn)) out.set(x.name, { ...x, provider: c.provider, appId: app(x.name), saved })
+    }
+  }
+  return [...out.values()]
+}
+export async function saveDomains(vault: Vault, list: FoundDomain[]): Promise<void> {
+  await vault.commit(list.map((x): Change => x.saved
+    ? { id: x.saved.id, put: { ...x.saved, expiresOn: x.saved.expiresOn ?? x.expiresOn, autoRenew: x.autoRenew ?? x.saved.autoRenew, registrar: x.saved.registrar ?? x.registrar } }
+    : { put: { kind: 'domain', name: x.name, appIds: x.appId ? [x.appId] : [], expiresOn: x.expiresOn, autoRenew: x.autoRenew, registrar: x.registrar, dnsProvider: CONNECTOR_NAME[x.provider], cost: null } }))
+}

@@ -11,8 +11,11 @@ export interface WireRecord {
   updatedAt: number
 }
 export type WireOp =
-  /** `secret` left out keeps the stored value; null removes it. `baseRev` 0 creates. */
-  | { op: 'put'; id: string; baseRev: number; meta: string; secret?: string | null }
+  /**
+   * `secret` left out keeps the stored value; null removes it. `baseRev` 0 creates.
+   * `live` marks a new record as a copy of outside data: it is logged as a refresh and older versions are not kept.
+   */
+  | { op: 'put'; id: string; baseRev: number; meta: string; secret?: string | null; live?: true }
   | { op: 'delete'; id: string; baseRev: number }
 
 export type SecretsScope = 'none' | 'use' | 'reveal'
@@ -26,6 +29,8 @@ export interface Status {
   initialized: boolean
   kdf?: KdfParams
   salt?: string
+  /** Only on a server that holds many vaults: who may create one, or the name of this vault. */
+  hosted?: { signups: 'open' | 'invite' | 'closed' } | { vault: string }
 }
 export interface SessionInfo {
   kind: 'owner' | 'token'
@@ -47,6 +52,13 @@ export interface AuditEntry {
   actor: string
   action: string
   recordIds: string[]
+}
+/** How many items one actor touched with one action, in a quarter of an hour. */
+export interface AuditCount {
+  at: number
+  actor: string
+  action: string
+  n: number
 }
 export interface Revision {
   recordId: string

@@ -8,14 +8,16 @@ import { newId } from '../shared/crypto.ts'
 import { parseDotenv } from '../shared/dotenv.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { PROVIDER } from '../shared/providers.ts'
+import { appLive } from '../shared/live.ts'
 import { appMonthly, costReport, money } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { expand, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
+import { syncAccounts } from './sync.ts'
 import { findProjects, importScan, scanProject } from './scan.ts'
 
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 const HELP = `App Tracker ${VERSION}
 
   login [url]                     Connect with a token from the web app (Connect AI)
@@ -26,6 +28,8 @@ const HELP = `App Tracker ${VERSION}
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
+  sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
+  live                            Releases, builds, alerts and errors of each app
   mcp                             Start the MCP server for AI tools
 
 Settings are in ${configFile()}. APP_TRACKER_URL and APP_TRACKER_TOKEN override them.
@@ -57,7 +61,7 @@ async function main(argv: string[]): Promise<void> {
     args: split === -1 ? argv : argv.slice(0, split),
     allowPositionals: true,
     options: {
-      save: { type: 'boolean' }, files: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' },
+      save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' },
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
@@ -90,6 +94,23 @@ async function main(argv: string[]): Promise<void> {
       const r = costReport(data)
       for (const a of data.apps) say(`${a.name.padEnd(28)} ${a.status.padEnd(10)} ${money(appMonthly(r, a.id), r.currency).padStart(10)}/mo`)
       return say(`${'Total'.padEnd(39)} ${money(r.monthly, r.currency).padStart(10)}/mo`)
+    }
+
+    case 'sync': {
+      const lines = await syncAccounts(await connect(), { account: p[1], now: o.now })
+      for (const l of lines) say(l)
+      if (lines.some((l) => l.includes(': failed'))) process.exitCode = 1
+      return
+    }
+
+    case 'live': {
+      const { data } = await connect()
+      const rows = data.apps.map((a) => ({ a, x: appLive(data, a.id) })).filter(({ x }) => x.rows.length)
+      if (!rows.length) return say('Nothing to show. Connect an account in the web app under Accounts.')
+      const word = { ok: 'fine', failed: 'FAILED', running: 'running', unknown: '-' }
+      say(`${'App'.padEnd(26)} ${'State'.padEnd(9)} ${'Alerts'.padStart(6)} ${'Errors'.padStart(7)} ${'Pulls'.padStart(6)}`)
+      for (const { a, x } of rows) say(`${a.name.padEnd(26)} ${word[x.state].padEnd(9)} ${String(x.alerts).padStart(6)} ${String(x.errors).padStart(7)} ${String(x.pulls).padStart(6)}`)
+      return
     }
 
     case 'scan': {

@@ -25,7 +25,7 @@ const ICONS: Record<string, { path: string; hex: string }> = {
 }
 
 /** The provider's own color, for cables. */
-export const brandHex = (id?: string): string => `#${(id && ICONS[id]?.hex) || '7d8a84'}`
+export const brandHex = (id?: string): string => (id === 'aws' ? '#ff9900' : `#${(id && ICONS[id]?.hex) || '7d8a84'}`)
 
 /** Feeds a color to the .brand class, which makes it readable on the current surface. */
 export const brandVar = (hex: string) => ({ '--b': hex }) as CSSProperties
@@ -58,6 +58,8 @@ export function ProviderIcon({ id, size = 28 }: { id?: string; size?: number }) 
         <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} fill="currentColor"><path d={icon.path} /></svg>
       </Tile>
     )
+  // Its logo is not in the icon set, so the name stands in.
+  if (id === 'aws') return <Tile size={size} color="#232f3e"><span style={{ fontSize: size * 0.34, letterSpacing: '-0.02em', color: '#ff9900' }}>aws</span></Tile>
   const name = (id && PROVIDER.get(id)?.name) || id || '?'
   return <Tile size={size} color="#55606b">{name[0]!.toUpperCase()}</Tile>
 }

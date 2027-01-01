@@ -3,7 +3,7 @@ import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Byte
 import { toData, type Data, type Entity, type Rec } from './model.ts'
 
 export type Change =
-  | { put: Entity; id?: string; secret?: string | null }
+  | { put: Entity; id?: string; secret?: string | null; live?: true }
   | { remove: string }
 
 /** Strips the bookkeeping fields, leaving what gets encrypted. */
@@ -78,7 +78,7 @@ export class Vault {
       const id = c.id ?? newId()
       ids.push(id)
       const data = bare(c.put)
-      const op: WireOp = { op: 'put', id, baseRev: this.records.get(id)?.rev ?? 0, meta: '' }
+      const op: WireOp = { op: 'put', id, baseRev: this.records.get(id)?.rev ?? 0, meta: '', ...(c.live && { live: true as const }) }
       if (c.secret !== undefined) {
         if (c.secret === null) op.secret = null
         else {

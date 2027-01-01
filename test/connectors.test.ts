@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { addDemoData } from '../scripts/demo-data.ts'
+import { addDemoLive } from '../scripts/demo-live.ts'
+import { createToken, createVault } from '../shared/auth.ts'
+import { monthStart, readAccount, signAws } from '../shared/connectors.ts'
+import { newId } from '../shared/crypto.ts'
+import { actuals, addConnection, appLive, foundDomains, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import type { App, Connection, Service } from '../shared/model.ts'
+import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
+import { cli, startServer } from './helpers.ts'
+
+const NOW = Date.parse('2027-03-10T12:00:00Z')
+type Seen = { url: string; auth: string | null; body: string }
+/** Answers like the real provider would. Anything unexpected is a 404. */
+function fake(routes: Record<string, unknown>, seen: Seen[] = []): typeof fetch {
+  return (async (url: string, init: RequestInit = {}) => {
+    seen.push({ url, auth: new Headers(init.headers).get('authorization'), body: String(init.body ?? '') })
+    const hit = Object.keys(routes).sort((a, b) => b.length - a.length).find((k) => url.startsWith(k))
+    const r = hit ? routes[hit] : new Response('{"message":"Not Found"}', { status: 404 })
+    return r instanceof Response ? r.clone() : typeof r === 'string' ? new Response(r) : Response.json(r)
+  }) as typeof fetch
+}
+const refuse = (status: number, body = '{}') => new Response(body, { status })
+
+const repo = (name: string, extra = {}) => ({
+  nameWithOwner: `ana/${name}`, url: `https://github.com/ana/${name}`, isPrivate: true, isFork: false, pushedAt: '2027-03-09T10:00:00Z', description: 'A shop', homepageUrl: null, primaryLanguage: { name: 'TypeScript' }, issues: { totalCount: 2 }, pullRequests: { totalCount: 1 },
+  defaultBranchRef: { name: 'main', target: { messageHeadline: 'Fix cart', committedDate: '2027-03-09T10:00:00Z', url: `https://github.com/ana/${name}/commit/1`, statusCheckRollup: { state: 'FAILURE' } } },
+  vulnerabilityAlerts: { totalCount: 1, nodes: [{ number: 4, createdAt: '2027-03-01T00:00:00Z', securityVulnerability: { severity: 'HIGH', package: { name: 'left-pad', ecosystem: 'NPM' }, firstPatchedVersion: { identifier: '1.3.1' } }, securityAdvisory: { summary: 'Pads too much' } }] },
+  ...extra,
+})
+const github = (nodes: unknown[], extra: Record<string, unknown> = {}) => ({
+  'https://api.github.com/user': { login: 'ana', plan: { name: 'pro' } },
+  'https://api.github.com/graphql': { data: { repositoryOwner: { __typename: 'User', repositories: { pageInfo: { hasNextPage: false, endCursor: '' }, nodes } } } },
+  'https://api.github.com/users/ana/settings/billing/usage?year=2026': { usageItems: [] },
+  'https://api.github.com/users/ana/settings/billing/usage?year=2027': { usageItems: [
+    { date: '2027-02-03T00:00:00Z', product: 'actions', netAmount: 3, repositoryName: 'shop' }, { date: '2027-02-04', product: 'actions', netAmount: 1.25, repositoryName: 'ana/blog' }, { date: '2027-03-01', product: 'packages', netAmount: 0.5 },
+  ] },
+  ...extra,
+})
+const vercel = {
+  'https://api.vercel.com/v2/teams': { teams: [{ id: 'team_1', slug: 'ana', name: 'Ana', billing: { plan: 'pro' } }] },
+  'https://api.vercel.com/v10/projects': { projects: [{ id: 'prj_1', name: 'shop-web', framework: 'nextjs', updatedAt: NOW, link: { type: 'github', org: 'ana', repo: 'shop' }, targets: { production: { alias: ['shop-web.vercel.app', 'www.shop.dev', 'shop.dev'], readyState: 'READY', createdAt: NOW - 9e6 } } }] },
+  'https://api.vercel.com/v7/deployments': { deployments: [
+    { uid: 'd2', projectId: 'prj_1', name: 'shop-web', created: NOW - 1000, state: 'BUILDING', target: null, meta: { githubCommitMessage: 'Try\nmore', githubCommitRef: 'next' } },
+    { uid: 'd1', projectId: 'prj_1', name: 'shop-web', created: NOW - 5000, state: 'ERROR', target: 'production', inspectorUrl: 'https://vercel.com/ana/shop-web/d1', meta: { githubCommitMessage: 'Fix cart', githubCommitRef: 'main' } },
+  ] },
+  'https://api.vercel.com/v5/domains': { domains: [{ name: 'shop.dev', expiresAt: Date.parse('2027-09-01T00:00:00Z'), renew: true, boughtAt: 1 }] },
+  'https://api.vercel.com/v1/billing/charges': [
+    { BilledCost: 20, ChargePeriodStart: '2027-02-01T08:00:00.000Z', ServiceName: 'Pro' }, { BilledCost: 10.5, ChargePeriodStart: '2027-02-02T08:00:00.000Z', ServiceName: 'Functions', Tags: { ProjectId: 'prj_1' } },
+    { BilledCost: 0.25, ChargePeriodStart: '2027-03-02T08:00:00.000Z', ServiceName: 'Functions', Tags: { ProjectId: 'prj_1' } },
+  ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+}
+
+test('GitHub: repositories, builds, alerts and costs by repository', async () => {
+  const seen: Seen[] = []
+  const r = await readAccount('github', ' tok ', { now: NOW, fetch: fake(github([repo('shop'), repo('blog', { vulnerabilityAlerts: null, defaultBranchRef: null }), null]), seen) })
+  assert.deepEqual([r.account, r.plan, r.projects.length, r.notes], ['ana', 'Pro', 2, []])
+  assert.equal(r.projects[0]!.check!.state, 'failed')
+  assert.deepEqual(r.projects[0]!.alerts, { critical: 0, high: 1, medium: 0, low: 0 })
+  assert.equal(r.projects[1]!.alerts, undefined, 'unknown is not the same as none')
+  assert.deepEqual([r.alerts[0]!.package, r.alerts[0]!.fixedIn, r.alerts[0]!.url], ['left-pad', '1.3.1', 'https://github.com/ana/shop/security/dependabot/4'])
+  assert.deepEqual(r.costs.map((c) => [c.month, c.total]), [['2027-02', 4.25], ['2027-03', 0.5]])
+  assert.deepEqual(r.costs[0]!.projects, [{ id: 'ana/shop', amount: 3 }, { id: 'ana/blog', amount: 1.25 }])
+  assert.ok(seen.every((s) => s.auth === 'Bearer tok' && s.url.startsWith('https://api.github.com/')))
+})
+
+test('GitHub: missing permissions become notes, and builds are read another way', async () => {
+  const routes = github([repo('shop', { defaultBranchRef: { name: 'main', target: { messageHeadline: 'x', committedDate: '2027-03-09T10:00:00Z', url: 'u', statusCheckRollup: null } } })], {
+    'https://api.github.com/users/ana/settings/billing/usage': refuse(403),
+    'https://api.github.com/repos/ana/shop/actions/runs': { workflow_runs: [{ status: 'completed', conclusion: 'success', created_at: '2027-03-09T10:01:00Z', display_title: 'Fix cart', html_url: 'https://github.com/ana/shop/actions/runs/1' }] },
+  })
+  for (const y of ['2026', '2027']) delete (routes as Record<string, unknown>)[`https://api.github.com/users/ana/settings/billing/usage?year=${y}`]
+  Object.assign(routes['https://api.github.com/graphql'], { errors: [{ message: 'no', path: ['repositoryOwner', 'repositories', 'nodes', 0, 'defaultBranchRef', 'target', 'statusCheckRollup'] }] })
+  const r = await readAccount('github', 't', { now: NOW, fetch: fake(routes) })
+  assert.equal(r.projects[0]!.check!.state, 'ok')
+  assert.equal(r.notes.length, 1)
+  assert.match(r.notes[0]!, /Plan: Read/)
+})
+
+test('a refused token, a busy provider and no internet each get their own message', async () => {
+  const on = (r: Response) => readAccount('github', 't', { fetch: fake({ 'https://api.github.com/user': r }) })
+  await assert.rejects(on(refuse(401)), /did not accept this token/)
+  await assert.rejects(on(refuse(403, '{"message":"API rate limit exceeded"}')), /asks to wait/)
+  await assert.rejects(readAccount('vercel', 't', { fetch: fake({ 'https://api.vercel.com/v2/teams': refuse(403, '{"error":{"code":"forbidden","invalidToken":true}}') }) }), /Vercel did not accept this token/)
+  await assert.rejects(readAccount('netlify', 't', { fetch: (async () => { throw new TypeError('offline') }) as typeof fetch }), /Could not reach Netlify/)
+})
+
+test('Vercel: releases, addresses, domains and charges by project', async () => {
+  const seen: Seen[] = []
+  const r = await readAccount('vercel', 't', { now: NOW, fetch: fake(vercel, seen) })
+  const p = r.projects[0]!
+  assert.deepEqual([p.url, p.repo, p.deploy!.state, p.domains], ['https://shop.dev', 'https://github.com/ana/shop', 'failed', ['www.shop.dev', 'shop.dev']])
+  assert.deepEqual(r.events.map((e) => [e.state, e.title, e.preview]), [['running', 'Try', true], ['failed', 'Fix cart', undefined]])
+  assert.deepEqual(r.domains, [{ name: 'shop.dev', expiresOn: '2027-09-01', autoRenew: true, registrar: 'Vercel' }])
+  assert.deepEqual(r.costs[0], { month: '2027-02', currency: 'USD', total: 30.5, items: [{ name: 'Pro', amount: 20 }, { name: 'Functions', amount: 10.5 }], projects: [{ id: 'prj_1', amount: 10.5 }] })
+  const charges = () => new URL(seen.findLast((s) => s.url.includes('/charges'))!.url).searchParams
+  assert.deepEqual([charges().get('from'), charges().get('teamId')], ['2026-10-01T00:00:00.000Z', 'team_1'])
+  // The next refresh asks only for months that can still change, and keeps the older ones.
+  const before = { kind: 'live' as const, connectionId: 'x', at: 1, ...r, costs: [{ month: '2026-12', currency: 'USD', total: 9, items: [], projects: [] }] }
+  const again = await readAccount('vercel', 't', { now: NOW, before, fetch: fake(vercel, seen) })
+  assert.equal(charges().get('from'), '2027-02-01T00:00:00.000Z')
+  assert.deepEqual(again.costs.map((c) => c.month), ['2026-12', '2027-02', '2027-03'])
+})
+
+test('Netlify: a failed release is shown even though an older one is still published', async () => {
+  const api = 'https://api.netlify.com/api/v1'
+  const r = await readAccount('netlify', 't', { now: NOW, fetch: fake({
+    [`${api}/accounts`]: [{ name: 'Ana', slug: 'ana', type_name: 'Pro' }],
+    [`${api}/sites?`]: [{ id: 's1', name: 'blog', ssl_url: 'https://blog.dev', custom_domain: 'blog.dev', account_slug: 'ana', updated_at: '2027-03-01T00:00:00Z', published_deploy: { id: 'd1', state: 'ready', published_at: '2027-03-01T00:00:00Z' }, build_settings: { repo_url: 'git@github.com:ana/blog.git' } }],
+    [`${api}/sites/s1/deploys`]: [{ id: 'd2', state: 'error', context: 'production', branch: 'main', created_at: '2027-03-02T00:00:00Z', error_message: 'Build failed' }, { id: 'd1', state: 'ready', context: 'production', created_at: '2027-03-01T00:00:00Z' }],
+  }) })
+  assert.deepEqual([r.plan, r.projects[0]!.repo, r.projects[0]!.deploy!.state, r.events.length, r.costs.length], ['Pro', 'https://github.com/ana/blog', 'failed', 2, 0])
+  assert.match(r.notes[0]!, /does not share costs/)
+})
+
+test('Sentry: open errors by project, from the region the data is in', async () => {
+  const seen: Seen[] = []
+  const r = await readAccount('sentry', 't', { now: NOW, fetch: fake({
+    'https://sentry.io/api/0/organizations/': [{ slug: 'ana', name: 'Ana', links: { regionUrl: 'https://de.sentry.io' } }],
+    'https://de.sentry.io/api/0/organizations/ana/projects/': [{ id: '1', slug: 'shop', name: 'shop', platform: 'node' }],
+    'https://de.sentry.io/api/0/organizations/ana/issues/': [{ id: '9', title: 'TypeError', count: '12', userCount: 3, lastSeen: '2027-03-10T11:00:00Z', permalink: 'https://ana.sentry.io/issues/9/', project: { id: '1' } }],
+  }, seen) })
+  assert.deepEqual(r.projects[0]!.errors, { open: 1, events: 12, users: 3 })
+  // A region address is only followed when it is one of Sentry's own.
+  await assert.rejects(readAccount('sentry', 't', { fetch: fake({ 'https://sentry.io/api/0/organizations/?': [], 'https://sentry.io/api/0/organizations/': [{ slug: 'x', name: 'X', links: { regionUrl: 'https://evil.example' } }] }, seen) }))
+  assert.ok(seen.every((s) => /^https:\/\/(de\.)?sentry\.io\//.test(s.url)))
+})
+
+test("AWS: the signature matches Amazon's published example, and costs are read with one request", async () => {
+  const h = await signAws(
+    { method: 'GET', url: 'https://iam.amazonaws.com/?Action=ListUsers&Version=2010-05-08', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' }, body: '' },
+    { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY' }, 'us-east-1', 'iam', Date.parse('2015-08-30T12:36:00Z'),
+  )
+  assert.match(h.authorization!, /Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7$/)
+  const seen: Seen[] = []
+  const group = (k: string, a: string) => ({ Keys: [k], Metrics: { UnblendedCost: { Amount: a } } })
+  const r = await readAccount('aws', JSON.stringify({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 's3cr3t-part' }), { now: NOW, fetch: fake({ 'https://ce.us-east-1.amazonaws.com/': { ResultsByTime: [{ TimePeriod: { Start: '2027-02-01' }, Groups: [group('Amazon Simple Storage Service', '4.105'), group('AWS Lambda', '1.5'), group('Tax', '0')] }] } }, seen) })
+  assert.deepEqual(r.costs[0]!.items, [{ name: 'Simple Storage Service', amount: 4.11 }, { name: 'Lambda', amount: 1.5 }])
+  assert.equal(seen.length, 1)
+  assert.deepEqual(JSON.parse(seen[0]!.body).TimePeriod, { Start: '2026-04-01', End: '2027-03-10' })
+  assert.ok(!JSON.stringify(seen).includes('s3cr3t-part'))
+  assert.equal(monthStart(Date.parse('2027-01-31T23:00:00Z'), 1), '2026-12-01')
+})
+
+test('connecting, refreshing, importing and real costs, end to end', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const shop = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/Ana/shop.git' }] } as App)
+    const other = await vault.create({ kind: 'app', name: 'Other', slug: 'other', status: 'live', repos: [{ url: 'https://github.com/x/other' }] } as App)
+    const price = await vault.create({ kind: 'service', name: 'Vercel', provider: 'vercel', category: 'hosting', appIds: [shop, other], cost: { amount: 20, currency: 'USD', interval: 'month' } } as Service)
+    const gh = await addConnection(vault, newId, { provider: 'github', secret: 'gh-token-value-1' })
+    const vc = await addConnection(vault, newId, { provider: 'vercel', secret: 'vc-token-value-1' })
+    assert.equal(vault.get<Connection>(vc)!.serviceId, price, 'uses the service that is already there')
+    assert.equal(vault.get<Connection>(vc)!.updatePrice, false, 'a price someone typed is not overwritten')
+    assert.equal(vault.get<Connection>(gh)!.updatePrice, true)
+    assert.ok(isDue(vault.data, vault.get<Connection>(gh)!))
+
+    const now = NOW
+    await refresh(vault, gh, { now, fetch: fake(github([repo('shop'), repo('blog')])) })
+    await refresh(vault, vc, { now, fetch: fake(vercel) })
+    assert.ok(!isDue(vault.data, vault.get<Connection>(gh)!, now + 1000) && isDue(vault.data, vault.get<Connection>(gh)!, now + 7 * 3600000))
+    assert.deepEqual(liveRows(vault.data).map((r) => [r.name, r.app?.name]), [['shop', 'Shop'], ['blog', undefined], ['shop-web', 'Shop']])
+    assert.deepEqual([appLive(vault.data, shop).state, appLive(vault.data, shop).urgentAlerts], ['failed', 1])
+    assert.equal(liveAlerts(vault.data).length, 2)
+
+    // GitHub's price follows the last full month. Vercel's stays, but the difference is pointed out.
+    assert.deepEqual(vault.get<Service>(vault.get<Connection>(gh)!.serviceId!)!.cost, { amount: 4.25, currency: 'USD', interval: 'usage' })
+    assert.equal(actuals(vault.data, now).find((a) => a.connection.id === vc)!.last!.total, 30.5)
+    const titles = findIssues(vault.data, now).map((i) => i.title)
+    for (const t of ['Shop: the last release failed', 'Shop: the build on main is broken', 'Shop: 1 serious security alert', 'Vercel charged $30.50 last month']) assert.ok(titles.includes(t), t)
+
+    // $10.50 of $30.50 was used by the shop, and the rest is shared by both apps.
+    const share = usageShares(vault.data, price, now)!.get(shop)!
+    assert.ok(Math.abs(share - 10.5 / 30.5) < 1e-9)
+    const r = costReport(vault.data)
+    assert.ok(appMonthly(r, shop) > appMonthly(r, other))
+    assert.ok(Math.abs(r.byApp.reduce((n, a) => n + a.monthly, 0) - r.monthly) < 1e-9, 'nothing is counted twice')
+    assert.ok(Math.abs(moneyFlow(vault.data).links.reduce((n, l) => n + l.value, 0) - r.monthly) < 1e-9)
+
+    // The repository without an app becomes one. Hiding and choosing are remembered.
+    const blog = liveRows(vault.data).find((x) => x.name === 'blog')!
+    const [made] = await importProjects(vault, newId, [blog])
+    assert.deepEqual([vault.get<App>(made!)!.name, vault.get<App>(made!)!.repos], ['Blog', [{ url: 'https://github.com/ana/blog' }]])
+    const web = () => liveRows(vault.data).find((x) => x.name === 'shop-web')!
+    await linkProject(vault, newId, web(), null)
+    assert.deepEqual([web().ignored, web().app], [true, undefined])
+    await linkProject(vault, newId, web(), other)
+    assert.equal(web().app!.name, 'Other')
+    assert.deepEqual(vault.data.environments.map((e) => [e.appId, e.url, e.hostId]), [[other, 'https://shop.dev', price]])
+
+    await saveDomains(vault, foundDomains(vault.data))
+    assert.deepEqual(vault.data.domains.map((x) => [x.name, x.expiresOn, x.appIds]), [['shop.dev', '2027-09-01', [other]]])
+    assert.equal(foundDomains(vault.data).length, 0)
+
+    // A failed refresh keeps what was known, and a later good one clears the error.
+    await refresh(vault, vc, { now: now + 5, fetch: fake({}) })
+    const l = vault.data.live.find((x) => x.connectionId === vc)!
+    assert.deepEqual([l.projects.length, l.at, !!l.error], [1, now, true])
+    await refresh(vault, vc, { now: now + 9, fetch: fake(vercel) })
+    assert.equal(vault.data.live.find((x) => x.connectionId === vc)!.error, undefined)
+
+    // Refreshes are logged as such, keep no old versions, and the server never stores anything readable.
+    assert.equal(s.app.db.all("SELECT 1 FROM audit WHERE action = 'live.refreshed'").length, 4)
+    assert.equal(s.app.db.all("SELECT 1 FROM revisions WHERE record_id LIKE 'live%'").length, 0)
+    const stored = JSON.stringify(s.app.db.all('SELECT * FROM records'))
+    for (const word of ['gh-token-value-1', 'left-pad', 'shop.dev', 'ana/blog']) assert.ok(!stored.includes(word))
+    // An ordinary record cannot be turned into one without history.
+    const app = vault.get<App>(shop)!
+    await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
+    assert.equal(s.app.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('the command line shows releases, and reads accounts only when it may and when it is time', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    await addDemoData(vault)
+    await addDemoLive(vault)
+    const run = async (args: string[], scopes: Parameters<typeof createToken>[2]) => cli(args, { APP_TRACKER_URL: s.url, APP_TRACKER_TOKEN: await createToken(vault, 'CLI', scopes, null) })
+    const live = await run(['live'], { write: false, secrets: 'none' })
+    assert.match(live.out, /Invoice Fox +FAILED +2 +5 +1/, live.err)
+    const sync = await run(['sync'], { write: true, secrets: 'use' })
+    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 4, sync.err)
+    for (const scopes of [{ write: false, secrets: 'use' }, { write: true, secrets: 'none' }] as const) {
+      const r = await run(['sync', 'github', '--now'], scopes)
+      assert.notEqual(r.code, 0)
+      assert.match(r.out + r.err, /may not refresh accounts/)
+    }
+  } finally {
+    await s.stop()
+  }
+})

@@ -1,11 +1,11 @@
 import { Download, KeyRound, LockKeyhole } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { Status } from '../../shared/api.ts'
+import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { brandHex, brandVar, ProviderIcon } from './icons.tsx'
-import { go, message, openVault, toast, useRoute } from './store.ts'
+import { BASE, go, message, openVault, toast, useRoute } from './store.ts'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
@@ -16,7 +16,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
     <main className="grid min-h-dvh lg:grid-cols-[minmax(460px,5fr)_6fr]">
       <div className="grid place-items-center px-5 py-10">
       <div className="rise w-full max-w-[420px]">
-        <img src="/icon.svg" alt="" width={48} height={48} className="mb-6" />
+        <img src="./icon.svg" alt="" width={48} height={48} className="mb-6" />
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
@@ -54,15 +54,16 @@ export function Gate() {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const route = useRoute()
-  const load = () => getStatus().then((s) => (setStatus(s), setError('')), (e: unknown) => setError(message(e)))
+  const load = () => getStatus(BASE).then((s) => (setStatus(s), setError('')), (e: unknown) => setError(message(e)))
   useEffect(() => void load(), [])
 
   if (!window.isSecureContext)
     return <Frame title="This address needs HTTPS" intro="Browsers only allow encryption on HTTPS or localhost. Put App Tracker behind HTTPS (the README shows how, with Caddy or your own certificate), or open it as http://localhost on the machine it runs on."><></></Frame>
   if (error) return <Frame title="Cannot reach the server" intro={error}><Button look="primary" onClick={() => void load()}>Try again</Button></Frame>
   if (!status) return null
+  if (status.hosted && 'signups' in status.hosted) return <Front signups={status.hosted.signups} invite={route[0] === 'new' ? route[1] : undefined} />
   if (!status.initialized) return <Setup code={route[0] === 'setup' ? route[1] : undefined} onRestored={load} />
-  return <Unlock />
+  return <Unlock name={status.hosted && 'vault' in status.hosted ? status.hosted.vault : undefined} />
 }
 
 function useSubmit(fn: () => Promise<void>) {
@@ -86,14 +87,14 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters. A few random words work well.`)
     if (password !== repeat) throw new Error('The two passwords are not the same.')
-    const r = await createVault('', code, password)
+    const r = await createVault(BASE, code, password)
     await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }])
     setCreated(r)
   })
   const restore = async (file?: File) => {
     if (!file) return
     setError(null)
-    const res = await fetch('/api/restore-backup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': code }, body: await file.text() })
+    const res = await fetch(`${BASE}/api/restore-backup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': code }, body: await file.text() })
     if (!res.ok) return setError(((await res.json()) as { error: string }).error)
     toast('Backup restored. Sign in with its password.')
     onRestored()
@@ -114,6 +115,34 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
         Restore from a backup file instead
         <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
       </label>
+    </Frame>
+  )
+}
+
+/** The first page of a server that holds many vaults. */
+function Front({ signups, invite: initial = '' }: { signups: 'open' | 'invite' | 'closed'; invite?: string }) {
+  const [mode, setMode] = useState<'open' | 'new'>(initial || signups === 'open' ? 'new' : 'open')
+  const [name, setName] = useState('')
+  const [invite, setInvite] = useState(initial)
+  const wanted = name.trim().toLowerCase()
+  const { busy, error, submit, setError } = useSubmit(async () => {
+    const api = new Api(BASE)
+    if (mode === 'new') {
+      const r = await api.json<{ path: string; setupCode: string }>('POST', '/vaults', { name: wanted, invite })
+      return void location.assign(`${BASE}${r.path}#/setup/${r.setupCode}`)
+    }
+    await getStatus(`${BASE}/v/${encodeURIComponent(wanted)}`)
+    location.assign(`${BASE}/v/${encodeURIComponent(wanted)}/`)
+  })
+  const fresh = mode === 'new'
+  return (
+    <Frame title={fresh ? 'Get your own vault' : 'Open your vault'} intro={fresh ? 'Every vault on this server is separate and encrypted in your browser. Whoever runs the server cannot read it.' : 'Type the name you chose when you created it.'}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Vault name" error={error} hint={fresh ? `Your address will be ${location.host}${BASE}/v/${wanted || 'name'}/` : undefined}><Input key={mode} value={name} onChange={(e) => setName(e.target.value)} autoFocus required maxLength={30} /></Field>
+        {fresh && signups === 'invite' && <Field label="Invitation" hint="The code from your invitation link."><Input value={invite} onChange={(e) => setInvite(e.target.value)} required className="font-mono" /></Field>}
+        <Button type="submit" look="primary" busy={busy} className="w-full">{fresh ? 'Create vault' : 'Open'}</Button>
+      </form>
+      {signups !== 'closed' && <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(fresh ? 'open' : 'new'), setError(null))}>{fresh ? 'I already have a vault' : 'Create a new vault'}</button>}
     </Frame>
   )
 }
@@ -144,18 +173,18 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
   )
 }
 
-function Unlock() {
+function Unlock({ name }: { name?: string }) {
   const [mode, setMode] = useState<'password' | 'recovery'>('password')
   const [value, setValue] = useState('')
   const [recovered, setRecovered] = useState<Vault | null>(null)
   const { busy, error, submit, setError } = useSubmit(async () => {
-    if (mode === 'password') openVault(await unlock('', value))
-    else setRecovered(await unlockWithRecovery('', value))
+    if (mode === 'password') openVault(await unlock(BASE, value))
+    else setRecovered(await unlockWithRecovery(BASE, value))
   })
   if (recovered) return <NewPassword vault={recovered} />
   const recovery = mode === 'recovery'
   return (
-    <Frame title={recovery ? 'Use your recovery key' : 'Unlock App Tracker'} intro={recovery ? 'You will choose a new password next.' : undefined}>
+    <Frame title={recovery ? 'Use your recovery key' : name ? `Unlock ${name}` : 'Unlock App Tracker'} intro={recovery ? 'You will choose a new password next.' : undefined}>
       <form onSubmit={submit} className="space-y-4">
         <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery

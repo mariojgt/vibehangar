@@ -1,16 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { extname, join, relative, sep } from 'node:path'
 import type {
-  AuditEntry, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
+  AuditCount, AuditEntry, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
 } from '../shared/api.ts'
 import type { WrappedKeys } from '../shared/crypto.ts'
 import { Db } from './db.ts'
+import { answer, bad, brake, clientIp, HttpError, loadStatic, obj, readBody, readJson, sendJson, sendStatic, type Statics } from './http.ts'
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.2.0'
 const MB = 1024 * 1024
-const MAX_JSON = 20 * MB
 const MAX_FILE = 30 * MB
 const MAX_BACKUP = 1024 * MB
 const KEEP_REVISIONS = 20
@@ -23,6 +21,11 @@ export interface Options {
   cliFile?: string
   setupCode?: string
   trustProxy?: boolean
+  /** Only used by the server for many vaults. */
+  statics?: Statics
+  vaultName?: string
+  maxBytes?: number
+  onDelete?: () => void
 }
 
 interface Actor {
@@ -51,6 +54,7 @@ interface RecordRow {
   secret: string | null
   updated_at: number
   updated_by: string
+  live: number
 }
 interface TokenRow {
   id: string
@@ -63,15 +67,6 @@ interface TokenRow {
   expires_at: number | null
 }
 
-class HttpError extends Error {
-  status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-const bad = (msg: string) => new HttpError(400, msg)
-
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 function same(a: string, b: string): boolean {
   const x = Buffer.from(sha(a))
@@ -82,10 +77,6 @@ function same(a: string, b: string): boolean {
 const isBox = (v: unknown): v is string => typeof v === 'string' && /^v1\.[A-Za-z0-9_-]{38,}$/.test(v)
 const isAuth = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v)
 const isId = (v: unknown): v is string => typeof v === 'string' && ID.test(v)
-const obj = (v: unknown): Record<string, unknown> => {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw bad('Expected a JSON object.')
-  return v as Record<string, unknown>
-}
 function wrapped(v: unknown, needSecret: boolean): WrappedKeys {
   const k = obj(v)
   if (!isBox(k.meta) || (needSecret ? !isBox(k.secret) : k.secret !== null)) throw bad('Invalid wrapped keys.')
@@ -101,50 +92,11 @@ const auth = (v: unknown): string => {
   return v
 }
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
-  '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-}
-const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy':
-    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Resource-Policy': 'same-origin',
-}
-
-async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  const tooBig = () => new HttpError(413, `That is larger than the ${Math.round(max / MB)} MB limit.`)
-  if (Number(req.headers['content-length'] ?? 0) > max) throw tooBig()
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const c of req as AsyncIterable<Buffer>) {
-    size += c.length
-    if (size > max) throw tooBig()
-    chunks.push(c)
-  }
-  return Buffer.concat(chunks)
-}
-async function readJson(req: IncomingMessage, max = MAX_JSON): Promise<Record<string, unknown>> {
-  if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'Send JSON.')
-  const body = await readBody(req, max)
-  try {
-    return obj(JSON.parse(body.toString('utf8')))
-  } catch (e) {
-    throw e instanceof HttpError ? e : bad('That is not valid JSON.')
-  }
-}
-
 export function createApp(opts: Options) {
   const db = new Db(opts.dataDir)
   const sessions = new Map<string, { expires: number; via: 'password' | 'recovery' }>()
-  const failures = new Map<string, { count: number; until: number }>()
   const setupCode = opts.setupCode || randomBytes(9).toString('base64url')
-  const statics = loadStatic(opts.webDir)
+  const statics = opts.statics ?? loadStatic(opts.webDir)
 
   const vault = () => db.get<VaultRow>('SELECT * FROM vault WHERE id = 1')
   const seq = () => db.get<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM records')!.n
@@ -154,20 +106,8 @@ export function createApp(opts: Options) {
     db.run('DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 20000')
   }
 
-  // ---- brute-force brake for the password, recovery key and setup code
-  const clientIp = (req: IncomingMessage) => {
-    const fwd = opts.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() : ''
-    return fwd || req.socket.remoteAddress || '?'
-  }
-  const guard = (ip: string) => {
-    const f = failures.get(ip)
-    if (f && f.until > Date.now()) throw new HttpError(429, `Too many attempts. Try again in ${Math.ceil((f.until - Date.now()) / 1000)} seconds.`)
-  }
-  const failed = (ip: string) => {
-    if (failures.size > 10000) failures.clear()
-    const count = (failures.get(ip)?.count ?? 0) + 1
-    failures.set(ip, { count, until: count < 5 ? 0 : Date.now() + Math.min(60, 2 ** (count - 5)) * 1000 })
-  }
+  const { guard, failed, passed } = brake()
+  const ipOf = (req: IncomingMessage) => clientIp(req, opts.trustProxy)
 
   function actorOf(req: IncomingMessage): Actor {
     const m = /^Bearer (s|t)\.(.+)$/.exec(req.headers.authorization ?? '')
@@ -210,7 +150,7 @@ export function createApp(opts: Options) {
 
   const checkSetup = (req: IncomingMessage, code: unknown) => {
     if (vault()) throw new HttpError(409, 'This App Tracker is already set up.')
-    const ip = clientIp(req)
+    const ip = ipOf(req)
     guard(ip)
     if (typeof code !== 'string' || !same(code.trim(), setupCode)) {
       failed(ip)
@@ -218,17 +158,24 @@ export function createApp(opts: Options) {
     }
   }
 
-  const putRecord = (r: { id: string; rev: number; deleted: boolean; meta: string; secret: string | null }, by: string) =>
+  const putRecord = (r: { id: string; rev: number; deleted: boolean; meta: string; secret: string | null; live?: boolean }, by: string) =>
     db.run(
-      `INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, seq = excluded.seq, deleted = excluded.deleted, meta = excluded.meta,
          secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-      r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, Date.now(), by,
+      r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, Date.now(), by, r.live ? 1 : 0,
     )
   const keepRevision = (r: RecordRow) => {
-    if (r.deleted) return
+    if (r.deleted || r.live) return
     db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by) VALUES (?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by)
     db.run('DELETE FROM revisions WHERE record_id = ? AND rev <= ?', r.id, r.rev - KEEP_REVISIONS)
+  }
+
+  /** On a shared server one vault must not fill the disk. */
+  const checkRoom = (extra = 0) => {
+    if (!opts.maxBytes) return
+    const size = db.get<{ page_count: number }>('PRAGMA page_count')!.page_count * db.get<{ page_size: number }>('PRAGMA page_size')!.page_size
+    if (size + extra > opts.maxBytes) throw new HttpError(507, `This vault has reached its limit of ${Math.round(opts.maxBytes / MB)} MB. Delete files you no longer need, then empty the trash in Settings.`)
   }
 
   function applyBatch(a: Actor, input: unknown) {
@@ -240,9 +187,10 @@ export function createApp(opts: Options) {
       if (o.op === 'delete') return { op: 'delete', id: o.id, baseRev: o.baseRev as number }
       if (o.op !== 'put' || !isBox(o.meta) || !(o.secret === undefined || o.secret === null || isBox(o.secret))) throw bad('Invalid change.')
       if (o.secret !== undefined) canSecrets(a)
-      return { op: 'put', id: o.id, baseRev: o.baseRev as number, meta: o.meta, ...(o.secret !== undefined ? { secret: o.secret } : {}) }
+      return { op: 'put', id: o.id, baseRev: o.baseRev as number, meta: o.meta, ...(o.secret !== undefined ? { secret: o.secret } : {}), ...(o.live === true && { live: true as const }) }
     })
-    const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[] }
+    if (ops.some((o) => o.op === 'put')) checkRoom()
+    const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[], refreshed: [] as string[] }
     db.tx(() => {
       for (const o of ops) {
         const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', o.id)
@@ -253,14 +201,16 @@ export function createApp(opts: Options) {
         if (o.op === 'delete') {
           if (!cur || cur.deleted) continue
           putRecord({ id: o.id, rev, deleted: true, meta: '', secret: null }, a.name)
-          did.deleted.push(o.id)
+          did[cur.live ? 'refreshed' : 'deleted'].push(o.id)
         } else {
           const secret = o.secret === undefined ? (cur && !cur.deleted ? cur.secret : null) : o.secret
-          putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret }, a.name)
-          did[cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
+          // Decided once, when the record is made: nobody can later switch off the history of an existing one.
+          const live = cur ? !!cur.live : !!o.live
+          putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name)
+          did[live ? 'refreshed' : cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
         }
       }
-      for (const [k, ids] of Object.entries(did)) if (ids.length) audit(a.name, `record.${k}`, ids)
+      for (const [k, ids] of Object.entries(did)) if (ids.length) audit(a.name, k === 'refreshed' ? 'live.refreshed' : `record.${k}`, ids)
     })
     return { ok: true }
   }
@@ -269,12 +219,12 @@ export function createApp(opts: Options) {
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const route = `${req.method} ${url.pathname.slice(4)}`
-    const ip = clientIp(req)
+    const ip = ipOf(req)
 
     if (route === 'GET /health') return { ok: true }
     if (route === 'GET /status') {
       const v = vault()
-      const s: Status = { app: 'app-tracker', version: VERSION, initialized: !!v }
+      const s: Status = { app: 'app-tracker', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
       if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt })
       return s
     }
@@ -303,7 +253,7 @@ export function createApp(opts: Options) {
         audit('Unknown', 'login.failed')
         throw new HttpError(401, recovery ? 'That recovery key is not right.' : 'Wrong password.')
       }
-      failures.delete(ip)
+      passed(ip)
       audit('You', recovery ? 'login.recovery' : 'login')
       return { session: startSession(recovery ? 'recovery' : 'password'), keys: JSON.parse(recovery ? v.recovery_keys : v.password_keys) }
     }
@@ -311,7 +261,7 @@ export function createApp(opts: Options) {
     if (route === 'POST /restore-backup') {
       // The code travels in a header so a wrong one is refused before reading a large body.
       checkSetup(req, req.headers['x-setup-code'])
-      return restoreBackup(await readJson(req, MAX_BACKUP))
+      return restoreBackup(await readJson(req, opts.maxBytes ? Math.min(MAX_BACKUP, opts.maxBytes * 2) : MAX_BACKUP))
     }
 
     const a = actorOf(req)
@@ -358,6 +308,7 @@ export function createApp(opts: Options) {
         canWrite(a)
         const body = await readBody(req, MAX_FILE)
         if (body.length < 28) throw bad('Empty file.')
+        checkRoom(body.length)
         if (db.get('SELECT 1 FROM blobs WHERE id = ?', id)) throw new HttpError(409, 'That file already exists.')
         db.run('INSERT INTO blobs (id, data, created_at) VALUES (?, ?, ?)', id, body, Date.now())
         return { ok: true }
@@ -399,8 +350,14 @@ export function createApp(opts: Options) {
     }
 
     if (route === 'GET /audit')
-      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string }>('SELECT * FROM audit ORDER BY id DESC LIMIT 300')
+      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER)
         .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids) }))
+
+    // Quarter-hour buckets, so the browser can group them by day in any time zone.
+    if (route === 'GET /audit/counts')
+      return db.all<{ at: number; actor: string; action: string; n: number }>(
+        'SELECT at / 900000 * 900000 AS at, actor, action, SUM(MAX(1, json_array_length(record_ids))) AS n FROM audit WHERE at >= ? GROUP BY 1, actor, action ORDER BY 1', Number(url.searchParams.get('since')) || 0,
+      ).map((r): AuditCount => ({ ...r }))
 
     if (route === 'GET /revisions') {
       const id = url.searchParams.get('id')
@@ -466,6 +423,17 @@ export function createApp(opts: Options) {
       return { ok: true }
     }
 
+    if (route === 'DELETE /vault') {
+      if (!opts.onDelete) throw new HttpError(404, 'Not found.')
+      guard(ip)
+      if (!same(sha(auth((await readJson(req)).currentAuth)), vault()!.password_hash)) {
+        failed(ip)
+        throw new HttpError(403, 'The password is not right.')
+      }
+      opts.onDelete()
+      return { ok: true }
+    }
+
     if (route === 'GET /backup') {
       audit('You', 'backup.downloaded')
       return {
@@ -474,7 +442,7 @@ export function createApp(opts: Options) {
         exportedAt: new Date().toISOString(),
         vault: vault(),
         tokens: db.all('SELECT * FROM tokens'),
-        records: db.all('SELECT id, rev, meta, secret, updated_at, updated_by FROM records WHERE deleted = 0 ORDER BY seq'),
+        records: db.all('SELECT id, rev, meta, secret, updated_at, updated_by, live FROM records WHERE deleted = 0 ORDER BY seq'),
         files: db.all<{ id: string; data: Uint8Array }>('SELECT b.id, b.data FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0')
           .map((f) => ({ id: f.id, data: Buffer.from(f.data).toString('base64') })),
       }
@@ -517,8 +485,8 @@ export function createApp(opts: Options) {
       for (const [i, r] of (b.records as RecordRow[]).entries()) {
         if (!isId(r.id) || !isBox(r.meta) || !(r.secret === null || isBox(r.secret))) throw bad('The backup is damaged.')
         db.run(
-          'INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by) VALUES (?, ?, ?, 0, ?, ?, ?, ?)',
-          r.id, num(r.rev), i + 1, r.meta, r.secret, num(r.updated_at), text(r.updated_by),
+          'INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)',
+          r.id, num(r.rev), i + 1, r.meta, r.secret, num(r.updated_at), text(r.updated_by), r.live ? 1 : 0,
         )
       }
       for (const f of b.files as { id: string; data: string }[]) {
@@ -530,55 +498,15 @@ export function createApp(opts: Options) {
     return { ok: true }
   }
 
-  async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
-    try {
-      const url = new URL(req.url ?? '/', 'http://localhost')
-      if (url.pathname.startsWith('/api/')) {
-        const out = await api(req, res, url)
-        if (out !== undefined) {
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-          res.end(JSON.stringify(out))
-        }
-        return
-      }
-      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
-      if (url.pathname === '/cli.mjs' && opts.cliFile && existsSync(opts.cliFile)) {
-        res.writeHead(200, { 'Content-Type': MIME['.mjs'], 'Cache-Control': 'no-cache' })
-        res.end(readFileSync(opts.cliFile))
-        return
-      }
-      const f = statics.get(url.pathname === '/' ? '/index.html' : url.pathname)
-      if (!f) throw new HttpError(404, statics.size ? 'Not found.' : 'The web app is not built yet. Run: npm run build')
-      res.writeHead(200, {
-        'Content-Type': f.type,
-        'Cache-Control': url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-      })
-      res.end(f.body)
-    } catch (e) {
-      const status = e instanceof HttpError ? e.status : 500
-      if (status === 500) console.error('Request failed:', e)
-      if (res.headersSent) return void res.destroy()
-      // Close after refusing an upload, so the rest of it is not read.
-      if (!req.complete) res.setHeader('Connection', 'close')
-      res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-      res.end(JSON.stringify({ error: e instanceof HttpError ? e.message : 'Something went wrong on the server. Check its log.' }))
-    }
-  }
+  const handler = answer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (!url.pathname.startsWith('/api/')) return sendStatic(req, res, url.pathname, statics, opts.cliFile)
+    const out = await api(req, res, url)
+    if (out !== undefined) sendJson(res, 200, out)
+  })
 
   // Uploads whose record never arrived, e.g. after a crash halfway.
   db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - 86400000)
 
   return { handler, db, setupCode, initialized: () => !!vault(), close: () => db.close() }
-}
-
-function loadStatic(dir?: string): Map<string, { body: Buffer; type: string }> {
-  const out = new Map<string, { body: Buffer; type: string }>()
-  if (!dir || !existsSync(dir)) return out
-  for (const name of readdirSync(dir, { recursive: true }) as string[]) {
-    const path = join(dir, name)
-    if (!statSync(path).isFile()) continue
-    out.set('/' + relative(dir, path).split(sep).join('/'), { body: readFileSync(path), type: MIME[extname(path)] ?? 'application/octet-stream' })
-  }
-  return out
 }

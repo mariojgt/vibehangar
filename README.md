@@ -1,6 +1,6 @@
 # App Tracker
 
-Keep track of every app you build: where the code is, where it runs, which services it uses, what is in its `.env`, when its domain expires and what it costs. You edit it in a web app. Your AI tools read and update it over MCP.
+Keep track of every app you build: where the code is, where it runs, which services it uses, what is in its `.env`, whether the last release worked, when its domain expires and what it really costs. You edit it in a web app. Your AI tools read and update it over MCP.
 
 It runs on your own machine, and everything is encrypted before it reaches the server.
 
@@ -11,14 +11,19 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 - **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of 87 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
-- **Adds up costs.** Per app, type and service, in several currencies. Shared services are split between the apps that use them.
-- **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps.
-- **Works with AI.** 19 MCP tools. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **Reads your accounts.** Connect GitHub, Vercel, Netlify, AWS and Sentry to see releases, broken builds, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
+- **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
+- **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
+- **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in App Tracker. It does not measure visitors or uptime.
+- **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
+- **Works with AI.** 22 MCP tools. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **Finds your apps.** Point the scanner at a folder and it reads the stack, repository, `.env` files, services, domains and setup steps of each project.
 
 | | |
 |---|---|
-| ![Overview with monthly cost and warnings](docs/overview.png) | ![Variables of one environment](docs/variables.png) |
+| ![Dashboard with monthly cost, a live map and number tiles](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
+| ![Two weeks of releases, builds and errors, and the state of each app](docs/releases.png) | ![Vulnerable packages and keys to replace](docs/security.png) |
+| ![Money flow from each service to each app, calendar and log](docs/dashboard-flow.png) | ![Half a year of activity and the full log](docs/activity.png) |
 | ![All apps and the services they share](docs/portfolio.png) | ![Costs by app and service](docs/costs.png) |
 
 ## Try it
@@ -65,6 +70,24 @@ DOMAIN=tracker.example.com docker compose -f compose.https.yaml up -d
 
 It also explains how to do this on a home network without a public domain. Already have a reverse proxy? Point it at port 7420 and set `TRUST_PROXY=1`. Keep App Tracker on a private network or VPN rather than the open internet.
 
+### For several people
+
+`HOSTED=1` turns one server into many separate vaults, each with its own address and password. See [Hosting](docs/HOSTING.md).
+
+## Connect your accounts
+
+Open **Accounts** in the web app and choose a provider. It links to the page where you create a token and says what to allow.
+
+| | What you see | Costs | Token |
+|---|---|---|---|
+| GitHub | Builds, pull requests, Dependabot alerts | Actions, Packages and other metered products | Read only |
+| Vercel | Releases, addresses, domains | Each project, on paid teams | Vercel has no read-only tokens |
+| Netlify | Releases, addresses, plan | Netlify does not share them | Netlify has no read-only tokens |
+| AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
+| Sentry | Open errors, how often and for how many people | | Read only |
+
+Projects are matched to your apps by repository, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. AWS is asked once a day, because Amazon charges $0.01 for each look at your costs.
+
 ## Connect your AI tools
 
 Open **Connect AI** in the web app, create a token and run the commands it shows:
@@ -90,7 +113,7 @@ Each token has its own access level:
 
 | Secret values | What the AI can do |
 |---|---|
-| No access | Read names, services and costs. It never receives the key that decrypts values. |
+| No access | Read names, services, costs, releases and alerts. It never receives the key that decrypts values. |
 | Use, without showing them | Also save values and write `.env` files. The tools return key names only. |
 | Show values | Also read values into the conversation, which usually sends them to the AI provider. |
 
@@ -104,6 +127,8 @@ node ~/.app-tracker/cli.mjs scan ~/code --save                # save it, encrypt
 node ~/.app-tracker/cli.mjs env pull my-app production        # write the .env file
 node ~/.app-tracker/cli.mjs env push my-app production        # save the .env file
 node ~/.app-tracker/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
+node ~/.app-tracker/cli.mjs live                              # releases, builds, alerts and errors of each app
+node ~/.app-tracker/cli.mjs sync                              # read connected accounts again
 ```
 
 It refuses to write secrets where git would commit them.
@@ -123,22 +148,23 @@ It refuses to write secrets where git would commit them.
 | `SETUP_CODE` | random | Code needed to create the vault |
 | `TRUST_PROXY` | off | Set to `1` behind a reverse proxy |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | | Serve HTTPS directly |
+| `HOSTED`, `SIGNUPS`, `MAX_VAULT_MB` | off | [Many vaults on one server](docs/HOSTING.md) |
 
 ## Good to know
 
-- One vault, one owner. There are no user accounts or teams.
-- You type in prices and exchange rates yourself. App Tracker never contacts your providers or any other service.
+- Each vault has one owner. Several people cannot share one.
+- App Tracker contacts other services only for accounts you connect, and only from your browser or computer. Other prices and all exchange rates are typed in by you.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
 ## Tests
 
 ```sh
-npm test          # encryption, server, command line and all 19 MCP tools, each run as a real process
+npm test          # encryption, server, connectors, command line and all 22 MCP tools, each run as a real process
 npm run build && npm run test:ui   # the web app in your installed Chrome, with an accessibility check of every page
 ```
 
 ## More
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · `npm run dev` for development
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Hosting](docs/HOSTING.md) · `npm run dev` for development
 
 MIT license. Provider logos come from [Simple Icons](https://simpleicons.org) and belong to their owners.

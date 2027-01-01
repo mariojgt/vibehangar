@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS records (
   meta TEXT NOT NULL,
   secret TEXT,
   updated_at INTEGER NOT NULL,
-  updated_by TEXT NOT NULL
+  updated_by TEXT NOT NULL,
+  live INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS records_seq ON records (seq);
 CREATE TABLE IF NOT EXISTS revisions (
@@ -55,7 +56,7 @@ CREATE TABLE IF NOT EXISTS audit (
   action TEXT NOT NULL,
   record_ids TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 `
 
 export class Db {
@@ -72,6 +73,8 @@ export class Db {
     }
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;')
     this.raw.exec(SCHEMA)
+    // Vaults made by version 0.1 do not have this column yet.
+    if (!this.raw.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'live')) this.raw.exec('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
   }
   private stmt(sql: string) {
     let s = this.cache.get(sql)

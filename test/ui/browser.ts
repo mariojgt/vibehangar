@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core'
 import { addDemoData, PASSWORD } from '../../scripts/demo-data.ts'
+import { addDemoLive } from '../../scripts/demo-live.ts'
+import { addDemoHistory } from '../../scripts/demo-history.ts'
 import { createVault } from '../../shared/auth.ts'
 import { startServer } from '../helpers.ts'
 
@@ -40,6 +42,8 @@ export async function demo(ui: Ui) {
   const s = await ui.server()
   const { vault } = await createVault(s.url, 'test-code', PASSWORD)
   await addDemoData(vault)
+  await addDemoLive(vault)
+  addDemoHistory(s.app.db, vault)
   return { url: s.url, vault }
 }
 
@@ -47,7 +51,7 @@ export async function unlock(p: Page, url: string, password = PASSWORD): Promise
   await p.goto(url)
   await p.getByLabel('Master password').fill(password)
   await p.keyboard.press('Enter')
-  await p.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+  await p.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor()
 }
 
 export const open = async (p: Page, path: string): Promise<void> => {

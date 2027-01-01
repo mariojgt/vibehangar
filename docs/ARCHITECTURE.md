@@ -14,6 +14,8 @@ flowchart LR
   end
   agent -->|MCP over stdio| cli
   cli <--> files
+  providers["GitHub, Vercel, Netlify,<br/>AWS, Sentry"]
+  browser & cli -->|your token, read only| providers
   browser -->|ciphertext| api
   cli -->|ciphertext| api
   api --> db
@@ -25,7 +27,7 @@ The server is a small store for encrypted records. It knows that a record exists
 
 | Folder | What is in it | Runs in |
 |---|---|---|
-| `shared/` | Encryption, data model, `.env` parser, provider list, cost report, diagrams | Browser, CLI and tests |
+| `shared/` | Encryption, data model, `.env` parser, provider list, connectors, cost report, diagrams | Browser, CLI and tests |
 | `server/` | HTTP API and database | Server |
 | `cli/` | Scanner, command line, MCP tools | Your computer |
 | `web/` | The web app | Browser |
@@ -52,7 +54,13 @@ Each record has two encrypted slots:
 - `meta`: names, links, costs, notes, and the *names* of variables
 - `secret`: the value of a variable
 
-They use different keys. File contents use the secret key too. That is how a token can see that `STRIPE_SECRET_KEY` exists without being able to read it. Exact fields are in [`shared/model.ts`](../shared/model.ts).
+They use different keys. A connected account keeps its token in the secret slot. What was read from it is one more record, encrypted with the metadata key. It is replaced on every refresh, so the server keeps no older versions of it.
+
+File contents use the secret key too. That is how a token can see that `STRIPE_SECRET_KEY` exists without being able to read it. Exact fields are in [`shared/model.ts`](../shared/model.ts).
+
+## Connectors
+
+[`shared/connectors.ts`](../shared/connectors.ts) turns each provider's answers into the same shape: projects, events, costs by month, domains and alerts. [`shared/live.ts`](../shared/live.ts) matches projects to apps and compares charges with saved prices. To add a provider, write one function there, add its address to `CONNECTOR_HOSTS`, and add its token guide in `web/src/connect.tsx`. It has to allow requests from a browser (CORS). Cloudflare, for example, does not.
 
 ## Writing safely
 
@@ -82,10 +90,12 @@ console.log(vault.data.apps.map((app) => app.name))
 | `GET`, `PUT /files/:id` | secrets access | Encrypted file contents. Reads are logged. |
 | `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/backup` | owner | |
 
+A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. Each vault has the same API under `/v/<name>/api`.
+
 ## MCP tools
 
 | Read | Write | Secrets |
 |---|---|---|
-| `overview` `get_app` `search` `get_diagram` `cost_report` | `save_app` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
+| `overview` `get_app` `search` `get_diagram` `cost_report` `live_status` `security_report` | `save_app` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` `sync_accounts` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
 
 The MCP server runs on your computer and talks to the AI tool over stdio. There is no remote MCP address on purpose: it would have to decrypt on the server.

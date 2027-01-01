@@ -1,27 +1,33 @@
-import { Activity, Boxes, CreditCard, Globe, LayoutDashboard, Lock, Menu, Plug, Search, Settings, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, Bot, Boxes, CreditCard, Globe, LayoutDashboard, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { Component, StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { edit, Editor } from './editor.tsx'
 import { Gate } from './gate.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
+import { AccountsPage } from './pages/accounts.tsx'
 import { ActivityPage, ConnectPage, SettingsPage } from './pages/admin.tsx'
 import { AppPage } from './pages/app.tsx'
 import { AppsPage, DomainsPage, MapPage, ServicesPage } from './pages/lists.tsx'
-import { CostsPage, OverviewPage } from './pages/money.tsx'
+import { DashboardPage } from './pages/dashboard.tsx'
+import { CostsPage } from './pages/money.tsx'
+import { ReleasesPage } from './pages/releases.tsx'
+import { SecurityPage } from './pages/security.tsx'
+import { useAutoRefresh } from './refresh.ts'
 import { go, lock, theme, useData, useRoute, useVaultOrNull } from './store.ts'
 import './styles.css'
 import { Button, cx, Dialog, IconButton, Toasts } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
-  ['', 'Overview', LayoutDashboard], ['apps', 'Apps', Boxes], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe], ['costs', 'Costs', CreditCard],
+  ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
 ]
-const NAV2: typeof NAV = [['connect', 'Connect AI', Plug], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
+const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
 
 function Shell() {
   const d = useData()
   const route = useRoute()
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
+  useAutoRefresh()
   const page = route[0] ?? ''
   useEffect(() => setMenu(false), [route])
   useEffect(() => {
@@ -36,7 +42,7 @@ function Shell() {
   }, [])
 
   const item = ([path, label, Icon]: (typeof NAV)[number]) => (
-    <a key={path} href={`#/${path}`} aria-current={page === path ? 'page' : undefined} className={cx('flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium transition-colors', page === path ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
+    <a key={path} href={`#/${path}`} aria-current={page === path ? 'page' : undefined} className={cx('flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium transition-colors md:h-9', page === path ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
       <Icon size={18} strokeWidth={page === path ? 2.25 : 1.9} className={page === path ? 'text-accent' : ''} />{label}
     </a>
   )
@@ -70,7 +76,7 @@ function Shell() {
     </div>
   )
 }
-const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-display text-[1.15rem] font-semibold tracking-[-0.01em]"><img src="/icon.svg" alt="" width={26} height={26} />App Tracker</a>
+const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-display text-[1.15rem] font-semibold tracking-[-0.01em]"><img src="./icon.svg" alt="" width={26} height={26} />App Tracker</a>
 
 function view(r: string[]): ReactNode {
   switch (r[0]) {
@@ -79,10 +85,13 @@ function view(r: string[]): ReactNode {
     case 'services': return <ServicesPage />
     case 'domains': return <DomainsPage />
     case 'costs': return <CostsPage />
+    case 'releases': return <ReleasesPage />
+    case 'security': return <SecurityPage />
+    case 'accounts': return <AccountsPage />
     case 'connect': return <ConnectPage />
     case 'activity': return <ActivityPage />
     case 'settings': return <SettingsPage />
-    default: return <OverviewPage />
+    default: return <DashboardPage />
   }
 }
 
@@ -106,6 +115,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
       ...d.secrets.map((s) => ({ id: s.id, title: s.key, sub: `Variable in ${app.get(s.appId)?.name}, ${env.get(s.environmentId)?.name}`, icon: blank, open: () => go(`apps/${app.get(s.appId)?.slug}/variables`) })),
       ...d.files.map((f) => ({ id: f.id, title: f.name, sub: `File in ${app.get(f.appId)?.name}`, icon: blank, open: () => go(`apps/${app.get(f.appId)?.slug}/files`) })),
       ...d.tasks.filter((t) => !t.done).map((t) => ({ id: t.id, title: t.title, sub: `Task in ${app.get(t.appId)?.name}`, icon: blank, open: () => edit(t.id) })),
+      ...[...NAV, ...NAV2].map(([path, label, Icon]) => ({ id: `page-${path}`, title: label, sub: 'Page', icon: <span className="grid size-[26px] place-items-center text-ink2"><Icon size={18} /></span>, open: () => go(path) })),
     ]
     return rows.map((r) => ({ ...r, text: `${r.title} ${r.sub}`.toLowerCase() }))
   }, [d])

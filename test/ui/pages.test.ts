@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
-const PAGES = ['/', '/apps', '/apps/tidewatch/map', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/domains', '/costs', '/connect', '/activity', '/settings']
+const PAGES = ['/', '/apps', '/apps/tidewatch/map', '/apps/tidewatch/releases', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/domains', '/costs', '/releases', '/security', '/accounts', '/connect', '/activity', '/settings']
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 
 let ui: Ui

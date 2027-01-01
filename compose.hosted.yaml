@@ -1,0 +1,43 @@
+# One server with a separate encrypted vault for each person. Read docs/HOSTING.md first.
+#   DOMAIN=tracker.example.com docker compose -f compose.hosted.yaml up -d
+#   docker compose -f compose.hosted.yaml logs app-tracker                            # the first invitation
+#   docker compose -f compose.hosted.yaml exec app-tracker node server/invite.ts 5    # an invitation for five more
+services:
+  app-tracker:
+    image: ghcr.io/mariojgt/app-tracker:latest
+    restart: unless-stopped
+    environment:
+      HOSTED: "1"
+      SIGNUPS: ${SIGNUPS:-invite}
+      MAX_VAULT_MB: ${MAX_VAULT_MB:-200}
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN to the address you will open}
+      TRUST_PROXY: "1"
+    volumes:
+      - app-tracker-hosted:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data
+
+configs:
+  caddyfile:
+    content: |
+      {$$DOMAIN} {
+        reverse_proxy app-tracker:7420
+      }
+
+volumes:
+  app-tracker-hosted:
+  caddy-data:

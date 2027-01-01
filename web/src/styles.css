@@ -149,6 +149,15 @@ dialog[open]::backdrop { opacity: 1; }
 .cable { stroke-dasharray: 1; animation: draw 0.75s cubic-bezier(0.3, 0, 0.1, 1) backwards; }
 .appear { animation: fade 0.4s ease-out backwards; }
 .pulse { stroke-dasharray: 2 24; animation: pulse 0.9s linear infinite; }
+/* A slow spark that travels along a line, always from left to right. */
+@keyframes stream { to { stroke-dashoffset: -124; } }
+.stream { stroke-dasharray: 4 120; animation: stream 3.4s linear infinite; }
+/* The same two effects for a straight cable, without the SVG. */
+@keyframes lane { from { clip-path: inset(0 100% 0 0); } }
+.lane { background: var(--brand); animation: lane 0.75s cubic-bezier(0.3, 0, 0.1, 1) backwards; }
+@keyframes spark { from { transform: translateX(-100%); } }
+.spark { background: linear-gradient(90deg, transparent calc(100% - 46px), rgb(255 255 255 / 0.85)); animation: spark 7s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation: none !important; transition-duration: 0.01ms !important; }
+  .stream, .pulse, .spark { display: none; }
 }
