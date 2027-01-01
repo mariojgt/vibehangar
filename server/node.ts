@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join, relative, sep } from 'node:path'
+import { brotliCompressSync, constants } from 'node:zlib'
 import { answer, HSTS, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from './http.ts'
 
 /** The part that only exists on a normal server: Node's requests, and the web app's files on disk. */
@@ -11,23 +13,41 @@ const MIME: Record<string, string> = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json',
 }
 
-export type Statics = Map<string, { body: Buffer; type: string }>
+interface Static {
+  body: Buffer
+  type: string
+  tag: string
+  /** Made when a browser first asks for it. */
+  small?: Buffer
+}
+export type Statics = Map<string, Static>
+const readStatic = (path: string): Static => {
+  const body = readFileSync(path)
+  return { body, type: MIME[extname(path)] ?? 'application/octet-stream', tag: `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"` }
+}
 export function loadStatic(dir?: string): Statics {
   const out: Statics = new Map()
   if (!dir || !existsSync(dir)) return out
   for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
     if (!f.isFile()) continue
     const path = join(f.parentPath, f.name)
-    out.set('/' + relative(dir, path).split(sep).join('/'), { body: readFileSync(path), type: MIME[extname(path)] ?? 'application/octet-stream' })
+    out.set('/' + relative(dir, path).split(sep).join('/'), readStatic(path))
   }
   return out
 }
 export function staticFile(req: Req, path: string, statics: Statics, cliFile?: string): Reply {
   if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
-  if (path === '/cli.mjs' && cliFile && existsSync(cliFile)) return { status: 200, headers: { 'Content-Type': MIME['.mjs']!, 'Cache-Control': 'no-cache' }, body: readFileSync(cliFile) }
+  if (path === '/cli.mjs' && cliFile && !statics.has(path) && existsSync(cliFile)) statics.set(path, readStatic(cliFile))
   const f = statics.get(path === '/' ? '/index.html' : path)
   if (!f) throw new HttpError(404, statics.size ? 'Not found.' : 'The web app is not built yet. Run: npm run build')
-  return { status: 200, headers: { 'Content-Type': f.type, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' }, body: f.body }
+  const headers = { 'Content-Type': f.type, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ETag: f.tag, Vary: 'Accept-Encoding' }
+  if (req.header('if-none-match')?.split(/,\s*/).includes(f.tag)) return { status: 304, headers }
+  // Text gets three to four times smaller. Fonts and pictures already are.
+  if (/^(text\/|application\/(json|manifest)|image\/svg)/.test(f.type) && /\bbr\b/.test(req.header('accept-encoding') ?? '')) {
+    f.small ??= brotliCompressSync(f.body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: f.body.length } })
+    return { status: 200, headers: { ...headers, 'Content-Encoding': 'br' }, body: f.small }
+  }
+  return { status: 200, headers, body: f.body }
 }
 
 async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
