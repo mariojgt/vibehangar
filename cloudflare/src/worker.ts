@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers'
 import { prepareVault, SCHEMA, type Db, type SqlValue } from '../../server/db.ts'
-import { answer, HSTS, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
+import { answer, HSTS, HttpError, json, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
 import { mailer } from '../../server/mail.ts'
-import { createRegistry, inVault, isName, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
+import { createRegistry, frontStatus, inVault, isName, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
 import { createVaultApp } from '../../server/vault.ts'
 
 /**
@@ -26,6 +26,7 @@ interface Env {
 }
 
 const DAY = 86400000
+const signups = (env: Env): Signups => (SIGNUPS.includes(env.SIGNUPS as Signups) ? (env.SIGNUPS as Signups) : 'closed')
 const MB = 1024 * 1024
 
 // ---------------------------------------------------------------- between Cloudflare and server/
@@ -170,7 +171,7 @@ export class VaultObject extends DurableObject<Env> {
 
 export class RegistryObject extends DurableObject<Env> {
   private registry = createRegistry(new CloudDb(this.ctx.storage), {
-    signups: SIGNUPS.includes(this.env.SIGNUPS as Signups) ? (this.env.SIGNUPS as Signups) : 'closed',
+    signups: signups(this.env),
     adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), later: (work) => this.ctx.waitUntil(work),
     make: async (name, setupCode) => {
       if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That name is taken. Choose another one.')
@@ -225,6 +226,8 @@ function insecure(request: Request, url: URL): Response {
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.protocol === 'http:' && !LOCAL.test(url.hostname)) return insecure(request, url)
+  // Every visitor asks this, and the answer is known here, so the list of vaults can sleep on.
+  if (url.pathname === '/api/status' && request.method === 'GET') return toResponse(json(frontStatus(signups(env), !!mailer(env))))
   const at = inVault(url.pathname)
   if (!at) return url.pathname.startsWith('/api/') ? env.REGISTRY.getByName('registry').fetch(request) : file(request, env, request)
   if (!at.rest) return new Response(null, { status: 308, headers: { Location: `/v/${at.name}/` } })

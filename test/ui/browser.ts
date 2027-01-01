@@ -4,6 +4,7 @@ import { addDemoData, PASSWORD } from '../../scripts/demo-data.ts'
 import { addDemoLive } from '../../scripts/demo-live.ts'
 import { addDemoHistory } from '../../scripts/demo-history.ts'
 import { createVault } from '../../shared/auth.ts'
+import { TERMS_VERSION } from '../../shared/legal.ts'
 import { startServer } from '../helpers.ts'
 
 const dist = join(import.meta.dirname, '../../dist')
@@ -40,7 +41,7 @@ export type Ui = Awaited<ReturnType<typeof startUi>>
 /** A server filled with the demo apps. */
 export async function demo(ui: Ui) {
   const s = await ui.server()
-  const { vault } = await createVault(s.url, 'test-code', PASSWORD)
+  const { vault } = await createVault(s.url, 'test-code', PASSWORD, TERMS_VERSION)
   await addDemoData(vault)
   await addDemoLive(vault)
   await addDemoHistory(s.db, vault)

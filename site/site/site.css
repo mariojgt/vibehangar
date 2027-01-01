@@ -55,6 +55,8 @@ td { padding: 1rem 1.4rem; border-top: 1px solid #24282c; vertical-align: top; }
 .board td:nth-child(2) { font-stretch: 118%; font-weight: 750; font-size: 1.3rem; letter-spacing: -0.02em; }
 .ok { color: var(--clear); } .busy { color: var(--taxi); } .bad { color: var(--hold); }
 .note { margin-top: 0.9rem; font-size: 0.95rem; }
+.note.far { margin-top: 2rem; }
+.open .invite { display: none; }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
 .split + .split { margin-top: clamp(4rem, 8vw, 7rem); }
 .split p { margin-top: 1.1rem; }
@@ -103,12 +105,29 @@ footer a:first-child { margin-right: auto; }
 .two ul { padding-left: 1.1rem; margin-top: 1rem; }
 .two li { margin-bottom: 0.5rem; }
 
+/* Terms and privacy */
+.legal { padding-top: clamp(3rem, 6vw, 5rem); }
+.legal .wrap { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem clamp(2rem, 6vw, 6rem); align-items: start; }
+.legal nav { position: sticky; top: 2rem; }
+.legal nav h2 { font-size: 1rem; font-stretch: 100%; letter-spacing: 0; }
+.legal nav ul { list-style: none; padding: 0; margin-top: 0.8rem; }
+.legal nav li { margin: 0; }
+.legal nav a { display: block; padding: 0.3rem 0; font-size: 0.95rem; line-height: 1.35; text-decoration: none; }
+.legal nav a:hover { text-decoration: underline; }
+.legal div > h2 { font-size: 1.5rem; line-height: 1.15; margin: 2.8rem 0 0.9rem; scroll-margin-top: 1.5rem; }
+.legal div > h2:first-child { margin-top: 0; }
+.legal div > p, .legal div > ul { max-width: 68ch; }
+.legal div > p + p, .legal ul + p, .legal p + ul { margin-top: 0.9rem; }
+.legal div > ul { padding-left: 1.2rem; }
+.legal div > ul li + li { margin-top: 0.5rem; }
+
 @media (max-width: 800px) {
   header { gap: 1rem; }
   header a:not(:first-child, .button, .keep) { display: none; }
   header .button { min-height: 46px; padding: 0 1rem; }
   header img { width: 150px; }
-  .split, .split.flip, .ways, .lock, .asked, .two { grid-template-columns: minmax(0, 1fr); }
+  .legal nav { position: static; }
+  .split, .split.flip, .ways, .lock, .asked, .two, .legal .wrap { grid-template-columns: minmax(0, 1fr); }
   .split.flip > :first-child { order: 0; }
   .lock svg { transform: rotate(90deg); margin: auto; }
   .ways > div, .ways > div + div { padding: 2rem 0; border-left: 0; }

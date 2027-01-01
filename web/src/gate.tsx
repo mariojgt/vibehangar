@@ -3,18 +3,22 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
+import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { brandHex, brandVar, ProviderIcon } from './icons.tsx'
 import { account, accountHere, BASE, FRONT, go, message, openVault, toast, useRoute } from './store.ts'
-import { Terms, TERMS_VERSION, TermsLink } from './terms.tsx'
+import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
 
 /** Words that others can connect with this vault: its name and the email. */
 export const ownWords = (): string[] => [BASE, accountHere()?.email ?? ''].join(' ').split(/[^a-z0-9]+/i)
+
+/** Set once the server has said what it is. */
+let hosted = false
 
 function Frame({ title, children, intro }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
@@ -25,7 +29,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
-        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab /></p>
+        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab />{isShared(hosted) && <> <TermsLink newTab to="privacy">Privacy</TermsLink></>}</p>
       </div>
       </div>
       <PatchArt />
@@ -60,15 +64,16 @@ export function Gate() {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const route = useRoute()
-  const load = () => getStatus(BASE).then((s) => (setStatus(s), setError('')), (e: unknown) => setError(message(e)))
+  const load = () => getStatus(BASE).then((s) => ((hosted = !!s.hosted), setStatus(s), setError('')), (e: unknown) => setError(message(e)))
   useEffect(() => void load(), [])
 
-  if (route[0] === 'terms')
+  const doc = { terms: TERMS, privacy: PRIVACY }[route[0] ?? '']
+  if (doc)
     return (
       <main className="mx-auto min-h-dvh max-w-[760px] px-5 py-10 md:py-16">
         <img src="./app-icon.svg" alt="" width={48} height={48} className="mb-6" />
-        <h1 className="mb-6 font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">Terms and your responsibility</h1>
-        <Terms />
+        <h1 className="mb-6 font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{doc.title}</h1>
+        <Legal doc={doc} />
         <Button className="mt-8" onClick={() => (history.length > 1 ? history.back() : go(''))}>Back</Button>
       </main>
     )
@@ -108,8 +113,8 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     const weak = passwordProblem(password, ownWords())
     if (weak) throw new Error(weak)
     if (password !== repeat) throw new Error('The two passwords are not the same.')
-    const r = await createVault(BASE, code, password)
-    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency, terms: TERMS_VERSION } }])
+    const r = await createVault(BASE, code, password, TERMS_VERSION)
+    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }])
     setCreated(r)
   })
   const [restoring, setRestoring] = useState(false)
@@ -140,7 +145,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
         <Field label="Main currency" hint="Costs are added up in this currency."><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
         <div className="flex items-start gap-2.5">
           <input id="accept" type="checkbox" required checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-[3px] size-[18px] shrink-0 cursor-pointer accent-(--c-accent)" />
-          <p><label htmlFor="accept" className="cursor-pointer">I am responsible for my keys and backups, and I accept the terms.</label> <TermsLink newTab>Read the terms</TermsLink></p>
+          <p><label htmlFor="accept" className="cursor-pointer">I am responsible for my keys and backups, and I accept the terms.</label> <TermsLink newTab>Read the terms</TermsLink>{isShared(hosted) && <> and the <TermsLink newTab to="privacy">privacy policy</TermsLink></>}</p>
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
         <Button type="submit" look="primary" busy={busy} className="w-full">Create vault</Button>

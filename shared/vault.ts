@@ -24,6 +24,8 @@ export class Vault {
   ai: AiAccess = { on: true, until: null }
   /** Wrong passwords somebody tried since the owner last signed in. */
   wrongTries = 0
+  /** Version of the terms the owner accepted. */
+  terms: string | null = null
   private metaBox: Box
   private secretBox: Box | null
   private seq = 0

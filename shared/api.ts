@@ -99,6 +99,8 @@ export interface SetupBody {
   recoveryAuth: string
   passwordKeys: WrappedKeys
   recoveryKeys: WrappedKeys
+  /** Version of the terms that was accepted. */
+  terms?: string
 }
 
 export class ApiError extends Error {

@@ -30,7 +30,9 @@ const VAULT = [
     password_hash TEXT NOT NULL,
     recovery_hash TEXT NOT NULL,
     password_keys TEXT NOT NULL,
-    recovery_keys TEXT NOT NULL
+    recovery_keys TEXT NOT NULL,
+    terms TEXT,
+    terms_at INTEGER
   ) STRICT`,
   `CREATE TABLE IF NOT EXISTS records (
     id TEXT PRIMARY KEY,
@@ -98,7 +100,7 @@ const REGISTRY = [
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 6
+export const SCHEMA = 7
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)
@@ -106,6 +108,7 @@ export function prepareVault(db: Db): void {
   const has = (table: string, column: string) => db.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === column)
   if (!has('records', 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
   if (!has('tokens', 'paused')) db.run('ALTER TABLE tokens ADD COLUMN paused INTEGER NOT NULL DEFAULT 0')
+  if (!has('vault', 'terms')) for (const c of ['terms TEXT', 'terms_at INTEGER']) db.run(`ALTER TABLE vault ADD COLUMN ${c}`)
   if (!has('revisions', 'until')) db.run('ALTER TABLE revisions ADD COLUMN until INTEGER NOT NULL DEFAULT 0')
   if (!has('sessions', 'started')) db.run('ALTER TABLE sessions ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
 }

@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { Api, type Status } from '../../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
 import { makeBackup, restoreBackup } from '../../shared/backup.ts'
+import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { utf8 } from '../../shared/crypto.ts'
 import type { App } from '../../shared/model.ts'
 import { Vault } from '../../shared/vault.ts'
@@ -166,7 +167,8 @@ test('the public pages can be found and shared, and the app itself stays out of 
   }
   try {
     const titles = new Set<string>()
-    for (const path of ['/', '/how-it-works']) {
+    const menus = new Set<string>()
+    for (const path of ['/', '/how-it-works', '/terms', '/privacy']) {
       const html = await (await get(path)).text()
       const one = (re: RegExp) => {
         const all = [...html.matchAll(re)]
@@ -178,7 +180,9 @@ test('the public pages can be found and shared, and the app itself stays out of 
       one(/<h1>([^<]+)<\/h1>/g)
       assert.equal(one(/<link rel="canonical" href="([^"]+)">/g), `https://vibehangar.com${path}`)
       assert.ok(!html.includes('noindex'))
-      JSON.parse(one(/<script type="application\/ld\+json">(.+?)<\/script>/g))
+      assert.ok(!html.includes(' style='), 'the browser refuses styles inside the page')
+      menus.add(one(/<header>(.+?)<\/header>/g).replace(' aria-current="page"', '') + one(/<footer>(.+?)<\/footer>/g))
+      if (path.length < 2 || path === '/how-it-works') JSON.parse(one(/<script type="application\/ld\+json">(.+?)<\/script>/g))
       const picture = await get(new URL(one(/<meta property="og:image" content="([^"]+)">/g)).pathname)
       assert.deepEqual([picture.headers.get('content-type'), picture.headers.get('cross-origin-resource-policy')], ['image/png', 'cross-origin'])
       // Everything the page asks for or links to on this site exists.
@@ -186,9 +190,16 @@ test('the public pages can be found and shared, and the app itself stays out of 
       for (const [, to] of (html + css).matchAll(/(?:href=|src=|url\()"?(\/[^"#)]*)/g)) await (await get(to!)).arrayBuffer()
       for (const [, id] of html.matchAll(/href="\/how-it-works#([a-z]+)"/g)) assert.ok((await (await get('/how-it-works')).text()).includes(`id="${id}"`), id)
     }
-    assert.equal(titles.size, 2)
+    assert.equal(titles.size, 4)
+    assert.equal(menus.size, 1, 'every page has the same menu')
+    for (const [path, doc] of [['/terms', TERMS], ['/privacy', PRIVACY]] as const) {
+      const html = await (await get(path)).text()
+      for (const [title] of doc.sections) assert.ok(html.includes(`>${title}</h2>`), title)
+      assert.ok(!/\*\*|\]\(|`/.test(html), 'no marks are left over')
+    }
+    assert.match(await (await get('/.well-known/security.txt')).text(), /^Contact: https:/m)
     const map = await (await get('/sitemap.xml')).text()
-    const pages = readdirSync(join(import.meta.dirname, '../../site')).filter((f) => f.endsWith('.html')).length
+    const pages = readdirSync(join(import.meta.dirname, '../../site')).filter((f) => f.endsWith('.html')).length + 2
     assert.equal(map.match(/<loc>https:\/\/vibehangar\.com\//g)!.length, pages)
     assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/vibehangar\.com\/sitemap\.xml/)
     for (const path of ['/login', '/v/ana/']) assert.match(await (await get(path)).text(), /<meta name="robots" content="noindex"/, path)

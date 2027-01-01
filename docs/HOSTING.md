@@ -56,8 +56,10 @@ The settings from the README work too. `SETUP_CODE` is ignored, because each vau
 - **People have to trust the code you serve.** You cannot read a stored vault, but whoever controls the server could change the web app so that it leaks the next password typed into it. Keep the server patched and limit who has access.
 - **You can see some things:** vault names, IP addresses in your proxy's log, when a vault is used, how big it is, and the names of AI tokens. See [Security](SECURITY.md).
 - **Back up the whole data folder.** Stop the container first or use a snapshot, so the database files are complete.
-- **Everyone accepts the same terms.** People see them when they create a vault. The text is in [`web/src/terms.tsx`](../web/src/terms.tsx). Have someone qualified check it before you charge money.
-- **There is no billing, email or admin page.** For a public service you also need terms, a privacy policy and a way to reach you.
+- **Everyone accepts the same terms.** People see them when they create a vault. The text is in [`shared/legal.ts`](../shared/legal.ts). Have someone qualified check it before you charge money.
+- **The privacy policy describes vibehangar.com.** It is in the same file. If you let others in, change it to say who you are, which companies you use and how to reach you.
+- **Consent is recorded.** The server keeps which version of the terms the owner of a vault accepted, and when. Change `TERMS_VERSION` when you change the terms, and everyone is asked again.
+- **There is no billing or admin page.**
 - It has not had an independent security audit.
 
 ## Moving a vault

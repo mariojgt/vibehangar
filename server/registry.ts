@@ -41,6 +41,9 @@ export function inVault(path: string): { name: string; rest: string } | undefine
   return m ? { name: m[1]!, rest: m[2] ?? '' } : undefined
 }
 
+/** What the first page of a server with many vaults needs to know. */
+export const frontStatus = (signups: Signups, accounts: boolean): Status => ({ app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups, accounts } })
+
 export function createRegistry(db: Db, o: RegistryOptions) {
   prepareRegistry(db)
   const tries = brake(db)
@@ -59,8 +62,15 @@ export function createRegistry(db: Db, o: RegistryOptions) {
       db.run('DELETE FROM vaults WHERE name = ?', name)
     })
 
+  /** Scrambled addresses of visitors and of people who asked for a code. The privacy policy says how long they stay. */
+  function forgetVisitors(now = Date.now()): void {
+    for (const t of ['attempts', 'made', 'mails']) db.run(`DELETE FROM ${t} WHERE at < ?`, now - HOUR)
+    db.run('DELETE FROM codes WHERE expires_at < ?', now)
+  }
+
   /** Frees names that were taken but never set up. Returns when to look again, if there are any left. */
   async function tidy(now = Date.now()): Promise<number | undefined> {
+    forgetVisitors(now)
     for (const { name } of db.all<{ name: string }>('SELECT name FROM vaults WHERE setup_code IS NOT NULL AND created_at <= ?', now - DAY)) {
       if (await o.drop(name)) forget(name)
       else db.run('UPDATE vaults SET setup_code = NULL WHERE name = ?', name)
@@ -198,7 +208,8 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     answer(async () => {
       const route = `${req.method} ${req.path.slice(4)}`
       if (route === 'GET /health') return json({ ok: true })
-      if (route === 'GET /status') return json({ app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups: o.signups, accounts: !!o.mail } } satisfies Status)
+      if (route === 'GET /status') return json(frontStatus(o.signups, !!o.mail))
+      if (req.method === 'POST') forgetVisitors()
       if (route === 'POST /vaults') return json(await create(req))
       if (o.mail && route === 'POST /code') return json(await sendCode(req))
       if (o.mail && route === 'POST /account') return json(await useCode(req))

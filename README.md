@@ -197,7 +197,7 @@ Vibehangar was called App Tracker until version 0.4. Your vault, password, recov
 
 Everything you save is encrypted on your device first, and the server only stores the encrypted version. Nobody but you can open it, so nobody else can rescue it either. You are responsible for your password, recovery key, backups and the keys you store.
 
-Vibehangar is provided as is, without warranty, and its makers are not liable for lost, leaked or misused keys, as far as the law allows. The app shows the [full terms](web/src/terms.tsx) when you create a vault and under **Settings**. The [license](LICENSE) applies to the code.
+Vibehangar is provided as is, without warranty, and its makers are not liable for lost, leaked or misused keys, as far as the law allows. The app shows the [full terms](shared/legal.ts) when you create a vault and under **Settings**. The [license](LICENSE) applies to the code.
 
 ## Tests
 

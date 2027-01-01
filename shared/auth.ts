@@ -22,7 +22,7 @@ const fromPassword = async (password: string, salt: string, k: KdfParams) => spl
 
 export const getStatus = (base = '') => new Api(base).json<Status>('GET', '/status')
 
-export async function createVault(base: string, setupCode: string, password: string): Promise<{ vault: Vault; recoveryKey: string }> {
+export async function createVault(base: string, setupCode: string, password: string, terms?: string): Promise<{ vault: Vault; recoveryKey: string }> {
   const keys = newVaultKeys()
   const recoveryKey = newRecoveryKey()
   const salt = toB64(randomBytes(16))
@@ -30,16 +30,19 @@ export async function createVault(base: string, setupCode: string, password: str
   const rec = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
   const body: SetupBody = {
     setupCode, kdf: DEFAULT_KDF, salt, passwordAuth: pw.auth, recoveryAuth: rec.auth,
-    passwordKeys: await wrapKeys(keys, pw.wrapKey, 'password'), recoveryKeys: await wrapKeys(keys, rec.wrapKey, 'recovery'),
+    passwordKeys: await wrapKeys(keys, pw.wrapKey, 'password'), recoveryKeys: await wrapKeys(keys, rec.wrapKey, 'recovery'), terms,
   }
   const { session } = await new Api(base).json<{ session: string }>('POST', '/setup', body)
-  return { vault: new Vault(new Api(base, session), keys, OWNER), recoveryKey }
+  const vault = new Vault(new Api(base, session), keys, OWNER)
+  vault.terms = terms ?? null
+  return { vault, recoveryKey }
 }
 
 async function login(base: string, method: 'password' | 'recovery', auth: string, wrapKey: Bytes): Promise<Vault> {
-  const res = await new Api(base).json<{ session: string; wrong?: number; keys: WrappedKeys }>('POST', '/login', { method, auth })
+  const res = await new Api(base).json<{ session: string; wrong?: number; terms?: string | null; keys: WrappedKeys }>('POST', '/login', { method, auth })
   const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, method), OWNER)
   vault.wrongTries = res.wrong ?? 0
+  vault.terms = res.terms ?? null
   await vault.sync()
   return vault
 }

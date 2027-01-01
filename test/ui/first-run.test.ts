@@ -18,7 +18,7 @@ test('first run, forgotten password, and moving to another server with a backup'
     await create.click()
     assert.equal(await p.getByLabel('I accept the terms').evaluate((x: HTMLInputElement) => x.validity.valueMissing), true)
     const [terms] = await Promise.all([p.context().waitForEvent('page'), p.getByRole('link', { name: 'Read the terms' }).click()])
-    await terms.getByRole('heading', { name: 'Terms and your responsibility' }).waitFor()
+    await terms.getByRole('heading', { name: 'Terms of service' }).waitFor()
     await terms.getByText('we are not liable for any loss').waitFor()
     await terms.close()
     await p.getByLabel('I accept the terms').check()
