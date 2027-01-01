@@ -56,6 +56,16 @@ The live version on Cloudflare has accounts. The server then also stores the ema
 
 With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and failed-password limit. A session or token from one vault is refused by every other. Invitations are stored hashed. See [Hosting](HOSTING.md) for what the operator can see.
 
+## Where the program comes from
+
+The server runs on Node's own modules and nothing else. What the web app and the command-line program use is built in and locked to exact versions, and no package may run a program of its own while it is installed. GitHub checks the code and the packages for known problems on every change and every Monday.
+
+Each Docker image carries a signed note that says which commit it was built from. To check one:
+
+```
+gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/vibehangar
+```
+
 ## What it protects against
 
 - A stolen disk, database file or backup

@@ -1,0 +1,6 @@
+# Found a security problem? Thank you for telling us privately.
+Contact: https://github.com/mariojgt/vibehangar/security/advisories/new
+Policy: https://github.com/mariojgt/vibehangar/blob/main/docs/SECURITY.md
+Canonical: https://vibehangar.com/.well-known/security.txt
+Preferred-Languages: en, pt
+Expires: 2027-12-31T00:00:00.000Z

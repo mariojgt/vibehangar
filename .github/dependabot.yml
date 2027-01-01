@@ -1,0 +1,16 @@
+# Once a month, one pull request per group. Security fixes come at once if you turn them on in the repository's settings.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ['/', '/cloudflare']
+    schedule: { interval: monthly }
+    groups: { packages: { patterns: ['*'] } }
+    # A package that was taken over is usually noticed within days.
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ['*'] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
