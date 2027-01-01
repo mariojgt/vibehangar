@@ -105,6 +105,14 @@ test('an agent can do the whole job without ever seeing a secret', async () => {
   assert.match((await call('write_env_file', { app: 'shop', environment: 'production', path: unsafe })).text, /Git would commit/)
   assert.equal(existsSync(unsafe), false)
 
+  // The file name of an environment is a saved value. It must not lead out of the project.
+  const prod = owner.data.environments.find((e) => e.name === 'production') ?? (await owner.sync(), owner.data.environments.find((e) => e.name === 'production')!)
+  const envFile = prod.envFile
+  await owner.patch(prod.id, { envFile: '../escaped.env' })
+  assert.match((await call('write_env_file', { app: 'shop', environment: 'production' })).text, /is not inside/)
+  assert.equal(existsSync(join(dir, '../escaped.env')), false)
+  await owner.patch(prod.id, { envFile })
+
   assert.match((await call('reveal_secret', { app: 'shop', environment: 'local', key: 'STRIPE_SECRET_KEY' })).text, /not show them/)
   for (const text of seen) for (const [what, secret] of Object.entries({ STRIPE, generated, repoToken: 'ghp_leak', keystore: 'KEYSTORE-BYTES-77' })) assert.ok(!text.includes(secret), `${what} reached the agent in: ${text.slice(Math.max(0, text.indexOf(secret) - 60), text.indexOf(secret) + 20)}`)
 })
