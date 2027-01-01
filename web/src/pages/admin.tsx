@@ -6,7 +6,8 @@ import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import { CLIENTS } from '../../../shared/clients.ts'
 import type { Entity } from '../../../shared/model.ts'
-import { CURRENCIES, MIN_PASSWORD, RecoveryKeyBox } from '../gate.tsx'
+import { MIN_PASSWORD, passwordProblem } from '../../../shared/password.ts'
+import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
@@ -185,7 +186,8 @@ export function SettingsPage() {
   const used = [...new Set([...d.services, ...d.domains].flatMap((x) => (x.cost?.amount ? [x.cost.currency] : [])))].filter((c) => c !== s.currency)
 
   const change = async () => {
-    if (next.length < MIN_PASSWORD) return toast(`Use at least ${MIN_PASSWORD} characters.`, true)
+    const weak = passwordProblem(next, ownWords())
+    if (weak) return toast(weak, true)
     setBusy(true)
     if (await act((v) => changePassword(v, current, next), 'Password changed')) (setCurrent(''), setNext(''))
     setBusy(false)

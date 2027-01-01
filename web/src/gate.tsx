@@ -4,6 +4,7 @@ import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
+import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { brandHex, brandVar, ProviderIcon } from './icons.tsx'
 import { account, accountHere, BASE, FRONT, go, message, openVault, toast, useRoute } from './store.ts'
@@ -11,7 +12,9 @@ import { Terms, TERMS_VERSION, TermsLink } from './terms.tsx'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
-export const MIN_PASSWORD = 12
+
+/** Words that others can connect with this vault: its name and the email. */
+export const ownWords = (): string[] => [BASE, accountHere()?.email ?? ''].join(' ').split(/[^a-z0-9]+/i)
 
 function Frame({ title, children, intro }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
@@ -102,7 +105,8 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
   const mine = accountHere()
   const [created, setCreated] = useState<{ vault: Vault; recoveryKey: string } | null>(null)
   const { busy, error, submit, setError } = useSubmit(async () => {
-    if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters. A few random words work well.`)
+    const weak = passwordProblem(password, ownWords())
+    if (weak) throw new Error(weak)
     if (password !== repeat) throw new Error('The two passwords are not the same.')
     const r = await createVault(BASE, code, password)
     await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency, terms: TERMS_VERSION } }])
@@ -302,7 +306,8 @@ function Unlock({ name }: { name?: string }) {
 function NewPassword({ vault }: { vault: Vault }) {
   const [password, setPassword] = useState('')
   const { busy, error, submit } = useSubmit(async () => {
-    if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`)
+    const weak = passwordProblem(password, ownWords())
+    if (weak) throw new Error(weak)
     await changePassword(vault, null, password)
     openVault(vault)
     toast('Password changed')

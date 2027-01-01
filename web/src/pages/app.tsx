@@ -16,7 +16,7 @@ import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea } from '../ui.tsx'
+import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
@@ -216,7 +216,7 @@ function VariablesTab({ app, d }: TabProps) {
   const [compare, setCompare] = useState(false)
   const [editing, setEditing] = useState<Rec<Secret> | 'new' | null>(null)
   const [pasting, setPasting] = useState(false)
-  const [shown, setShown] = useState<Map<string, string>>(new Map())
+  const [shown, setShown] = useShown()
   const env = envs.find((e) => e.id === envId) ?? envs[0]
   const vars = env ? variables(d, env.id) : []
   const services = new Map(d.services.map((s) => [s.id, s]))

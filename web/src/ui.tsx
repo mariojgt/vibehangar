@@ -162,6 +162,17 @@ export function Toasts() {
   )
 }
 
+/** Secret values on the screen. They hide again by themselves, in case the page is left open. */
+export function useShown() {
+  const [shown, setShown] = useState<Map<string, string>>(new Map())
+  useEffect(() => {
+    if (!shown.size) return
+    const t = setTimeout(() => setShown(new Map()), 2 * 60000)
+    return () => clearTimeout(t)
+  }, [shown])
+  return [shown, setShown] as const
+}
+
 export async function copy(text: string, what = 'Copied'): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)

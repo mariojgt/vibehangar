@@ -7,7 +7,7 @@ import { PROVIDER } from '../../../shared/providers.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { edit } from '../editor.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, copy, cx, download, Empty, IconButton, Page, Segmented, Select } from '../ui.tsx'
+import { Button, Card, copy, cx, download, Empty, IconButton, Page, Segmented, Select, useShown } from '../ui.tsx'
 
 type Kind = 'all' | 'env' | 'files' | 'keys' | 'logins'
 const FIRST = 40
@@ -59,7 +59,7 @@ export function KeysPage() {
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<Kind>('all')
   const [appId, setAppId] = useState('')
-  const [open, setOpen] = useState<Map<string, string>>(new Map())
+  const [open, setOpen] = useShown()
   const [every, setEvery] = useState(false)
 
   const all = useMemo(() => {
