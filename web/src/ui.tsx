@@ -114,7 +114,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   )
 }
 
-export function Dialog({ kind, open, onClose, title, children, footer, className }: { kind: 'sheet' | 'modal'; open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; className?: string }) {
+/** With `stay` nothing closes it, not even Escape: for what is shown only once, and for work that is going on. */
+export function Dialog({ kind, open, onClose, stay, title, children, footer, className }: { kind: 'sheet' | 'modal'; open: boolean; onClose: () => void; stay?: boolean; title: string; children: ReactNode; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdrop = useRef(false)
   useEffect(() => {
@@ -127,15 +128,17 @@ export function Dialog({ kind, open, onClose, title, children, footer, className
       ref={ref}
       aria-label={title}
       className={cx(kind, className)}
-      onClose={onClose}
+      onCancel={(e) => stay && e.preventDefault()}
+      // Browsers let a second Escape through.
+      onClose={() => (stay && ref.current?.isConnected ? ref.current.showModal() : onClose())}
       onPointerDown={(e) => (pressedBackdrop.current = e.target === ref.current)}
-      onClick={(e) => pressedBackdrop.current && e.target === ref.current && onClose()}
+      onClick={(e) => !stay && pressedBackdrop.current && e.target === ref.current && onClose()}
     >
       {open && (
         <div className={cx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
           <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
             <h2 className="font-display text-[1.3rem] font-semibold tracking-[-0.01em]">{title}</h2>
-            <IconButton icon={X} label="Close" onClick={onClose} />
+            {!stay && <IconButton icon={X} label="Close" onClick={onClose} />}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
           {footer && <footer className="flex items-center gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}

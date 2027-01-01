@@ -75,6 +75,9 @@ const VAULT = [
     expires_at INTEGER,
     paused INTEGER NOT NULL DEFAULT 0
   ) STRICT`,
+  // While a vault gets new keys: who is doing it, and what has been encrypted again so far.
+  'CREATE TABLE IF NOT EXISTS rekey (id INTEGER PRIMARY KEY CHECK (id = 1), session TEXT NOT NULL, at INTEGER NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS rekey_rows (kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, meta TEXT NOT NULL, secret TEXT, PRIMARY KEY (kind, id, rev)) STRICT',
   // The main switch for everything that uses a token. No row means on.
   'CREATE TABLE IF NOT EXISTS ai (id INTEGER PRIMARY KEY CHECK (id = 1), allowed INTEGER NOT NULL, until INTEGER) STRICT',
   // Only the hash of a session is stored, so a copy of the database does not sign anyone in.
@@ -100,7 +103,7 @@ const REGISTRY = [
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 7
+export const SCHEMA = 8
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)

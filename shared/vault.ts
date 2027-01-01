@@ -54,6 +54,16 @@ export class Vault {
     return (this.cached ??= toData(this.records.values()))
   }
 
+  /** After the vault got new keys: everything is read again with them. */
+  async useKeys(keys: VaultKeys): Promise<void> {
+    if (this.syncing) await this.syncing.catch(() => {})
+    this.keys = keys
+    this.metaBox = new Box(keys.meta)
+    this.secretBox = keys.secret ? new Box(keys.secret) : null
+    this.seq = 0
+    await this.sync()
+  }
+
   /** Pulls changes made elsewhere. Returns whether anything changed. */
   sync(): Promise<boolean> {
     return (this.syncing ??= this.pull().finally(() => (this.syncing = null)))

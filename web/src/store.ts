@@ -115,6 +115,8 @@ export const saveSettings = (fields: Partial<Settings>, done?: string): Promise<
 
 // ---- picking up changes made by AI tools, and locking when idle
 let lastActive = Date.now()
+/** Long work counts as being there, so that the page does not lock halfway. */
+export const stillHere = (): void => void (lastActive = Date.now())
 for (const e of ['pointerdown', 'keydown', 'wheel'] as const) addEventListener(e, () => (lastActive = Date.now()), { passive: true })
 
 export const lockMinutes = {

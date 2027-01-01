@@ -31,6 +31,7 @@ flowchart TD
 - Two random 256-bit keys encrypt everything with AES-256-GCM and a fresh nonce each time.
 - The record id and slot are part of the authentication, so the server cannot swap one value for another record's value.
 - The password, recovery key and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
+- **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, the old recovery key and all other sign-ins open nothing.
 - A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check.
 - The client refuses password settings below a safe minimum, so a hostile server cannot ask for an easy-to-guess sign-in value.
 
@@ -85,7 +86,7 @@ gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/v
 
 - **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. Run it on a machine you trust.
 - **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.vibehangar/config.json`.
-- **A revoked token that already copied data.** Revoking stops access at once, but the vault keys stay the same. If a token was stolen together with a copy of the database, replace the secrets themselves.
+- **What was already copied.** Revoking a token stops access at once. If somebody may also have a copy of the database or an old backup, replace the encryption keys in Settings, so the token opens nothing that is saved from then on. Values they have already read have to be replaced at the service they belong to.
 - **Old versions brought back by a hostile server.** It cannot read or forge records, but it could serve an older one.
 
 ## Reporting a problem
