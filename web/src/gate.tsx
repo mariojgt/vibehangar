@@ -183,8 +183,9 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (!sent) return void (await send(), setSent(true))
     const r = await api.json<{ path: string; setupCode?: string }>('POST', '/account', { email: to, code })
+    const at = vaultAt(r.path, r.setupCode)
     account.set(to, r.path)
-    location.assign(`${FRONT}${r.path}${r.setupCode ? `#/setup/${r.setupCode}` : ''}`)
+    location.assign(`${FRONT}${at}`)
   })
   const back = () => (setSent(false), setCode(''), setError(null))
 
@@ -218,6 +219,13 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   )
 }
 
+/** Where the server says the vault is. Only ever a vault on this same server. */
+function vaultAt(path: string, setupCode?: string): string {
+  const name = /^\/v\/([a-z0-9-]+)\/$/.exec(path)?.[1]
+  if (!name) throw new Error('The server answered with an address that is not a vault.')
+  return `/v/${encodeURIComponent(name)}/${setupCode ? `#/setup/${encodeURIComponent(setupCode)}` : ''}`
+}
+
 /** The first page of a server that holds many vaults and sends no email: a vault has a name its owner chose. */
 function Front({ signups, invite: initial = '', start }: FrontProps) {
   const [mode, setMode] = useState<'open' | 'new'>(start || signups === 'open' ? 'new' : 'open')
@@ -228,7 +236,7 @@ function Front({ signups, invite: initial = '', start }: FrontProps) {
     const api = new Api(BASE)
     if (mode === 'new') {
       const r = await api.json<{ path: string; setupCode: string }>('POST', '/vaults', { name: wanted, invite })
-      return void location.assign(`${BASE}${r.path}#/setup/${r.setupCode}`)
+      return void location.assign(`${BASE}${vaultAt(r.path, r.setupCode)}`)
     }
     await getStatus(`${BASE}/v/${encodeURIComponent(wanted)}`)
     location.assign(`${BASE}/v/${encodeURIComponent(wanted)}/`)

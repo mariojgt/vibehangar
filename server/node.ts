@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join, relative, sep } from 'node:path'
 import { answer, HSTS, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from './http.ts'
@@ -15,9 +15,9 @@ export type Statics = Map<string, { body: Buffer; type: string }>
 export function loadStatic(dir?: string): Statics {
   const out: Statics = new Map()
   if (!dir || !existsSync(dir)) return out
-  for (const name of readdirSync(dir, { recursive: true }) as string[]) {
-    const path = join(dir, name)
-    if (!statSync(path).isFile()) continue
+  for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!f.isFile()) continue
+    const path = join(f.parentPath, f.name)
     out.set('/' + relative(dir, path).split(sep).join('/'), { body: readFileSync(path), type: MIME[extname(path)] ?? 'application/octet-stream' })
   }
   return out

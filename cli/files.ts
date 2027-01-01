@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -15,7 +15,7 @@ const within = (folder: string, path: string) => {
 }
 
 /** Where a path really leads once every link in it is followed, also when the file is not there yet. */
-function real(path: string): string {
+export function real(path: string): string {
   if (existsSync(path)) return realpathSync(path)
   if (isLink(path)) throw new Error(`${path} is a link to something that does not exist.`)
   const up = dirname(path)
@@ -78,16 +78,62 @@ export function writeSecretFile(path: string, content: string | Uint8Array, { ov
   if (tool) checkForTools(target, tool.folder)
   if (wouldBeCommitted(target)) throw new Error(`Git would commit ${path}. Add it to .gitignore first, then try again.`)
   mkdirSync(dirname(target), { recursive: true })
-  // The mode only counts for a new file, and the value must not be readable by others for even a moment.
-  if (existsSync(target)) chmodSync(target, 0o600)
-  writeFileSync(target, content, { mode: 0o600 })
+  if (!overwrite && !writeNew(target, content)) throw new Error(`${path} already exists. Pass overwrite to replace it.`)
+  if (overwrite) writePrivate(target, content)
+}
+
+/** Writes a file only this user can read, also when it is there already with other permissions. */
+export function writePrivate(path: string, content: string | Uint8Array): void {
+  if (writeNew(path, content)) return
+  // Opened once, so nothing can swap the file for a link between a check and the writing.
+  const file = openSync(path, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    if (!fstatSync(file).isFile()) throw new Error(`${path} is not a file.`)
+    // The value must not be readable by others for even a moment.
+    fchmodSync(file, 0o600)
+    ftruncateSync(file)
+    writeFileSync(file, content)
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** Makes a file only this user can read. False when there already is one, which stays as it was. */
+export function writeNew(path: string, content: string | Uint8Array): boolean {
+  try {
+    writeFileSync(path, content, { mode: 0o600, flag: 'wx' })
+    return true
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw e
+  }
+}
+
+export function readText(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw e
+  }
+}
+
+/** The content of a normal file, or nothing when it is larger than `max` bytes. */
+export function readAtMost(path: string, max: number): Buffer<ArrayBuffer> | undefined {
+  const file = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+  try {
+    const s = fstatSync(file)
+    if (!s.isFile()) throw new Error(`${path} is not a file.`)
+    return s.size > max ? undefined : (readFileSync(file) as Buffer<ArrayBuffer>)
+  } finally {
+    closeSync(file)
+  }
 }
 
 export function readSmallFile(path: string, maxMb = 25): Uint8Array<ArrayBuffer> {
-  const s = statSync(path)
-  if (!s.isFile()) throw new Error(`${path} is not a file.`)
-  if (s.size > maxMb * 1024 * 1024) throw new Error(`${path} is larger than ${maxMb} MB.`)
-  return new Uint8Array(readFileSync(path))
+  const content = readAtMost(path, maxMb * 1024 * 1024)
+  if (!content) throw new Error(`${path} is larger than ${maxMb} MB.`)
+  return new Uint8Array(content)
 }
 
 /** Variables that make other programs load code when they start. A .env file has no reason to set them, apart from harmless Node options. */

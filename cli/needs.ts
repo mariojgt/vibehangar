@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from 'node:fs'
+import { existsSync, readdirSync, statSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import type { EnvPair } from '../shared/dotenv.ts'
 import type { Needs, Phones } from '../shared/model.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
+import { readAtMost } from './files.ts'
 
 export const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'Pods', 'venv', '__pycache__', 'coverage', 'out'])
 const TESTS = /^(tests?|__tests__|e2e|specs?|fixtures|examples?|docs?|storage|backups?|archived?|artifacts)$/i
@@ -19,7 +20,7 @@ export const ls = (dir: string): Dirent[] => {
 }
 export const read = (path: string): string | undefined => {
   try {
-    return statSync(path).size < 2_000_000 ? readFileSync(path, 'utf8') : undefined
+    return readAtMost(path, 2_000_000)?.toString('utf8')
   } catch {
     return undefined
   }
@@ -43,11 +44,11 @@ const GIVEN = new RegExp(`^(${[
   'GITHUB_(ACTIONS?|SHA|REF\\w*|REPOSITORY\\w*|RUN_\\w+|WORKSPACE|OUTPUT|ENV|STEP_SUMMARY|EVENT\\w*|ACTOR|JOB|WORKFLOW|SERVER_URL|API_URL|HEAD_REF|BASE_REF)',
   'TAURI_(?!SIGNING)\\w+', 'CARGO\\w*', 'RUST\\w*', 'OUT_DIR', 'TARGET', 'PROFILE', 'OPT_LEVEL', 'NUM_JOBS', 'PYTHON\\w*', 'VIRTUAL_ENV', 'GOPATH', 'GOOS', 'GOARCH',
 ].join('|')})$`)
-/** In every new Laravel project, and only needed once you switch the feature on. */
 /** Switches rather than credentials, whatever else the name contains. */
-const SWITCH = /(^|_)(HAS|IS|SHOW|KEEP|SKIP|USE|ENABLE|DISABLE|ALLOW|AUTOMATIC)_|_(ENABLED|DISABLED)$/
+const SWITCH = /(?:(?:^|_)(?:HAS|IS|SHOW|KEEP|SKIP|USE|ENABLE|DISABLE|ALLOW|AUTOMATIC)_)|(?:_(?:ENABLED|DISABLED)$)/
 /** Supabase gives these to every edge function. */
 const SUPABASE_GIVEN = /^SUPABASE_(URL|ANON_KEY|SERVICE_ROLE_KEY|DB_URL|PUBLISHABLE_KEYS?|SECRET_KEYS?|JWKS)$/
+/** In every new Laravel project, and only needed once you switch the feature on. */
 const LARAVEL_EXTRAS = /^(AWS_|REDIS_|MEMCACHED_|MAIL_(USERNAME|PASSWORD|SCHEME)|DB_(USERNAME|PASSWORD|HOST|PORT|DATABASE)|POSTMARK_|RESEND_|SLACK_|PAPERTRAIL_|LOG_|SQS_|DYNAMODB_|BEANSTALKD_|PUSHER_|ABLY_|APP_PREVIOUS_KEYS)/
 
 interface Use {
