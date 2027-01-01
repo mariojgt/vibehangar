@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { Api, ApiError, type BackupHead, type TokenInfo } from '../shared/api.ts'
+import { Api, ApiError, type BackupHead, type Revision, type TokenInfo } from '../shared/api.ts'
 import { makeBackup, restoreBackup } from '../shared/backup.ts'
 import { changePassword, createToken, createVault, replaceRecoveryKey, unlock, unlockWithRecovery } from '../shared/auth.ts'
 import { utf8 } from '../shared/crypto.ts'
@@ -197,6 +197,7 @@ test('a backup restores on a new server with the same password and tokens', asyn
     await assert.rejects(put({ format: 'nope' }), /not a Vibehangar backup/)
     await assert.rejects(put({ ...backup, format: 'other' }), status(400))
     await assert.rejects(put({ ...backup, records: [...backup.records, { ...backup.records[0], id: '../x' }] }), /damaged/)
+    await assert.rejects(put({ ...backup, tokens: [{ ...(backup.tokens as object[])[0], scopes: '{"write":"yes"}' }] }), status(400))
     await assert.rejects(unlock(s2.url, PASSWORD), /not set up yet/, 'a restore that broke off opens nothing')
     // A piece that got lost on the way is noticed.
     const head = { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': 'test-code' } }
@@ -208,7 +209,33 @@ test('a backup restores on a new server with the same password and tokens', asyn
     const v = await unlock(s2.url, PASSWORD)
     assert.ok(v.get(envId))
     assert.equal(new TextDecoder().decode(await v.downloadFile(v.data.files[0]!.id)), 'KEYSTORE-CONTENT')
+    // A token may have been revoked after the backup was made, so each one waits for the owner.
+    await assert.rejects(Vault.fromToken(s2.url, token), status(403))
+    const t = (await v.api.json<TokenInfo[]>('GET', '/tokens')).find((x) => x.name === 'moves along')!
+    assert.equal(t.paused, true)
+    await v.api.json('POST', `/tokens/${t.id}`, { paused: false })
     assert.equal((await (await Vault.fromToken(s2.url, token)).readSecrets([secretId])).get(secretId), SECRET)
+  } finally {
+    await s2.stop()
+  }
+})
+
+test('uploads that no record names come to an end, and a long trash arrives complete', async () => {
+  const s2 = await startServer()
+  try {
+    const { vault } = await createVault(s2.url, 'test-code', PASSWORD)
+    for (let i = 0; i < 20; i++) await vault.api.putBytes(`/files/lost${i}`, new Uint8Array(40))
+    await assert.rejects(vault.api.putBytes('/files/onemore', new Uint8Array(40)), status(429))
+    await s2.db.run('UPDATE blobs SET created_at = created_at - ?', 2 * 3600000)
+    await vault.api.putBytes('/files/onemore', new Uint8Array(40))
+
+    // An app with many variables must come back with all of them.
+    const ids = Array.from({ length: 1200 }, (_, i) => `many${i}`)
+    for (const op of ['put', 'remove'] as const)
+      for (let i = 0; i < ids.length; i += 400) await vault.commit(ids.slice(i, i + 400).map((id) => (op === 'put' ? { id, put: { kind: 'app', name: id, slug: id, status: 'live' } as App } : { remove: id })))
+    const first = await vault.api.json<Revision[]>('GET', '/revisions')
+    const rest = await vault.api.json<Revision[]>('GET', `/revisions?before=${first.at(-1)!.seq}`)
+    assert.equal(new Set([...first, ...rest].map((r) => r.recordId)).size, 1200)
   } finally {
     await s2.stop()
   }

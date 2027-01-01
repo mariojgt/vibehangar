@@ -19,6 +19,9 @@ const SESSION_IDLE = 60 * 60 * 1000
 const SESSION_MAX = 12 * 60 * 60 * 1000
 /** Strangers can cause these, so they must not push everything else out of the log. */
 const KEEP_FAILED = 500
+/** Uploaded files whose record has not arrived yet. */
+const MAX_WAITING = 20
+const TRASH_PAGE = 1000
 /** A session is written again only this often, because every write counts on Cloudflare. */
 const SESSION_STEP = 5 * 60 * 1000
 const ID = /^[a-z0-9]{1,40}$/
@@ -85,6 +88,11 @@ function wrapped(v: unknown, needSecret: boolean): WrappedKeys {
   const k = obj(v)
   if (!isBox(k.meta) || (needSecret ? !isBox(k.secret) : k.secret !== null)) throw bad('Invalid wrapped keys.')
   return { meta: k.meta, secret: k.secret as string | null }
+}
+function scopesOf(v: unknown): Scopes {
+  const s = obj(v)
+  if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
+  return { write: s.write, secrets: s.secrets as Scopes['secrets'] }
 }
 function kdfOf(v: unknown): string {
   const k = obj(v)
@@ -216,6 +224,9 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     db.tx(() => {
       for (const t of ['records', 'blobs', 'tokens', 'ai']) db.run(`DELETE FROM ${t}`)
     })
+
+  /** Removes uploads whose record never arrived, e.g. after a crash halfway. */
+  const tidy = (age = 86400000) => void db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - age)
 
   /** Long files take several rows where one row cannot hold them. */
   const putFile = (id: string, body: Uint8Array) =>
@@ -381,6 +392,12 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         if (body.length < 28) throw bad('Empty file.')
         checkRoom(body.length)
         if (db.get('SELECT 1 FROM blobs WHERE id = ?', id)) throw new HttpError(409, 'That file already exists.')
+        // A file is sent before the record that names it. Without an end to that, a token could fill the disk unseen.
+        const waiting = () => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM blobs WHERE id NOT IN (SELECT id FROM records)')!.n
+        if (waiting() >= MAX_WAITING) {
+          tidy(3600000)
+          if (waiting() >= MAX_WAITING) throw new HttpError(429, 'Too many unfinished uploads. Try again in an hour.')
+        }
         putFile(id, body)
         return { ok: true }
       }
@@ -398,15 +415,14 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       }))
     if (route === 'POST /tokens') {
       const b = await readJson(req)
-      const s = obj(b.scopes)
+      const s = scopesOf(b.scopes)
       if (!isId(b.id) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) throw bad('Give the token a name.')
       // The log and the history use this name for the owner.
       if (b.name.trim().toLowerCase() === 'you') throw bad('Choose another name. In the log, "You" means yourself.')
-      if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
       if (b.expiresAt !== null && !Number.isInteger(b.expiresAt)) throw bad('Invalid expiry date.')
       db.run(
         'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        b.id, b.name.trim(), JSON.stringify({ write: s.write, secrets: s.secrets }), sha(auth(b.auth)),
+        b.id, b.name.trim(), JSON.stringify(s), sha(auth(b.auth)),
         JSON.stringify(wrapped(b.keys, s.secrets !== 'none')), Date.now(), b.expiresAt as number | null,
       )
       audit('You', 'token.created', [b.id])
@@ -446,14 +462,14 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'GET /revisions') {
       const id = req.query.get('id')
-      const base = `SELECT v.record_id, v.rev, v.meta, v.secret IS NOT NULL AS has_secret, v.at, v.by, r.deleted
+      const base = `SELECT r.seq, v.record_id, v.rev, v.meta, v.secret IS NOT NULL AS has_secret, v.at, v.by, r.deleted
         FROM revisions v JOIN records r ON r.id = v.record_id`
-      type Row = { record_id: string; rev: number; meta: string; has_secret: number; at: number; by: string; deleted: number }
+      type Row = { seq: number; record_id: string; rev: number; meta: string; has_secret: number; at: number; by: string; deleted: number }
       const rows = id
         ? db.all<Row>(`${base} WHERE v.record_id = ? ORDER BY v.rev DESC`, id)
-        : db.all<Row>(`${base} WHERE r.deleted = 1 AND v.rev = r.rev - 1 ORDER BY r.seq DESC LIMIT 300`)
+        : db.all<Row>(`${base} WHERE r.deleted = 1 AND v.rev = r.rev - 1 AND r.seq < ? ORDER BY r.seq DESC LIMIT ${TRASH_PAGE}`, Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
       return rows.map((r): Revision => ({
-        recordId: r.record_id, rev: r.rev, meta: r.meta, hasSecret: !!r.has_secret, at: r.at, by: r.by, deleted: !!r.deleted,
+        seq: r.seq, recordId: r.record_id, rev: r.rev, meta: r.meta, hasSecret: !!r.has_secret, at: r.at, by: r.by, deleted: !!r.deleted,
       }))
     }
     if (route === 'POST /revisions/restore') {
@@ -595,10 +611,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       )
       for (const raw of b.tokens as unknown[]) {
         const t = obj(raw) as unknown as TokenRow
+        const scopes = scopesOf(parsed(t.scopes))
+        if (!isId(t.id) || !/^[0-9a-f]{64}$/.test(text(t.auth_hash))) throw broken()
+        // Off until the owner says otherwise: some of them may have been revoked after the backup was made.
         db.run(
           'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, last_used_at, expires_at, paused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          text(t.id), text(t.name), text(t.scopes), text(t.auth_hash), text(t.keys), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
-          t.expires_at === null ? null : num(t.expires_at), t.paused ? 1 : 0,
+          t.id, text(t.name).slice(0, 80), JSON.stringify(scopes), t.auth_hash, JSON.stringify(wrapped(parsed(t.keys), scopes.secrets !== 'none')), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
+          t.expires_at === null ? null : num(t.expires_at), 1,
         )
       }
       // What was off stays off.
@@ -617,9 +636,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     })
 
   return {
-    handle, setupCode,
+    handle, setupCode, tidy,
     initialized: () => !!vault(),
-    /** Uploads whose record never arrived, e.g. after a crash halfway. */
-    tidy: () => void db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - 86400000),
   }
 }

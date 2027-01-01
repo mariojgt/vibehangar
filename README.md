@@ -161,7 +161,7 @@ It refuses to write secrets where git would commit them.
 
 ## Back it up
 
-**Settings > Download backup** gives you one encrypted file. To restore it, start an empty Vibehangar and choose **Restore from a backup file**. Without your master password or recovery key nobody can open it, including you, so keep the recovery key somewhere else.
+**Settings > Download backup** gives you one encrypted file. To restore it, start an empty Vibehangar and choose **Restore from a backup file**. AI tokens come back turned off, in case you revoked one since, so turn on the ones you still use under **Connect AI**. Without your master password or recovery key nobody can open it, including you, so keep the recovery key somewhere else.
 
 ## Coming from App Tracker
 
