@@ -11,7 +11,7 @@ import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Rec,
   type Service, type Task,
 } from '../shared/model.ts'
-import { deleteRecord, findApp, findEnvironment, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
+import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
 import { findProvider, PROVIDER } from '../shared/providers.ts'
 import { CONNECTOR_NAME } from '../shared/connectors.ts'
@@ -21,7 +21,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { checkReadForTools, ENV_FILE, expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkReadForTools, ENV_FILE, envFileOf, expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
@@ -400,14 +400,20 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   }, async ({ app, environment, path, overwrite }, v) => {
     const a = appOf(v, app)
     const e = envOf(v, a, environment)
-    const target = path ? expand(path) : a.localPath ? inFolder(a.localPath, e.envFile ?? '.env') : undefined
+    const target = path ? expand(path) : envFileOf(a, e)
     if (!target) throw new Error('This app has no folder saved, so pass a path.')
     // Under another name, something else on this computer could read it, show it or run it.
     if (!ENV_FILE.test(basename(target))) throw new Error(`"${basename(target)}" is not the name of a .env file. Use a name such as .env or .env.production.`)
     const keys = variables(v.data, e.id).map((s) => s.key)
     if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
+    // What is only in that file would be gone for good.
+    const there = overwrite && existsSync(target) ? parseDotenv(readFileSync(target, 'utf8')).filter((x) => x.value) : []
+    const lost = there.filter((x) => !keys.includes(x.key)).map((x) => x.key)
+    if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first, or write to a new file.`)
+    const saved = new Map((await readVariables(v, e.id)).map((x) => [x.key, x.value]))
     writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: a.localPath } })
-    return { wrote: target, keys }
+    const other = there.filter((x) => saved.get(x.key) !== x.value).map((x) => x.key)
+    return clean({ wrote: target, keys, replacedOtherValues: other.length ? other : undefined })
   })
 
   tool('set_variables', { title: 'Save variables' }, 'Stores variables you already have as text. For values in a file use import_env_file, and for a new random value use generate_secret, so that secrets stay out of the conversation.', {

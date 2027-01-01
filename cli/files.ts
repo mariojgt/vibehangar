@@ -28,8 +28,8 @@ function wouldBeCommitted(path: string): boolean {
   while (!existsSync(dir)) dir = dirname(dir)
   const git = (...args: string[]) => {
     try {
-      // A folder from somebody else may bring its own git settings, and this one can start a program.
-      execFileSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', ...args], { stdio: 'ignore' })
+      // A folder from somebody else may bring its own git settings. They could start a program to watch files, or to fetch what is missing.
+      execFileSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', ...args], { stdio: 'ignore', env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_OPTIONAL_LOCKS: '0' } })
       return true
     } catch {
       return false
@@ -47,31 +47,66 @@ export function inFolder(folder: string, saved: string): string {
 }
 
 export const ENV_FILE = /^\.env(\..+)?$|^\.dev\.vars(\..+)?$|\.env$/
+/** What is below `folder` on the way to `path`, or nothing when it is somewhere else. Asks the disk which folder is which: on a Mac, /USERS/me and /System/Volumes/Data/Users/me are the same as /Users/me. */
+function below(folder: string, path: string): string[] | undefined {
+  const a = statSync(folder, { throwIfNoEntry: false })
+  if (!a) return undefined
+  const names: string[] = []
+  for (let at = path; ; at = dirname(at)) {
+    const b = statSync(at, { throwIfNoEntry: false })
+    if (b && b.ino === a.ino && b.dev === a.dev) return names
+    if (dirname(at) === at) return undefined
+    names.unshift(basename(at))
+  }
+}
+/** What is below the repository that a path is in. */
+function belowRepo(path: string): string[] | undefined {
+  const names = [basename(path)]
+  for (let at = dirname(path); dirname(at) !== at; at = dirname(at)) {
+    if (existsSync(join(at, '.git'))) return names
+    names.unshift(basename(at))
+  }
+  return undefined
+}
+/** Folders in a home folder that programs keep their own things in, and start from. Coding tools also keep whole projects there, and those do not count. */
+function privateFolder(path: string): string | undefined {
+  const names = below(homedir(), path) ?? []
+  const first = names[0] ?? ''
+  if (!first.startsWith('.') && !/^(library|appdata)$/i.test(first)) return undefined
+  const project = belowRepo(path)
+  return project && project.length < names.length - 1 ? undefined : join(homedir(), first)
+}
+
 /**
  * An AI tool may be talked into things by text it reads. Files that programs start from, like .zshrc, .ssh or
- * LaunchAgents, are out of its reach, and outside the app's folder it can add files but not replace them.
+ * LaunchAgents, are out of its reach. It can add files elsewhere, and replace them only inside the app's folder.
  */
 function checkForTools(path: string, folder?: string): void {
-  if (ENV_FILE.test(basename(path))) return
-  const home = real(homedir())
-  if (within(home, path)) {
-    const [first = ''] = relative(home, path).split(sep)
-    if (first.startsWith('.') || first === 'Library' || first === 'AppData') throw new Error(`AI tools cannot write to ${join(homedir(), first)}. Do it yourself in the web app or with the vibehangar command.`)
-  }
-  const own = folder && existsSync(folder) ? real(folder) : undefined
+  const closed = privateFolder(path)
+  if (closed) throw new Error(`AI tools cannot write to ${closed}. Do it yourself in the web app or with the vibehangar command.`)
   // The folder is itself a saved value, so one that holds the whole home folder does not count.
-  const inApp = own && own !== home && !within(own, home) && within(own, path)
-  if (existsSync(path) && !inApp) throw new Error(`AI tools can only replace files inside the app's folder. Choose a new name for ${path}.`)
+  const inApp = folder && !below(folder, real(homedir())) ? below(folder, path) : undefined
+  // Editors, git hooks and package managers run what is in these.
+  const runs = !ENV_FILE.test(basename(path)) && (inApp ?? belowRepo(path) ?? below(homedir(), path) ?? path.split(sep)).find((x) => x.startsWith('.') || x === 'node_modules' || x === 'vendor')
+  if (runs) throw new Error(`AI tools cannot write to ${runs}, because programs start from there. Do it yourself in the web app.`)
+  if (existsSync(path) && !inApp?.length) throw new Error(`AI tools can only replace files inside the app's folder. Choose a new name for ${path}.`)
 }
 
 const KEY_FILE = /\.(jks|keystore|p8|p12|pfx|cer|pem|mobileprovision|provisionprofile)$/i
 /** A tool could be talked into saving your private files, to read them later. Signing keys in hidden folders are still fine. */
 export function checkReadForTools(path: string): void {
-  const home = real(homedir())
   const target = real(path)
-  if (!within(home, target) || KEY_FILE.test(target)) return
-  const [first = ''] = relative(home, target).split(sep)
-  if (first.startsWith('.') || /^(library|appdata)$/i.test(first)) throw new Error(`AI tools cannot read from ${join(homedir(), first)}. Save that file yourself in the web app.`)
+  const closed = !KEY_FILE.test(target) && privateFolder(target)
+  if (closed) throw new Error(`AI tools cannot read from ${closed}. Save that file yourself in the web app.`)
+}
+
+/** Where a variable file of an app goes. The folder and the name are saved values that a tool may have changed, so nothing but a .env file in a normal folder is written from them. */
+export function envFileOf(app: { localPath?: string }, env: { envFile?: string }): string | undefined {
+  if (!app.localPath) return undefined
+  const path = inFolder(app.localPath, env.envFile ?? '.env')
+  const closed = privateFolder(real(path))
+  if (!ENV_FILE.test(basename(path)) || closed) throw new Error(`${path} is saved as the place for this .env file, but ${closed ? `${closed} is not for that` : 'that is not the name of a .env file'}. Correct it in Vibehangar, or say where to write.`)
+  return path
 }
 
 export interface WriteOptions {
@@ -148,6 +183,9 @@ export function readSmallFile(path: string, maxMb = 25): Uint8Array<ArrayBuffer>
 
 /** Variables that make other programs load code when they start. A .env file has no reason to set them, apart from harmless Node options. */
 export function startsCode(key: string, value: string): boolean {
-  if (/^(LD_PRELOAD|LD_AUDIT|DYLD_\w+|BASH_ENV|ENV|PROMPT_COMMAND|PERL5OPT|PYTHONSTARTUP|PYTHONINSPECT|RUBYOPT|GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)$/i.test(key)) return true
-  return /^(NODE_OPTIONS|BUN_OPTIONS)$/i.test(key) && /(^|[\s"'])(-r|--require|--import|--loader|--experimental-loader|--preload|--env-file)/.test(value)
+  // Plain words such as ENV=production and BROWSER=none are fine. A path is not.
+  if (/^(ENV|BROWSER|EDITOR|VISUAL|PAGER)$/i.test(key)) return /[/$`~\\]/.test(value)
+  if (/^(PATH|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_\w+|BASH_ENV|ZDOTDIR|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PERL5(OPT|LIB|DB)|PYTHON(STARTUP|INSPECT|PATH|HOME|BREAKPOINT|WARNINGS)|RUBY(OPT|LIB)|NODE_PATH|NODE_REPL_EXTERNAL_MODULE|GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|CONFIG\w*|EXEC_PATH|TEMPLATE_DIR|EDITOR|SEQUENCE_EDITOR|PAGER|ASKPASS|PROXY_COMMAND)|(NPM|YARN|PNPM|BUN)_CONFIG_\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|PHPRC|PHP_INI_SCAN_DIR|DOTNET_STARTUP_HOOKS)$/i.test(key)) return true
+  // Node takes _ for - in the names of its options.
+  return /^(NODE_OPTIONS|BUN_OPTIONS)$/i.test(key) && /(^|[\s"'])(-r|--require|--import|--loader|--experimental-loader|--preload|--env-file|--inspect)/.test(value.replace(/_/g, '-'))
 }

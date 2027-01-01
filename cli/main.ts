@@ -13,7 +13,7 @@ import { appLive } from '../shared/live.ts'
 import { appMonthly, costReport, money } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { expand, inFolder, startsCode, writeSecretFile } from './files.ts'
+import { envFileOf, expand, inFolder, startsCode, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
 import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
@@ -230,7 +230,7 @@ async function main(argv: string[]): Promise<void> {
       const v = await connect()
       const { app, env } = need(v, p[2], p[3])
       if (p[1] === 'pull') {
-        const target = o.output ? expand(o.output) : app.localPath ? inFolder(app.localPath, env.envFile ?? '.env') : undefined
+        const target = o.output ? expand(o.output) : envFileOf(app, env)
         if (!target) throw new Error('This app has no folder saved. Say where to write with -o <file>.')
         writeSecretFile(target, await renderDotenv(v, app, env), { overwrite: o.overwrite })
         return say(`Wrote ${target}`)

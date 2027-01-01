@@ -198,3 +198,29 @@ NEXT=1
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('writing a .env file never throws away a key that is only on disk', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vibehangar-lost-'))
+  const here = join(root, 'keeper')
+  mkdirSync(here)
+  const file = join(here, '.env')
+  try {
+    const use = await client({ write: true, secrets: 'use' })
+    writeFileSync(join(here, 'package.json'), '{}')
+    writeFileSync(file, 'A=1\nB=2\n')
+    assert.ok(!(await use.call('scan_project', { path: here, save: true })).error)
+    const write = () => use.call('write_env_file', { app: 'keeper', environment: 'local', overwrite: true })
+    writeFileSync(file, 'A=1\nB=changed-here\nONLY_HERE=3\nEMPTY=\n')
+    const refused = await write()
+    assert.ok(refused.error)
+    assert.match(refused.text, /has ONLY_HERE, and keeper local does not/)
+    assert.match(readFileSync(file, 'utf8'), /ONLY_HERE=3/)
+    // Without it the file is replaced, and the tool hears which values were different.
+    writeFileSync(file, 'A=1\nB=changed-here\n')
+    const done = JSON.parse((await write()).text)
+    assert.deepEqual([done.keys, done.replacedOtherValues], [['A', 'B'], ['B']])
+    assert.ok(!use.seen.join().includes('changed-here'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
