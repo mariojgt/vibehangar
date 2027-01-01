@@ -1,0 +1,116 @@
+import type { KdfParams, WrappedKeys } from './crypto.ts'
+
+/** Wire format between clients and the server. Every `meta` / `secret` string is ciphertext. */
+export interface WireRecord {
+  id: string
+  rev: number
+  seq: number
+  deleted: boolean
+  meta: string
+  hasSecret: boolean
+  updatedAt: number
+}
+export type WireOp =
+  /** `secret` left out keeps the stored value; null removes it. `baseRev` 0 creates. */
+  | { op: 'put'; id: string; baseRev: number; meta: string; secret?: string | null }
+  | { op: 'delete'; id: string; baseRev: number }
+
+export type SecretsScope = 'none' | 'use' | 'reveal'
+export interface Scopes {
+  write: boolean
+  secrets: SecretsScope
+}
+export interface Status {
+  app: 'app-tracker'
+  version: string
+  initialized: boolean
+  kdf?: KdfParams
+  salt?: string
+}
+export interface SessionInfo {
+  kind: 'owner' | 'token'
+  name: string
+  scopes: Scopes
+  keys: WrappedKeys
+}
+export interface TokenInfo {
+  id: string
+  name: string
+  scopes: Scopes
+  createdAt: number
+  lastUsedAt: number | null
+  expiresAt: number | null
+}
+export interface AuditEntry {
+  id: number
+  at: number
+  actor: string
+  action: string
+  recordIds: string[]
+}
+export interface Revision {
+  recordId: string
+  rev: number
+  meta: string
+  hasSecret: boolean
+  at: number
+  by: string
+  /** True when the record is currently in the trash. */
+  deleted: boolean
+}
+export interface SetupBody {
+  setupCode: string
+  kdf: KdfParams
+  salt: string
+  passwordAuth: string
+  recoveryAuth: string
+  passwordKeys: WrappedKeys
+  recoveryKeys: WrappedKeys
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export class Api {
+  base: string
+  auth: string | null
+  constructor(base: string, auth: string | null = null) {
+    this.base = base.replace(/\/+$/, '')
+    this.auth = auth
+  }
+  private async send(method: string, path: string, body?: BodyInit, type?: string): Promise<Response> {
+    let res: Response
+    try {
+      res = await fetch(`${this.base}/api${path}`, {
+        method,
+        body,
+        headers: {
+          ...(type ? { 'Content-Type': type } : {}),
+          ...(this.auth ? { Authorization: `Bearer ${this.auth}` } : {}),
+        },
+      })
+    } catch {
+      throw new ApiError(0, `Could not reach App Tracker${this.base ? ` at ${this.base}` : ''}. Is the server running?`)
+    }
+    if (!res.ok) {
+      const msg = await res.json().then((j: { error?: string }) => j.error, () => undefined)
+      throw new ApiError(res.status, msg ?? `The server answered with ${res.status}.`)
+    }
+    return res
+  }
+  async json<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.send(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json')
+    return (await res.json()) as T
+  }
+  async getBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
+    return new Uint8Array(await (await this.send('GET', path)).arrayBuffer())
+  }
+  async putBytes(path: string, body: Uint8Array<ArrayBuffer>): Promise<void> {
+    await this.send('PUT', path, body, 'application/octet-stream')
+  }
+}

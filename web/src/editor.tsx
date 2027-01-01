@@ -1,0 +1,325 @@
+import { Plus, Trash2, X } from 'lucide-react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
+  type Kind, type Service, type Task,
+} from '../../shared/model.ts'
+import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
+import { findProvider, PROVIDER, PROVIDERS } from '../../shared/providers.ts'
+import { CURRENCIES } from './gate.tsx'
+import { History } from './history.tsx'
+import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
+import { act, getVault, go, useData } from './store.ts'
+import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle } from './ui.tsx'
+
+export type Editable = App | Environment | Service | Domain | Task
+type Target = { id?: string; draft: Editable; after?: (id: string) => void }
+
+let target: Target | null = null
+const subs = new Set<() => void>()
+const set = (t: Target | null) => {
+  target = t
+  for (const f of subs) f()
+}
+
+const BLANK: { [K in Editable['kind']]: () => Editable } = {
+  app: () => ({ kind: 'app', name: '', slug: '', status: 'building', stack: [], repos: [] }),
+  environment: () => ({ kind: 'environment', appId: '', name: '', type: 'production' }),
+  service: () => ({ kind: 'service', name: '', provider: '', category: 'other', appIds: [], cost: null }),
+  domain: () => ({ kind: 'domain', name: '', appIds: [], cost: null, autoRenew: true }),
+  task: () => ({ kind: 'task', appId: '', title: '', done: false, priority: 'normal', createdAt: Date.now() }),
+}
+export const create = <K extends Editable['kind']>(kind: K, defaults: Partial<Extract<Editable, { kind: K }>> = {}, after?: (id: string) => void): void =>
+  set({ draft: { ...BLANK[kind](), ...defaults } as Editable, after })
+export const edit = (id: string): void => {
+  const r = getVault().get<Entity>(id)
+  if (r && r.kind !== 'secret' && r.kind !== 'file' && r.kind !== 'settings') set({ id, draft: structuredClone(r) as Editable })
+}
+
+const KIND: Record<Editable['kind'], string> = { app: 'app', environment: 'environment', service: 'service', domain: 'domain', task: 'task' }
+
+export function Editor() {
+  const t = useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => target)
+  return (
+    <Dialog kind="sheet" open={!!t} onClose={() => set(null)} title={t ? `${t.id ? 'Edit' : 'Add'} ${KIND[t.draft.kind]}` : ''}>
+      {t && <EditorForm key={t.id ?? 'new'} target={t} />}
+    </Dialog>
+  )
+}
+
+function EditorForm({ target: t }: { target: Target }) {
+  const [draft, setDraft] = useState(t.draft)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const data = useData()
+  const patch = (f: object) => setDraft((d) => ({ ...d, ...f }) as Editable)
+
+  const save = async () => {
+    const r = finish(draft, data, t.id)
+    if (typeof r === 'string') return setError(r)
+    setBusy(true)
+    let id = t.id
+    const ok = await act(async (v) => (id = (await v.commit([{ id: t.id, put: r }]))[0]), t.id ? 'Saved' : 'Added')
+    setBusy(false)
+    if (ok) {
+      set(null)
+      t.after?.(id!)
+    }
+  }
+  const remove = async () => {
+    if (await act((v) => deleteRecord(v, t.id!), 'Moved to trash')) {
+      set(null)
+      if (draft.kind === 'app') go('apps')
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void save())} className="space-y-4">
+      {draft.kind === 'app' && <AppFields d={draft} patch={patch} />}
+      {draft.kind === 'environment' && <EnvironmentFields d={draft} patch={patch} data={data} />}
+      {draft.kind === 'service' && <ServiceFields d={draft} patch={patch} data={data} isNew={!t.id} />}
+      {draft.kind === 'domain' && <DomainFields d={draft} patch={patch} data={data} />}
+      {draft.kind === 'task' && <TaskFields d={draft} patch={patch} data={data} />}
+      {t.id && <History id={t.id} onRestored={() => set(null)} />}
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <div className="sticky -bottom-5 -mx-5 -mb-5 flex items-center gap-2 border-t border-line bg-surface px-5 py-3.5">
+        {t.id && <ConfirmButton label={`Delete ${KIND[draft.kind]}`} question={DELETE_NOTE[draft.kind]} onConfirm={() => void remove()} icon={Trash2} />}
+        <span className="flex-1" />
+        <Button look="quiet" onClick={() => set(null)}>Cancel</Button>
+        <Button type="submit" look="primary" busy={busy}>{t.id ? 'Save' : `Add ${KIND[draft.kind]}`}</Button>
+      </div>
+    </form>
+  )
+}
+const DELETE_NOTE: Record<Editable['kind'], string> = {
+  app: 'This also deletes its environments, variables, files and tasks. Services and domains stay. You can restore it from the trash under Activity.',
+  environment: 'This also deletes its variables. You can restore them from the trash under Activity.',
+  service: 'Variables linked to it stay, without the link. You can restore it from the trash under Activity.',
+  domain: 'You can restore it from the trash under Activity.',
+  task: 'You can restore it from the trash under Activity.',
+}
+
+/** Checks and tidies a draft. Returns an error message when it cannot be saved. */
+function finish(d: Editable, data: Data, id?: string): Editable | string {
+  const cost = (c?: Cost | null) => (c && c.amount > 0 ? c : null)
+  if (d.kind === 'task') return d.title.trim() ? (d.appId ? { ...d, title: d.title.trim() } : 'Choose an app.') : 'Write what needs doing.'
+  const name = d.name.trim()
+  if (!name && !(d.kind === 'service' && d.provider)) return 'Give it a name.'
+  if (d.kind === 'app') {
+    const links = d.links?.filter((l) => l.url.trim())
+    if (links?.some((l) => !safeUrl(l.url))) return 'One of the links is not a valid web address.'
+    return { ...d, name, slug: uniqueSlug(data, name, id), links, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
+  }
+  if (d.kind === 'environment') {
+    if (data.environments.some((e) => e.appId === d.appId && e.id !== id && e.name.toLowerCase() === name.toLowerCase())) return 'This app already has an environment with that name.'
+    return { ...d, name }
+  }
+  if (d.kind === 'domain') {
+    const host = name.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    if (!/^[^\s.]+(\.[^\s.]+)+$/.test(host)) return 'That does not look like a domain, e.g. example.com.'
+    return { ...d, name: host, cost: cost(d.cost) }
+  }
+  return { ...d, name: name || PROVIDER.get(d.provider)?.name || d.provider, provider: d.provider || name, cost: cost(d.cost) }
+}
+
+// ------------------------------------------------------------------ fields
+
+type P<T> = { d: T; patch: (f: Partial<T>) => void }
+const Row = ({ children }: { children: ReactNode }) => <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <fieldset className="space-y-4 border-t border-line pt-4"><legend className="float-left mb-3 w-full font-semibold">{title}</legend><div className="clear-both space-y-4">{children}</div></fieldset>
+)
+const label = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+function AppFields({ d, patch }: P<App>) {
+  const [stack, setStack] = useState(d.stack?.join(', ') ?? '')
+  return (
+    <>
+      <div className="flex items-end gap-3">
+        <AppIcon app={d.name ? d : { ...d, name: '?' }} size={40} />
+        <Field label="Name" className="flex-1"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} autoFocus required /></Field>
+      </div>
+      <div role="radiogroup" aria-label="Color" className="flex gap-1">
+        {APP_COLORS.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={appColor(d) === c} aria-label={c} onClick={() => patch({ color: c })} className="grid size-9 place-items-center rounded-full">
+            <span className={cx('size-6 rounded-full transition-shadow', appColor(d) === c && 'ring-2 ring-ink ring-offset-2 ring-offset-surface')} style={{ background: c }} />
+          </button>
+        ))}
+      </div>
+      <Row>
+        <Field label="Status"><Select value={d.status} onChange={(e) => patch({ status: e.target.value as App['status'] })}>{APP_STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</Select></Field>
+        <Field label="Stack" hint="Separate with commas"><Input value={stack} onChange={(e) => (setStack(e.target.value), patch({ stack: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) }))} placeholder="Next.js, Tailwind" /></Field>
+      </Row>
+      <Field label="What it does"><Input value={d.description ?? ''} onChange={(e) => patch({ description: e.target.value })} /></Field>
+      <Section title="Where it lives">
+        <Rows label="Repositories" add="Add repository" items={d.repos ?? []} blank={{ url: '' }} onChange={(repos) => patch({ repos })} render={(r, up) => <Input aria-label="Repository address" value={r.url} onChange={(e) => up({ url: e.target.value })} placeholder="https://github.com/you/app" />} />
+        <Field label="Folder on this computer" hint="AI tools use this to recognise the project."><Input value={d.localPath ?? ''} onChange={(e) => patch({ localPath: e.target.value.trim() || undefined })} className="font-mono text-[0.9rem]" placeholder="/Users/you/code/app" /></Field>
+        <Rows label="Links" add="Add link" items={d.links ?? []} blank={{ label: '', url: '' }} onChange={(links) => patch({ links })} render={(l, up) => (
+          <div className="grid grid-cols-[2fr_3fr] gap-2"><Input aria-label="Link name" value={l.label} onChange={(e) => up({ ...l, label: e.target.value })} placeholder="Design file" /><Input aria-label="Link address" value={l.url} onChange={(e) => up({ ...l, url: e.target.value })} placeholder="https://" /></div>
+        )} />
+      </Section>
+      <Section title="Know-how">
+        <Field label="How to set it up" hint="Markdown. Write it for someone starting on a new machine."><Textarea value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={8} className="font-mono text-[0.87rem]" /></Field>
+        <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} /></Field>
+      </Section>
+    </>
+  )
+}
+
+function Rows<T>({ label: text, add, items, blank, onChange, render }: { label: string; add: string; items: T[]; blank: T; onChange: (v: T[]) => void; render: (v: T, up: (v: T) => void) => ReactNode }) {
+  return (
+    <div role="group" aria-label={text}>
+      <p className="mb-1.5 text-[0.9rem] font-medium">{text}</p>
+      <div className="space-y-2">
+        {items.map((it, i) => (
+          <div key={i} className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">{render(it, (v) => onChange(items.map((x, j) => (j === i ? v : x))))}</div>
+            <IconButton icon={X} label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))} />
+          </div>
+        ))}
+        <Button look="quiet" small icon={Plus} onClick={() => onChange([...items, blank])}>{add}</Button>
+      </div>
+    </div>
+  )
+}
+
+function EnvironmentFields({ d, patch, data }: P<Environment> & { data: Data }) {
+  const hosts = data.services.filter((s) => s.appIds.includes(d.appId) || s.category === 'hosting')
+  return (
+    <>
+      <Row>
+        <Field label="Name"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} autoFocus required placeholder="production" /></Field>
+        <Field label="Type"><Select value={d.type} onChange={(e) => patch({ type: e.target.value as Environment['type'] })}>{ENV_TYPES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</Select></Field>
+      </Row>
+      <Field label="Address"><Input value={d.url ?? ''} onChange={(e) => patch({ url: e.target.value })} placeholder="https://" /></Field>
+      <Row>
+        <Field label="Runs on"><Select value={d.hostId ?? ''} onChange={(e) => patch({ hostId: e.target.value || undefined })}><option value="">Not set</option>{hosts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+        <Field label="Region"><Input value={d.region ?? ''} onChange={(e) => patch({ region: e.target.value })} placeholder="eu-west-1" /></Field>
+      </Row>
+      <Field label=".env file" hint="Path inside the app folder, used when AI tools write the file."><Input value={d.envFile ?? ''} onChange={(e) => patch({ envFile: e.target.value })} className="font-mono text-[0.9rem]" placeholder=".env.production" /></Field>
+      <Field label="How to deploy" hint="Markdown"><Textarea value={d.deploy ?? ''} onChange={(e) => patch({ deploy: e.target.value })} rows={4} className="font-mono text-[0.87rem]" /></Field>
+      <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
+    </>
+  )
+}
+
+function CostFields({ cost, onChange, currency, yearly }: { cost?: Cost | null; onChange: (c: Cost | null) => void; currency: string; yearly?: boolean }) {
+  const c: Cost = cost ?? { amount: 0, currency, interval: yearly ? 'year' : 'month' }
+  const [amount, setAmount] = useState(c.amount ? String(c.amount) : '')
+  const LABEL: Record<Interval, string> = { month: 'per month', year: 'per year', usage: 'per month, estimated usage', once: 'once' }
+  return (
+    <Field label="Price" hint={c.interval === 'usage' ? 'Your best guess for a normal month.' : 'Leave it empty if you pay nothing.'}>
+      <div className="grid grid-cols-[1fr_6.25rem_1.3fr] gap-2">
+        <Input inputMode="decimal" aria-label="Amount" value={amount} placeholder="0" onChange={(e) => {
+          const raw = e.target.value.replace(',', '.')
+          if (!/^\d*\.?\d*$/.test(raw)) return
+          setAmount(raw)
+          onChange({ ...c, amount: Number(raw) || 0 })
+        }} />
+        <Select aria-label="Currency" value={c.currency} onChange={(e) => onChange({ ...c, currency: e.target.value })}>{[...new Set([currency, c.currency, ...CURRENCIES])].map((x) => <option key={x}>{x}</option>)}</Select>
+        <Select aria-label="How often" value={c.interval} onChange={(e) => onChange({ ...c, interval: e.target.value as Interval })}>{(Object.keys(LABEL) as Interval[]).map((i) => <option key={i} value={i}>{LABEL[i]}</option>)}</Select>
+      </div>
+    </Field>
+  )
+}
+
+function AppPicker({ data, value, onChange }: { data: Data; value: string[]; onChange: (v: string[]) => void }) {
+  if (!data.apps.length) return null
+  return (
+    <div role="group" aria-label="Used by">
+      <p className="mb-1.5 text-[0.9rem] font-medium">Used by</p>
+      <div className="flex flex-wrap gap-1.5">
+        {data.apps.map((a) => {
+          const on = value.includes(a.id)
+          return (
+            <button key={a.id} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== a.id) : [...value, a.id])} className={cx('flex h-9 items-center gap-2 rounded-lg pr-3 pl-1.5 font-medium transition-[background-color,box-shadow,color]', on ? 'bg-soft text-ink shadow-[0_0_0_1.5px_var(--c-accent)]' : 'text-ink2 shadow-card hover:text-ink')}>
+              <AppIcon app={a} size={22} />{a.name}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ServiceFields({ d, patch, data, isNew }: P<Service> & { data: Data; isNew: boolean }) {
+  const [provider, setProvider] = useState(PROVIDER.get(d.provider)?.name ?? d.provider)
+  const accounts = [...new Set([...data.services, ...data.domains].map((s) => s.account).filter(Boolean))]
+  return (
+    <>
+      <div className="flex items-end gap-3">
+        <ProviderIcon id={d.provider || undefined} size={40} />
+        <Field label="Provider" className="flex-1">
+          <Input list="providers" value={provider} autoFocus={isNew && !d.provider} required placeholder="Stripe, Supabase, Hetzner…" onChange={(e) => {
+            setProvider(e.target.value)
+            const p = findProvider(e.target.value)
+            patch(p ? { provider: p.id, category: p.category, dashboardUrl: d.dashboardUrl && !PROVIDERS.some((x) => x.dashboard === d.dashboardUrl) ? d.dashboardUrl : p.dashboard } : { provider: e.target.value })
+          }} />
+          <datalist id="providers">{PROVIDERS.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+        </Field>
+      </div>
+      <Row>
+        <Field label="Name" hint="If you have more than one"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} placeholder={provider || 'Same as provider'} /></Field>
+        <Field label="Category"><Select value={d.category} onChange={(e) => patch({ category: e.target.value as Service['category'] })}>{CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}</Select></Field>
+      </Row>
+      <Field label="What it is used for"><Input value={d.purpose ?? ''} onChange={(e) => patch({ purpose: e.target.value })} placeholder="Subscriptions and invoices" /></Field>
+      <AppPicker data={data} value={d.appIds} onChange={(appIds) => patch({ appIds })} />
+      <Section title="Account">
+        <Row>
+          <Field label="Login" hint="Which email or account owns it. No passwords here."><Input list="accounts" value={d.account ?? ''} onChange={(e) => patch({ account: e.target.value })} /><datalist id="accounts">{accounts.map((a) => <option key={a} value={a} />)}</datalist></Field>
+          <Field label="Dashboard"><Input value={d.dashboardUrl ?? ''} onChange={(e) => patch({ dashboardUrl: e.target.value })} placeholder="https://" /></Field>
+        </Row>
+      </Section>
+      <Section title="Cost">
+        <CostFields cost={d.cost} onChange={(cost) => patch({ cost })} currency={data.settings.currency} />
+        <Row>
+          <Field label="Plan"><Input value={d.plan ?? ''} onChange={(e) => patch({ plan: e.target.value })} placeholder="Pro" /></Field>
+          <Field label="Renews on"><Input type="date" value={d.renewsOn ?? ''} onChange={(e) => patch({ renewsOn: e.target.value || undefined })} /></Field>
+        </Row>
+      </Section>
+      <Section title="Know-how">
+        <Field label="How to set it up" hint="Markdown"><Textarea value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={4} /></Field>
+        <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
+      </Section>
+    </>
+  )
+}
+
+function DomainFields({ d, patch, data }: P<Domain> & { data: Data }) {
+  const envs = data.environments.filter((e) => d.appIds.includes(e.appId))
+  const appName = new Map(data.apps.map((a) => [a.id, a.name]))
+  return (
+    <>
+      <Field label="Domain"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} autoFocus required placeholder="example.com" /></Field>
+      <AppPicker data={data} value={d.appIds} onChange={(appIds) => patch({ appIds })} />
+      {envs.length > 0 && <Field label="Points to"><Select value={d.environmentId ?? ''} onChange={(e) => patch({ environmentId: e.target.value || undefined })}><option value="">Production</option>{envs.map((e) => <option key={e.id} value={e.id}>{appName.get(e.appId)}: {e.name}</option>)}</Select></Field>}
+      <Row>
+        <Field label="Registrar" hint="Where you bought it"><Input value={d.registrar ?? ''} onChange={(e) => patch({ registrar: e.target.value })} placeholder="Namecheap" /></Field>
+        <Field label="DNS" hint="Where the records are"><Input value={d.dnsProvider ?? ''} onChange={(e) => patch({ dnsProvider: e.target.value })} placeholder="Cloudflare" /></Field>
+      </Row>
+      <Row>
+        <Field label="Login"><Input value={d.account ?? ''} onChange={(e) => patch({ account: e.target.value })} /></Field>
+        <Field label="Expires on"><Input type="date" value={d.expiresOn ?? ''} onChange={(e) => patch({ expiresOn: e.target.value || undefined })} /></Field>
+      </Row>
+      <Toggle checked={!!d.autoRenew} onChange={(autoRenew) => patch({ autoRenew })} label="Renews automatically" />
+      <CostFields cost={d.cost} onChange={(cost) => patch({ cost })} currency={data.settings.currency} yearly />
+      <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
+    </>
+  )
+}
+
+function TaskFields({ d, patch, data }: P<Task> & { data: Data }) {
+  return (
+    <>
+      <Field label="What needs doing"><Input value={d.title} onChange={(e) => patch({ title: e.target.value })} autoFocus required /></Field>
+      <Field label="App"><Select value={d.appId} onChange={(e) => patch({ appId: e.target.value })}><option value="">Choose</option>{data.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+      <Row>
+        <Field label="Priority"><Select value={d.priority ?? 'normal'} onChange={(e) => patch({ priority: e.target.value as Task['priority'] })}><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></Select></Field>
+        <Field label="Due"><Input type="date" value={d.due ?? ''} onChange={(e) => patch({ due: e.target.value || undefined })} /></Field>
+      </Row>
+      <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} /></Field>
+      <Toggle checked={d.done} onChange={(done) => patch({ done })} label="Done" />
+    </>
+  )
+}
+export type { Kind }

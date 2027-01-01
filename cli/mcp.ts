@@ -1,0 +1,408 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { z } from 'zod'
+import { newId, randomBytes } from '../shared/crypto.ts'
+import { parseDotenv } from '../shared/dotenv.ts'
+import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
+import {
+  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Rec,
+  type Service, type Task,
+} from '../shared/model.ts'
+import { deleteRecord, findApp, findEnvironment, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
+import { findProvider, PROVIDER } from '../shared/providers.ts'
+import { appMonthly, costReport, findIssues, money, renewals } from '../shared/report.ts'
+import type { Change, Vault } from '../shared/vault.ts'
+import { connect } from './config.ts'
+import { expand, readSmallFile, writeSecretFile } from './files.ts'
+import { importScan, scanProject } from './scan.ts'
+
+const INSTRUCTIONS = `App Tracker is the user's private record of every app they own: repositories, environments, .env keys, services, accounts, domains, costs, signing files, tasks and setup steps.
+
+Use it like this:
+- Starting work in a project: call get_app with the project folder path or the app name. It tells you how to set the app up and what it depends on. If the app is unknown, offer to run scan_project.
+- When you add or remove a service, environment variable, domain or environment in the code, record the same change here.
+- Need a .env file? Call write_env_file. It writes the values to disk and returns only the key names.
+- Created or changed a .env file? Call import_env_file. Need a new random password or key? Call generate_secret.
+- Secret values must not appear in chat, code, commits, notes or descriptions. Put them only in variables. Use reveal_secret only when the user asks to see a value.`
+
+const clean = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
+
+export function createMcpServer(open: () => Promise<Vault>, version: string): McpServer {
+  let vault: Promise<Vault> | null = null
+  /** Connects on first use, so a stopped tracker gives a clear message instead of a dead MCP server. */
+  const ready = async (): Promise<Vault> => {
+    vault ??= open().catch((e: unknown) => {
+      vault = null
+      throw e
+    })
+    const v = await vault
+    await v.sync()
+    return v
+  }
+
+  const server = new McpServer({ name: 'app-tracker', version }, { instructions: INSTRUCTIONS })
+
+  const tool = <S extends z.ZodRawShape>(
+    name: string,
+    hints: { title: string; readOnly?: boolean; destructive?: boolean },
+    description: string,
+    shape: S,
+    run: (args: z.infer<z.ZodObject<S>>, v: Vault) => Promise<unknown>,
+  ) =>
+    server.registerTool(
+      name,
+      {
+        title: hints.title, description, inputSchema: z.object(shape).strict(),
+        annotations: { readOnlyHint: !!hints.readOnly, destructiveHint: !!hints.destructive, openWorldHint: false },
+      },
+      (async (args: z.infer<z.ZodObject<S>>) => {
+        try {
+          const out = await run(args, await ready())
+          return { content: [{ type: 'text' as const, text: typeof out === 'string' ? out : JSON.stringify(out, null, 2) }] }
+        } catch (e) {
+          return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }
+        }
+      }) as never,
+    )
+
+  // ---- lookups
+  const appOf = (v: Vault, ref: string): Rec<App> => {
+    const a = findApp(v.data, ref) ?? findApp(v.data, expand(ref))
+    if (!a) throw new Error(`No app called "${ref}". Known apps: ${v.data.apps.map((x) => x.slug).join(', ') || 'none yet'}.`)
+    return a
+  }
+  const envOf = (v: Vault, app: Rec<App>, ref: string): Rec<Environment> => {
+    const e = findEnvironment(v.data, app.id, ref)
+    if (!e) throw new Error(`${app.name} has no environment called "${ref}". It has: ${v.data.environments.filter((x) => x.appId === app.id).map((x) => x.name).join(', ') || 'none yet'}. Add one with save_environment.`)
+    return e
+  }
+  const serviceOf = (v: Vault, ref: string): Rec<Service> => {
+    const q = ref.toLowerCase()
+    const byName = v.data.services.filter((s) => s.id === ref || s.name.toLowerCase() === q)
+    const hits = byName.length ? byName : v.data.services.filter((s) => s.provider === q)
+    if (!hits.length) throw new Error(`No service called "${ref}".`)
+    if (hits.length > 1) throw new Error(`Several services match "${ref}". Use an id: ${hits.map((s) => `${s.id} (${s.name}${s.account ? `, ${s.account}` : ''})`).join(', ')}.`)
+    return hits[0]!
+  }
+  const appNames = (v: Vault, ids: string[]) => v.data.apps.filter((a) => ids.includes(a.id)).map((a) => a.name)
+
+  const AppRef = z.string().describe('App name, slug, id, or the absolute path of its project folder')
+  const EnvRef = z.string().describe('Environment name, e.g. "production" or "local"')
+  const CostIn = z
+    .object({
+      amount: z.number().nonnegative(),
+      currency: z.string().length(3).describe('ISO code, e.g. USD'),
+      interval: z.enum(INTERVALS as [string, ...string[]]).describe('"usage" is a monthly estimate for pay-as-you-go; "once" is a one-off payment'),
+    })
+    .nullable()
+    .optional()
+  const DateIn = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD').optional()
+  const costOf = (c: z.infer<typeof CostIn>): Cost | null | undefined => (c ? { ...c, currency: c.currency.toUpperCase(), interval: c.interval as Cost['interval'] } : c)
+
+  // ---- reading
+  tool('overview', { title: 'Overview of all apps', readOnly: true }, 'Lists every app with its status and monthly cost, plus open problems and upcoming renewals. Start here when the user asks about their apps in general.', {}, async (_, v) => {
+    const d = v.data
+    const r = costReport(d)
+    return {
+      monthlyCost: money(r.monthly, r.currency),
+      costsWithoutExchangeRate: r.missingRates.length ? r.missingRates : undefined,
+      apps: d.apps.map((a) => ({
+        name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: a.localPath,
+        monthlyCost: money(appMonthly(r, a.id), r.currency), openTasks: d.tasks.filter((t) => t.appId === a.id && !t.done).length,
+      })),
+      needsAttention: findIssues(d).map((i) => `[${i.level}] ${i.title}. ${i.detail}`),
+      renewals: renewals(d).map((x) => `${x.date} ${x.name}${x.cost ? ` (${money(x.cost.amount, x.cost.currency)})` : ''}`),
+    }
+  })
+
+  tool('get_app', { title: 'Everything about one app', readOnly: true }, 'Returns one app in full: setup steps, repositories, environments with their variable names, services and accounts, domains, files, tasks and cost. Variable values are never included.', { app: AppRef }, async ({ app }, v) => {
+    const a = appOf(v, app)
+    const d = v.data
+    const service = new Map(d.services.map((s) => [s.id, s]))
+    const r = costReport(d)
+    return {
+      id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: a.localPath,
+      repositories: a.repos, links: a.links, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
+      environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
+        id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
+        variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note, empty: s.hasSecret ? undefined : true })),
+      })),
+      services: d.services.filter((s) => s.appIds.includes(a.id)).map((s) => ({
+        id: s.id, name: s.name, provider: PROVIDER.get(s.provider)?.name ?? s.provider, category: s.category, purpose: s.purpose, account: s.account, plan: s.plan,
+        dashboard: s.dashboardUrl, cost: s.cost, renewsOn: s.renewsOn, setup: s.setup, notes: s.notes, alsoUsedBy: appNames(v, s.appIds.filter((x) => x !== a.id)),
+      })),
+      domains: d.domains.filter((x) => x.appIds.includes(a.id)).map(({ appIds: _a, environmentId, hasSecret: _h, rev: _r, updatedAt: _u, kind: _k, ...x }) => ({ ...x, environment: d.environments.find((e) => e.id === environmentId)?.name })),
+      files: d.files.filter((f) => f.appId === a.id).map((f) => ({ id: f.id, name: f.name, purpose: f.purpose, path: f.path, bytes: f.size })),
+      tasks: d.tasks.filter((t) => t.appId === a.id).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority, due: t.due, notes: t.notes })),
+    }
+  })
+
+  tool('search', { title: 'Search everything', readOnly: true }, 'Finds apps, services, accounts, domains, variable names, files and tasks by text. Use it for questions such as "which apps use Stripe?" or "where is this key used?".', { query: z.string().min(1) }, async ({ query }, v) => {
+    const q = query.toLowerCase()
+    const d = v.data
+    const name = new Map(d.apps.map((a) => [a.id, a.name]))
+    const hits = [...v.records.values()].flatMap((r) => {
+      if (r.kind === 'settings') return []
+      const { id, layout: _l, connections: _c, fp: _f, appId, appIds, ...rest } = r as unknown as Record<string, unknown> & { id: string; appId?: string; appIds?: string[] }
+      if (!JSON.stringify(rest).toLowerCase().includes(q)) return []
+      const env = r.kind === 'secret' ? d.environments.find((e) => e.id === r.environmentId)?.name : undefined
+      return [{ type: r.kind, id, name: r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.name, environment: env, apps: (appIds ?? (appId ? [appId] : [])).map((x) => name.get(x)) }]
+    })
+    return hits.length ? hits.slice(0, 100) : `Nothing matches "${query}".`
+  })
+
+  tool('get_diagram', { title: 'Architecture diagram', readOnly: true }, 'Returns a Mermaid flowchart. With an app: its domains, environments, services and costs. Without: all apps and the services they share.', { app: AppRef.optional() }, async ({ app }, v) =>
+    toMermaid(app ? appGraph(v.data, appOf(v, app)) : portfolioGraph(v.data)))
+
+  tool('cost_report', { title: 'Cost report', readOnly: true }, 'Running costs per month and year, by app and by service, with upcoming renewals. Shared services are split evenly between their apps.', {}, async (_, v) => {
+    const r = costReport(v.data)
+    const m = (n: number) => money(Math.round(n * 100) / 100, r.currency)
+    return {
+      perMonth: m(r.monthly), perYear: m(r.yearly), notIncludedBecauseNoExchangeRate: r.missingRates.length ? r.missingRates : undefined,
+      byApp: r.byApp.map((x) => `${x.name}: ${m(x.monthly)}/month`),
+      items: r.lines.map((l) => ({ name: l.name, category: CATEGORY_LABEL[l.category as Service['category']], price: `${money(l.cost.amount, l.cost.currency)} (${l.cost.interval})`, perMonth: l.monthly === null ? 'unknown exchange rate' : m(l.monthly), apps: appNames(v, l.appIds), renewsOn: l.renewsOn })),
+      renewals: renewals(v.data, 365).map((x) => `${x.date} ${x.name}`),
+    }
+  })
+
+  // ---- writing
+  tool('save_app', { title: 'Add or update an app' }, 'Creates an app, or updates the fields you pass on an existing one. Write setup as Markdown steps someone could follow on a new machine.', {
+    app: AppRef.optional().describe('Existing app to update. Leave out to create one.'),
+    name: z.string().min(1).optional(),
+    status: z.enum(APP_STATUSES as [string, ...string[]]).optional(),
+    description: z.string().optional(),
+    stack: z.array(z.string()).optional(),
+    repositories: z.array(z.string()).optional().describe('Repository URLs. Replaces the current list.'),
+    folder: z.string().optional().describe('Absolute path on this computer'),
+    links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
+    setup: z.string().optional(),
+    notes: z.string().optional(),
+  }, async ({ app, repositories, folder, links, status, ...rest }, v) => {
+    const fields = clean({
+      ...rest, status: status as App['status'] | undefined, localPath: folder ? expand(folder) : undefined,
+      repos: repositories?.map((url) => ({ url: repoUrl(url) })), links: links?.filter((l) => safeUrl(l.url)),
+    })
+    if (app) {
+      const a = appOf(v, app)
+      await v.patch<App>(a.id, fields)
+      return `Updated ${rest.name ?? a.name}.`
+    }
+    if (!rest.name) throw new Error('A new app needs a name.')
+    if (v.data.apps.some((a) => a.name.toLowerCase() === rest.name!.toLowerCase())) throw new Error(`${rest.name} already exists. Pass app to update it.`)
+    await v.create({ kind: 'app', status: 'building', ...fields, name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
+    return `Added ${rest.name}.`
+  })
+
+  tool('save_environment', { title: 'Add or update an environment' }, 'Creates or updates where an app runs, such as local, staging or production.', {
+    app: AppRef,
+    name: z.string().min(1).describe('An existing name updates that environment'),
+    type: z.enum(ENV_TYPES as [string, ...string[]]).optional(),
+    url: z.string().optional(),
+    runsOn: z.string().optional().describe('Name or id of the hosting service'),
+    region: z.string().optional(),
+    deploy: z.string().optional().describe('How to deploy, as a command or Markdown steps'),
+    envFile: z.string().optional().describe('Path of the .env file relative to the app folder'),
+    notes: z.string().optional(),
+  }, async ({ app, name, type, runsOn, ...rest }, v) => {
+    const a = appOf(v, app)
+    const cur = v.data.environments.find((e) => e.appId === a.id && e.name.toLowerCase() === name.toLowerCase())
+    const host = runsOn ? serviceOf(v, runsOn) : undefined
+    const fields = clean({ ...rest, type: type as Environment['type'] | undefined, hostId: host?.id })
+    const guess = ENV_TYPES.find((t) => t === name.toLowerCase()) ?? 'other'
+    const changes: Change[] = [{ id: cur?.id, put: cur ? { ...cur, ...fields } : { kind: 'environment', appId: a.id, name, type: guess, ...fields } }]
+    if (host && !host.appIds.includes(a.id)) changes.push({ id: host.id, put: { ...host, appIds: [...host.appIds, a.id] } })
+    await v.commit(changes)
+    return `${cur ? 'Updated' : 'Added'} ${a.name} ${name}.`
+  })
+
+  tool('save_service', { title: 'Add or update a service' }, 'Creates or updates an external service such as Stripe, Supabase or a server. One service can be shared by several apps. Never put passwords or keys in any field.', {
+    service: z.string().optional().describe('Existing service name or id to update. Leave out to create one.'),
+    provider: z.string().optional().describe('Provider name, e.g. "Stripe". Required for a new service.'),
+    name: z.string().optional().describe('Only needed when it differs from the provider, e.g. "Stripe (client project)"'),
+    category: z.enum(CATEGORIES).optional(),
+    addApps: z.array(z.string()).optional().describe('Apps that use this service'),
+    removeApps: z.array(z.string()).optional(),
+    purpose: z.string().optional().describe('What the app uses it for'),
+    account: z.string().optional().describe('Which login it belongs to, e.g. an email address'),
+    plan: z.string().optional(),
+    cost: CostIn,
+    renewsOn: DateIn,
+    dashboardUrl: z.string().optional(),
+    setup: z.string().optional(),
+    notes: z.string().optional(),
+  }, async ({ service, provider, addApps, removeApps, cost, ...rest }, v) => {
+    const cur = service ? serviceOf(v, service) : undefined
+    const known = provider ? findProvider(provider) : undefined
+    const add = (addApps ?? []).map((x) => appOf(v, x).id)
+    const drop = new Set((removeApps ?? []).map((x) => appOf(v, x).id))
+    const fields = clean({ ...rest, cost: costOf(cost), provider: provider ? (known?.id ?? provider) : undefined })
+    const appIds = [...new Set([...(cur?.appIds ?? []), ...add])].filter((x) => !drop.has(x))
+    if (!cur && !provider) throw new Error('A new service needs a provider.')
+    const put: Service = cur
+      ? { ...cur, ...fields, appIds }
+      : { kind: 'service', category: known?.category ?? 'other', dashboardUrl: known?.dashboard, ...fields, name: rest.name ?? known?.name ?? provider!, provider: known?.id ?? provider!, appIds }
+    const [id] = await v.commit([{ id: cur?.id, put }])
+    return `${cur ? 'Updated' : 'Added'} ${put.name} (id ${id}), used by ${appNames(v, appIds).join(', ') || 'no apps'}.`
+  })
+
+  tool('save_domain', { title: 'Add or update a domain' }, 'Creates or updates a domain name with its registrar, DNS, expiry date and cost.', {
+    domain: z.string().min(3),
+    apps: z.array(z.string()).optional().describe('Apps that use it. Replaces the current list.'),
+    environment: z.string().optional().describe('Environment of the first app that it points to'),
+    registrar: z.string().optional(),
+    dnsProvider: z.string().optional(),
+    account: z.string().optional(),
+    expiresOn: DateIn,
+    autoRenew: z.boolean().optional(),
+    cost: CostIn,
+    notes: z.string().optional(),
+  }, async ({ domain, apps, environment, cost, ...rest }, v) => {
+    const name = domain.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    const cur = v.data.domains.find((x) => x.name === name)
+    const appIds = apps ? apps.map((x) => appOf(v, x).id) : (cur?.appIds ?? [])
+    const environmentId = environment && appIds[0] ? envOf(v, v.get<App>(appIds[0])!, environment).id : cur?.environmentId
+    const put: Domain = { kind: 'domain', ...cur, ...clean({ ...rest, cost: costOf(cost) }), name, appIds, environmentId }
+    await v.commit([{ id: cur?.id, put }])
+    return `${cur ? 'Updated' : 'Added'} ${name}.`
+  })
+
+  tool('save_task', { title: 'Add or update a task' }, 'Adds a to-do for an app, or updates one. Pass done: true to finish it.', {
+    id: z.string().optional().describe('Existing task to update'),
+    app: AppRef.optional().describe('Required for a new task'),
+    title: z.string().optional(),
+    done: z.boolean().optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional(),
+    due: DateIn,
+    notes: z.string().optional(),
+  }, async ({ id, app, ...rest }, v) => {
+    if (id) {
+      if (v.get(id)?.kind !== 'task') throw new Error('That task does not exist.')
+      await v.patch<Task>(id, clean(rest))
+      return 'Updated the task.'
+    }
+    if (!app || !rest.title) throw new Error('A new task needs an app and a title.')
+    const newTask = await v.create({ kind: 'task', done: false, createdAt: Date.now(), ...clean(rest), appId: appOf(v, app).id, title: rest.title })
+    return `Added the task (id ${newTask}).`
+  })
+
+  tool('delete_item', { title: 'Delete an item', destructive: true }, 'Moves an app, environment, service, domain, variable, file or task to the trash by id. Deleting an app also removes its environments, variables, files and tasks. The user can restore items in the web app. Ask the user before deleting.', { id: z.string() }, async ({ id }, v) => {
+    const r = v.get<Entity>(id)
+    if (!r) throw new Error('No item has that id.')
+    await deleteRecord(v, id)
+    return `Deleted the ${r.kind}. It can be restored in the web app under Activity.`
+  })
+
+  // ---- variables and files
+  const summary = (r: { added: string[]; changed: string[]; unchanged: string[]; removed: string[] }) => clean({ added: r.added, changed: r.changed, unchanged: r.unchanged.length, removed: r.removed.length ? r.removed : undefined })
+
+  tool('import_env_file', { title: 'Save a .env file to the tracker' }, 'Reads a .env file from disk and stores its variables encrypted. Returns key names only. Each key is linked to the service it belongs to.', {
+    app: AppRef,
+    environment: EnvRef,
+    path: z.string().describe('Path of the .env file'),
+    replace: z.boolean().optional().describe('Also remove stored variables that are not in the file'),
+  }, async ({ app, environment, path, replace }, v) => {
+    const a = appOf(v, app)
+    const pairs = parseDotenv(readFileSync(expand(path), 'utf8'))
+    if (!pairs.length) throw new Error('That file has no variables.')
+    return summary(await setVariables(v, envOf(v, a, environment), pairs, { replace, newId }))
+  })
+
+  tool('write_env_file', { title: 'Write a .env file from the tracker' }, "Writes an environment's variables to a .env file on this computer and returns only the key names. Refuses to write where git would commit the file.", {
+    app: AppRef,
+    environment: EnvRef,
+    path: z.string().optional().describe("Defaults to the environment's own .env path inside the app folder"),
+    overwrite: z.boolean().optional(),
+  }, async ({ app, environment, path, overwrite }, v) => {
+    const a = appOf(v, app)
+    const e = envOf(v, a, environment)
+    const target = path ? expand(path) : a.localPath ? join(a.localPath, e.envFile ?? '.env') : undefined
+    if (!target) throw new Error('This app has no folder saved, so pass a path.')
+    const keys = variables(v.data, e.id).map((s) => s.key)
+    if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
+    writeSecretFile(target, await renderDotenv(v, a, e), overwrite)
+    return { wrote: target, keys }
+  })
+
+  tool('set_variables', { title: 'Save variables' }, 'Stores variables you already have as text. For values in a file use import_env_file, and for a new random value use generate_secret, so that secrets stay out of the conversation.', {
+    app: AppRef,
+    environment: EnvRef,
+    variables: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/), z.string()),
+  }, async ({ app, environment, variables: vars }, v) =>
+    summary(await setVariables(v, envOf(v, appOf(v, app), environment), Object.entries(vars).map(([key, value]) => ({ key, value })), { newId })))
+
+  tool('generate_secret', { title: 'Create a random secret' }, 'Creates a strong random value and stores it as a variable, without showing it. Use write_env_file afterwards to put it on disk.', {
+    app: AppRef,
+    environment: EnvRef,
+    key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/),
+    length: z.number().int().min(16).max(256).optional().describe('Characters, default 40'),
+    replace: z.boolean().optional().describe('Needed to overwrite a value that already exists'),
+  }, async ({ app, environment, key, length = 40, replace }, v) => {
+    const e = envOf(v, appOf(v, app), environment)
+    if (!replace && variables(v.data, e.id).some((s) => s.key === key)) throw new Error(`${key} already has a value. Pass replace to overwrite it.`)
+    await setVariables(v, e, [{ key, value: randomPassword(length) }], { newId })
+    return `Created ${key} in ${e.name}.`
+  })
+
+  tool('reveal_secret', { title: 'Show a secret value', readOnly: true }, 'Returns the plain value of one variable into this conversation. Only use it when the user asks to see the value; otherwise use write_env_file.', { app: AppRef, environment: EnvRef, key: z.string() }, async ({ app, environment, key }, v) => {
+    if (v.scopes.secrets !== 'reveal') throw new Error('This token can use secrets but not show them. Use write_env_file, or open the web app to see the value.')
+    const s = variables(v.data, envOf(v, appOf(v, app), environment).id).find((x) => x.key === key)
+    if (!s) throw new Error(`There is no variable called ${key}.`)
+    return (await v.readSecrets([s.id])).get(s.id) ?? '(empty)'
+  })
+
+  tool('save_file', { title: 'Save a key file' }, 'Stores a file encrypted, such as an Android keystore, an Apple .p8 key or a service account JSON.', {
+    app: AppRef,
+    path: z.string(),
+    purpose: z.string().optional().describe('What it is for, e.g. "Play Store upload key"'),
+    notes: z.string().optional(),
+  }, async ({ app, path, purpose, notes }, v) => {
+    const a = appOf(v, app)
+    const full = expand(path)
+    const rel = a.localPath && full.startsWith(a.localPath + '/') ? full.slice(a.localPath.length + 1) : undefined
+    const id = await v.uploadFile({ appId: a.id, name: basename(full), purpose, notes, path: rel }, readSmallFile(full))
+    return `Saved ${basename(full)} (id ${id}).`
+  })
+
+  tool('write_file', { title: 'Write a key file to disk' }, 'Writes a stored file back to this computer. Refuses to write where git would commit it.', {
+    app: AppRef,
+    file: z.string().describe('File name or id'),
+    path: z.string().optional().describe('Defaults to its original place in the app folder'),
+    overwrite: z.boolean().optional(),
+  }, async ({ app, file, path, overwrite }, v) => {
+    const a = appOf(v, app)
+    const f = v.data.files.find((x) => x.appId === a.id && (x.id === file || x.name === file))
+    if (!f) throw new Error(`${a.name} has no file called "${file}".`)
+    const target = path ? expand(path) : a.localPath && f.path ? join(a.localPath, f.path) : undefined
+    if (!target) throw new Error('This file has no saved location, so pass a path.')
+    writeSecretFile(target, await v.downloadFile(f.id), overwrite)
+    return `Wrote ${target}.`
+  })
+
+  tool('scan_project', { title: 'Scan a project folder' }, 'Looks through a project folder and reports its stack, repository, .env files (key names only), services, domains and key files. With save: true it stores everything, encrypted. Show the user the result before saving.', {
+    path: z.string(),
+    save: z.boolean().optional(),
+    includeFiles: z.boolean().optional().describe('With save: also store signing keys and service account files'),
+  }, async ({ path, save, includeFiles }, v) => {
+    const dir = expand(path)
+    if (!existsSync(dir)) throw new Error(`${dir} does not exist.`)
+    const s = scanProject(dir)
+    const report = {
+      name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
+      environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, inExampleButNotSet: s.missing,
+    }
+    return save ? { saved: await importScan(v, s, { files: includeFiles }), ...report } : report
+  })
+
+  return server
+}
+
+export function randomPassword(length: number): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  return Array.from(randomBytes(length), (b) => chars[b & 63]).join('')
+}
+
+export async function runMcp(version: string): Promise<void> {
+  await createMcpServer(connect, version).connect(new StdioServerTransport())
+}

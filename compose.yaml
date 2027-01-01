@@ -1,0 +1,19 @@
+# Plain Docker:  docker compose up -d && docker compose logs app-tracker
+# Portainer:     Stacks > Add stack > paste this file
+services:
+  app-tracker:
+    image: ghcr.io/mariojgt/app-tracker:latest
+    container_name: app-tracker
+    restart: unless-stopped
+    ports:
+      # Only this computer can connect. To reach it from others, use compose.https.yaml.
+      - "127.0.0.1:7420:7420"
+    volumes:
+      - app-tracker-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  app-tracker-data:

@@ -1,0 +1,143 @@
+import { ArrowUpRight, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
+import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
+import { PROVIDER } from '../../../shared/providers.ts'
+import { appMonthly, costReport, daysUntil, money } from '../../../shared/report.ts'
+import { Canvas } from '../canvas.tsx'
+import { create, edit } from '../editor.tsx'
+import { AppIcon, ProviderIcon } from '../icons.tsx'
+import { go, useData } from '../store.ts'
+import { Button, Card, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
+
+const STATUS: Record<AppStatus, { label: string; tone: 'plain' | 'good' | 'warn' }> = {
+  idea: { label: 'Idea', tone: 'plain' }, building: { label: 'Building', tone: 'warn' }, live: { label: 'Live', tone: 'good' }, paused: { label: 'Paused', tone: 'plain' }, archived: { label: 'Archived', tone: 'plain' },
+}
+export const StatusTag = ({ status }: { status: AppStatus }) => <Tag tone={STATUS[status]?.tone}>{STATUS[status]?.label ?? status}</Tag>
+const INTERVAL = { month: 'a month', year: 'a year', usage: 'a month, estimated', once: 'once' }
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+const AppIcons = ({ ids, d, except }: { ids: string[]; d: Data; except?: string }) => {
+  const apps = d.apps.filter((a) => ids.includes(a.id) && a.id !== except)
+  return (
+    <span className="flex items-center gap-1" title={apps.map((a) => a.name).join(', ')}>
+      {apps.slice(0, 5).map((a) => <AppIcon key={a.id} app={a} size={24} />)}
+      {apps.length > 5 && <span className="pl-1 text-[0.87rem] text-ink2">+{apps.length - 5}</span>}
+      <span className="sr-only">{apps.map((a) => a.name).join(', ')}</span>
+    </span>
+  )
+}
+
+export function AppsPage() {
+  const d = useData()
+  const [filter, setFilter] = useState<AppStatus | 'all'>('all')
+  const report = costReport(d)
+  const list = d.apps.filter((a) => (filter === 'all' ? a.status !== 'archived' : a.status === filter))
+  const add = () => create('app', {}, (id) => go(`apps/${id}`))
+  return (
+    <Page title="Apps" actions={<Button look="primary" icon={Plus} onClick={add}>Add app</Button>}>
+      {d.apps.length === 0 ? (
+        <Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('connect')}>Connect an AI tool</Button><Button onClick={add}>Add one by hand</Button></>}>Connect an AI tool and ask it to scan your projects folder, or add an app yourself.</Empty></Card>
+      ) : (
+        <>
+          <Segmented label="Status" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All', count: d.apps.filter((a) => a.status !== 'archived').length }, ...APP_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, count: d.apps.filter((a) => a.status === s).length })).filter((o) => o.count)]} />
+          <Card flush>
+            <ul>{list.map((a) => {
+              const services = d.services.filter((s) => s.appIds.includes(a.id))
+              const site = d.domains.find((x) => x.appIds.includes(a.id))?.name ?? d.environments.find((e) => e.appId === a.id && e.type === 'production')?.url?.replace(/^https?:\/\//, '')
+              return (
+                <li key={a.id} className="border-b border-line last:border-0">
+                  <a href={`#/apps/${a.slug}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-x-4 px-5 py-3 transition-colors hover:bg-ink/4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,3fr)_minmax(0,3fr)_7rem]">
+                    <AppIcon app={a} size={38} />
+                    <span className="min-w-0"><span className="flex items-center gap-2"><span className="truncate font-semibold">{a.name}</span><StatusTag status={a.status} /></span><span className="block truncate text-[0.9rem] text-ink2">{a.description || a.stack?.join(', ') || 'No description yet'}</span></span>
+                    <span className="hidden truncate text-ink2 md:block">{site}</span>
+                    <span className="hidden items-center gap-1 md:flex" title={services.map((s) => s.name).join(', ')}>{services.slice(0, 6).map((s) => <ProviderIcon key={s.id} id={s.provider} size={24} />)}{services.length > 6 && <span className="pl-1 text-[0.87rem] text-ink2">+{services.length - 6}</span>}</span>
+                    <span className="text-right tabular-nums">{appMonthly(report, a.id) ? <>{money(Math.round(appMonthly(report, a.id) * 100) / 100, report.currency)}<span className="text-ink3">/mo</span></> : <span className="text-ink3">No costs</span>}</span>
+                  </a>
+                </li>
+              )
+            })}</ul>
+          </Card>
+        </>
+      )}
+    </Page>
+  )
+}
+
+export function MapPage() {
+  const d = useData()
+  const graph = useMemo(() => portfolioGraph(d), [d])
+  const colors = useMemo(() => new Map(d.apps.map((a) => [a.id, a.color])), [d])
+  return (
+    <Page title="Map" sub="Services on the right are shared by several apps, the ones on the left belong to one. Point at a box to see what depends on it." actions={graph.nodes.length > 0 && <Button onClick={() => void copy(toMermaid(graph), 'Diagram copied as Mermaid')}>Copy as Mermaid</Button>}>
+      {graph.nodes.length ? <Canvas graph={graph} height="h-[72vh]" appColors={colors} onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : edit(n.id))} /> : <Card><Empty title="Nothing to draw yet">Add an app and a service, and the map draws itself.</Empty></Card>}
+    </Page>
+  )
+}
+
+export function ServiceRows({ list, d, hideApp }: { list: Rec<Service>[]; d: Data; hideApp?: string }) {
+  return (
+    <ul>{list.map((s) => {
+      const url = safeUrl(s.dashboardUrl)
+      const provider = PROVIDER.get(s.provider)?.name
+      const line = [s.purpose || (provider !== s.name ? provider : '') || CATEGORY_LABEL[s.category], s.account].filter(Boolean).join(', ')
+      return (
+        <li key={s.id} className="flex items-center border-b border-line pr-3 transition-colors last:border-0 hover:bg-ink/4">
+          <button type="button" onClick={() => edit(s.id)} className="grid min-w-0 flex-1 grid-cols-[auto_1fr_auto] items-center gap-x-4 py-3 pl-5 text-left md:grid-cols-[auto_minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)]">
+            <ProviderIcon id={s.provider} size={34} />
+            <span className="min-w-0"><span className="block truncate font-semibold">{s.name}</span><span className="block truncate text-[0.9rem] text-ink2">{line}</span></span>
+            <span className="hidden md:block">{s.appIds.length ? <AppIcons ids={s.appIds} d={d} except={hideApp} /> : <Tag tone="warn">Not used</Tag>}</span>
+            <span className="text-right tabular-nums">{s.cost?.amount ? <>{money(s.cost.amount, s.cost.currency)} <span className="text-ink2">{INTERVAL[s.cost.interval]}</span></> : <span className="text-ink3">No price</span>}</span>
+          </button>
+          {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${s.name} dashboard`} title="Open dashboard" className="ml-3 grid size-9 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={18} /></a> : <span className="ml-3 size-9" />}
+        </li>
+      )
+    })}</ul>
+  )
+}
+
+export function ServicesPage() {
+  const d = useData()
+  const [by, setBy] = useState<'category' | 'account'>('category')
+  const groups = by === 'category'
+    ? CATEGORIES.map((c) => ({ name: CATEGORY_LABEL[c], list: d.services.filter((s) => s.category === c) }))
+    : [...new Set(d.services.map((s) => s.account ?? ''))].sort((a, b) => (a ? (b ? a.localeCompare(b) : -1) : 1)).map((a) => ({ name: a || 'No login saved', list: d.services.filter((s) => (s.account ?? '') === a) }))
+  return (
+    <Page title="Services" actions={<>
+      {d.services.length > 0 && <Segmented label="Group by" value={by} onChange={setBy} options={[{ value: 'category', label: 'By type' }, { value: 'account', label: 'By login' }]} />}
+      <Button look="primary" icon={Plus} onClick={() => create('service')}>Add service</Button>
+    </>}>
+      {d.services.length ? groups.filter((g) => g.list.length).map((g) => (
+        <section key={g.name}><h2 className="mb-2 flex items-baseline gap-2 font-semibold">{g.name}<span className="font-normal text-ink3">{g.list.length}</span></h2><Card flush><ServiceRows list={g.list} d={d} /></Card></section>
+      )) : <Card><Empty title="No services yet">Everything your apps pay for or sign in to: hosting, databases, email, payments, AI.</Empty></Card>}
+    </Page>
+  )
+}
+
+export function DomainRows({ list, d }: { list: Rec<Domain>[]; d: Data }) {
+  return (
+    <ul>{list.map((x) => {
+      const days = daysUntil(x.expiresOn)
+      const soon = days !== null && days <= 45 && !x.autoRenew
+      return (
+        <li key={x.id} className="border-b border-line last:border-0">
+          <button type="button" onClick={() => edit(x.id)} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-5 py-3 text-left transition-colors hover:bg-ink/4 md:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,4fr)_minmax(0,2fr)]">
+            <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="block truncate text-[0.9rem] text-ink2">{[x.registrar && `Bought at ${x.registrar}`, x.dnsProvider && `DNS at ${x.dnsProvider}`].filter(Boolean).join(', ') || 'Registrar not saved'}</span></span>
+            <span className="hidden md:block"><AppIcons ids={x.appIds} d={d} /></span>
+            <span className={cx('flex items-center justify-end gap-2 md:justify-start', !x.expiresOn && 'text-ink3')}>{x.expiresOn ? <>{soon ? <Tag tone={days < 15 ? 'bad' : 'warn'}>{days < 0 ? 'Expired' : `${plural(days, 'day')} left`}</Tag> : <span className="text-ink2 tabular-nums">{x.autoRenew ? 'Renews' : 'Expires'} {x.expiresOn}</span>}</> : 'No expiry date'}</span>
+            <span className="hidden text-right tabular-nums md:block">{x.cost?.amount ? <>{money(x.cost.amount, x.cost.currency)} <span className="text-ink2">{INTERVAL[x.cost.interval]}</span></> : ''}</span>
+          </button>
+        </li>
+      )
+    })}</ul>
+  )
+}
+export function DomainsPage() {
+  const d = useData()
+  const list = [...d.domains].sort((a, b) => (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'))
+  return (
+    <Page title="Domains" actions={<Button look="primary" icon={Plus} onClick={() => create('domain')}>Add domain</Button>}>
+      <Card flush>{list.length ? <DomainRows list={list} d={d} /> : <Empty title="No domains yet">Add each domain with where you bought it and when it expires, and it shows up on the overview in time.</Empty>}</Card>
+    </Page>
+  )
+}

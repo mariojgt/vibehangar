@@ -1,0 +1,264 @@
+import { Check, Copy, Eye, EyeOff, Loader2, X, type LucideIcon } from 'lucide-react'
+import {
+  createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+} from 'react'
+import { safeUrl } from '../../shared/model.ts'
+import { toast, useToasts } from './store.ts'
+
+export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ')
+
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger'; icon?: LucideIcon; busy?: boolean; small?: boolean }
+export function Button({ look = 'plain', icon: Icon, busy, small, className, children, disabled, ...p }: BtnProps) {
+  const looks = {
+    primary: 'bg-accent text-on-accent hover:bg-accent-hover',
+    plain: 'bg-surface text-ink shadow-card hover:shadow-card-hover',
+    quiet: 'text-ink2 hover:bg-ink/6 hover:text-ink',
+    danger: 'bg-danger-soft text-danger hover:bg-danger hover:text-surface',
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled || busy}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-[scale,background-color,box-shadow,color] duration-150 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50',
+        small ? 'h-8 px-2.5 text-[0.87rem]' : 'h-10 px-3.5',
+        Icon && children ? (small ? 'pl-2' : 'pl-3') : '',
+        looks[look], className,
+      )}
+      {...p}
+    >
+      {busy ? <Loader2 size={16} className="animate-spin" /> : Icon && <Icon size={small ? 15 : 16} strokeWidth={2} />}
+      {children}
+    </button>
+  )
+}
+
+export function IconButton({ icon: Icon, label, className, size = 16, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string; size?: number }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cx('relative grid size-8 shrink-0 place-items-center rounded-lg text-ink3 transition-[scale,background-color,color] duration-150 after:absolute after:-inset-1 hover:bg-ink/6 hover:text-ink active:scale-[0.96] disabled:opacity-40', className)}
+      {...p}
+    >
+      <Icon size={size} strokeWidth={2} />
+    </button>
+  )
+}
+
+const LabelId = createContext<string | undefined>(undefined)
+export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {
+  const id = useId()
+  return (
+    <div className={cx('min-w-0', className)}>
+      <label htmlFor={id} className="mb-1.5 block text-[0.9rem] font-medium">{label}</label>
+      <LabelId value={id}>{children}</LabelId>
+      {error ? <p role="alert" className="mt-1.5 text-[0.87rem] text-danger">{error}</p> : hint && <p className="mt-1.5 text-[0.87rem] text-ink3">{hint}</p>}
+    </div>
+  )
+}
+const control = 'w-full rounded-lg bg-surface px-3 text-ink shadow-card transition-shadow placeholder:text-ink3/80 hover:shadow-card-hover focus:outline-2 focus:outline-offset-0 focus:outline-accent dark:bg-sunken'
+export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input id={useContext(LabelId)} autoComplete="off" spellCheck={false} className={cx(control, 'h-10', className)} {...p} />
+}
+export function Textarea({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea id={useContext(LabelId)} spellCheck={false} className={cx(control, 'py-2.5 leading-relaxed', className)} {...p} />
+}
+export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select id={useContext(LabelId)} className={cx(control, 'h-10 pr-8', className)} {...p}>{children}</select>
+}
+export function PasswordInput(p: InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false)
+  return (
+    <div className="relative">
+      <Input {...p} type={show ? 'text' : 'password'} className="pr-11" />
+      <IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} className="absolute top-1 right-1" onClick={() => setShow(!show)} />
+    </div>
+  )
+}
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex min-h-10 items-center gap-2.5 text-left font-medium">
+      <span className={cx('flex h-[22px] w-9 items-center rounded-full p-[3px] transition-colors', checked ? 'bg-accent' : 'bg-ink/20')}>
+        <span className={cx('size-4 rounded-full bg-white shadow-sm transition-transform duration-200', checked && 'translate-x-3.5')} />
+      </span>
+      {label}
+    </button>
+  )
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-ink/6 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cx('h-8 rounded-lg px-3 text-[0.9rem] font-medium whitespace-nowrap transition-[background-color,color,box-shadow]', value === o.value ? 'bg-surface text-ink shadow-card' : 'text-ink2 hover:text-ink')}
+        >
+          {o.label}
+          {o.count !== undefined && <span className="ml-1.5 text-ink3 tabular-nums">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Dialog({ kind, open, onClose, title, children, footer, className }: { kind: 'sheet' | 'modal'; open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const pressedBackdrop = useRef(false)
+  useEffect(() => {
+    const d = ref.current!
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={cx(kind, className)}
+      onClose={onClose}
+      onPointerDown={(e) => (pressedBackdrop.current = e.target === ref.current)}
+      onClick={(e) => pressedBackdrop.current && e.target === ref.current && onClose()}
+    >
+      {open && (
+        <div className={cx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
+          <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
+            <h2 className="text-[1.1rem] font-semibold">{title}</h2>
+            <IconButton icon={X} label="Close" onClick={onClose} />
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
+          {footer && <footer className="flex items-center gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}
+        </div>
+      )}
+    </dialog>
+  )
+}
+
+export function Toasts() {
+  const toasts = useToasts()
+  const ref = useRef<HTMLDivElement>(null)
+  // Re-opening the popover lifts it above any dialog opened in the meantime.
+  useEffect(() => {
+    const el = ref.current!
+    if (el.matches(':popover-open')) el.hidePopover()
+    if (toasts.length) el.showPopover()
+  }, [toasts])
+  return (
+    <div aria-live="polite" popover="manual" ref={ref} className="pointer-events-none fixed inset-auto bottom-5 left-1/2 m-0 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2 overflow-visible bg-transparent p-0">
+      {toasts.map((t) => (
+        <div key={t.id} className={cx('rise pointer-events-auto rounded-xl px-4 py-2.5 font-medium shadow-pop', t.error ? 'bg-danger text-surface' : 'bg-ink text-surface')}>
+          <span className="block">{t.text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export async function copy(text: string, what = 'Copied'): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast(what)
+  } catch {
+    toast('The browser blocked copying. Select the text and copy it yourself.', true)
+  }
+}
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="relative grid size-8 shrink-0 place-items-center rounded-lg text-ink3 transition-[scale,background-color,color] hover:bg-ink/6 hover:text-ink active:scale-[0.96]"
+      onClick={() => void copy(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1400)))}
+    >
+      <Copy size={15} className={cx('absolute transition-[opacity,scale,filter] duration-200', done && 'scale-25 opacity-0 blur-[4px]')} />
+      <Check size={16} className={cx('absolute text-accent transition-[opacity,scale,filter] duration-200', !done && 'scale-25 opacity-0 blur-[4px]')} />
+    </button>
+  )
+}
+export function CodeBlock({ code, label, wrap }: { code: string; label?: string; wrap?: boolean }) {
+  return (
+    <div className="relative rounded-xl bg-sunken shadow-card">
+      <pre className={cx('mr-11 py-3 pl-3.5 font-mono text-[0.84rem] leading-relaxed', wrap ? 'break-words whitespace-pre-wrap' : 'overflow-x-auto')}><code>{code}</code></pre>
+      <div className="absolute top-1.5 right-1.5"><CopyButton text={code} label={label ?? 'Copy'} /></div>
+    </div>
+  )
+}
+
+export function Card({ title, action, children, className, flush }: { title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
+  return (
+    <section className={cx('min-w-0 rounded-2xl bg-surface shadow-card', className)}>
+      {title && (
+        <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5">
+          <h2 className="font-semibold">{title}</h2>
+          {action}
+        </header>
+      )}
+      <div className={flush ? (title ? 'pb-2' : 'overflow-hidden rounded-2xl') : title ? 'px-5 pt-1 pb-5' : 'p-5'}>{children}</div>
+    </section>
+  )
+}
+export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-12 text-center">
+      <p className="font-semibold">{title}</p>
+      {children && <p className="mt-1 max-w-[46ch] text-ink2">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
+    </div>
+  )
+}
+export function Page({ title, sub, actions, children }: { title: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-[1180px] px-5 pt-7 pb-16 sm:px-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div>
+          <h1 className="text-[1.7rem] leading-tight font-semibold tracking-[-0.015em]">{title}</h1>
+          {sub && <p className="mt-1 max-w-[70ch] text-ink2">{sub}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </header>
+      <div className="rise space-y-5">{children}</div>
+    </div>
+  )
+}
+export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'good' | 'warn' | 'bad' }) {
+  const tones = { plain: 'bg-ink/6 text-ink2', good: 'bg-soft text-accent', warn: 'bg-warn-soft text-warn', bad: 'bg-danger-soft text-danger' }
+  return <span className={cx('inline-flex h-6 items-center rounded-md px-2 text-[0.83rem] font-medium whitespace-nowrap', tones[tone])}>{children}</span>
+}
+export function Ext({ href, children, className }: { href?: string; children: ReactNode; className?: string }) {
+  const url = safeUrl(href)
+  return url ? <a href={url} target="_blank" rel="noreferrer noopener" className={cx('underline decoration-ink/25 underline-offset-3 transition-colors hover:decoration-accent', className)}>{children}</a> : <span className={className}>{children}</span>
+}
+
+/** Asks inside the page; browser confirm() boxes block automation and look foreign. */
+export function ConfirmButton({ label, question, onConfirm, small, icon, className }: { label: string; question: string; onConfirm: () => void; small?: boolean; icon?: LucideIcon; className?: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button look="quiet" small={small} icon={icon} className={cx('text-danger hover:text-danger', className)} onClick={() => setOpen(true)}>{label}</Button>
+      <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title={`${label}?`} footer={<><span className="flex-1" /><Button look="quiet" onClick={() => setOpen(false)}>Cancel</Button><Button look="danger" onClick={() => (setOpen(false), onConfirm())}>{label}</Button></>}>
+        <p className="text-ink2">{question}</p>
+      </Dialog>
+    </>
+  )
+}
+
+export function ago(t: number): string {
+  const s = (Date.now() - t) / 1000
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`
+  return new Date(t).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+export function download(name: string, data: BlobPart, type = 'application/octet-stream'): void {
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}

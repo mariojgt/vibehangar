@@ -1,0 +1,42 @@
+# Reach App Tracker from other devices. Browsers only allow encryption over HTTPS, so Caddy adds it.
+#   DOMAIN=tracker.example.com docker compose -f compose.https.yaml up -d
+# For a home network without a public domain, set TLS to "tls internal" and trust Caddy's root certificate on each device:
+#   DOMAIN=tracker.home.arpa TLS="tls internal" docker compose -f compose.https.yaml up -d
+services:
+  app-tracker:
+    image: ghcr.io/mariojgt/app-tracker:latest
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN to the address you will open}
+      TRUST_PROXY: "1"
+    volumes:
+      - app-tracker-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      TLS: ${TLS:-}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data
+
+configs:
+  caddyfile:
+    content: |
+      {$$DOMAIN} {
+        {$$TLS}
+        reverse_proxy app-tracker:7420
+      }
+
+volumes:
+  app-tracker-data:
+  caddy-data:

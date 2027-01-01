@@ -1,0 +1,21 @@
+FROM node:26-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY . .
+RUN npm run build
+
+# The server uses only Node's own modules, so the final image has no node_modules.
+FROM node:26-alpine
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=7420 DATA_DIR=/data
+WORKDIR /app
+RUN mkdir /data && chown node:node /data
+COPY package.json ./
+COPY server ./server
+COPY shared ./shared
+COPY --from=build /app/dist ./dist
+USER node
+VOLUME /data
+EXPOSE 7420
+HEALTHCHECK --interval=30s --timeout=4s --start-period=5s CMD wget -qO- http://127.0.0.1:7420/api/health || exit 1
+CMD ["node", "server/index.ts"]

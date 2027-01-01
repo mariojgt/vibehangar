@@ -1,0 +1,163 @@
+import { Download, KeyRound, LockKeyhole } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import type { Status } from '../../shared/api.ts'
+import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
+import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
+import type { Vault } from '../../shared/vault.ts'
+import { go, message, openVault, toast, useRoute } from './store.ts'
+import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
+
+export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
+export const MIN_PASSWORD = 12
+
+function Frame({ title, children, intro }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <main className="grid min-h-dvh place-items-center px-5 py-10">
+      <div className="rise w-full max-w-[420px]">
+        <img src="/icon.svg" alt="" width={48} height={48} className="mb-6" />
+        <h1 className="text-[1.7rem] leading-tight font-semibold tracking-[-0.015em]">{title}</h1>
+        {intro && <p className="mt-2 text-ink2">{intro}</p>}
+        <div className="mt-6">{children}</div>
+      </div>
+    </main>
+  )
+}
+
+export function Gate() {
+  const [status, setStatus] = useState<Status | null>(null)
+  const [error, setError] = useState('')
+  const route = useRoute()
+  const load = () => getStatus().then((s) => (setStatus(s), setError('')), (e: unknown) => setError(message(e)))
+  useEffect(() => void load(), [])
+
+  if (!window.isSecureContext)
+    return <Frame title="This address needs HTTPS" intro="Browsers only allow encryption on HTTPS or localhost. Put App Tracker behind HTTPS (the README shows how, with Caddy or your own certificate), or open it as http://localhost on the machine it runs on."><></></Frame>
+  if (error) return <Frame title="Cannot reach the server" intro={error}><Button look="primary" onClick={() => void load()}>Try again</Button></Frame>
+  if (!status) return null
+  if (!status.initialized) return <Setup code={route[0] === 'setup' ? route[1] : undefined} onRestored={load} />
+  return <Unlock />
+}
+
+function useSubmit(fn: () => Promise<void>) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault()
+    setBusy(true)
+    setError(null)
+    fn().catch((x: unknown) => setError(message(x))).finally(() => setBusy(false))
+  }
+  return { busy, error, submit, setError }
+}
+
+function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: () => void }) {
+  const [code, setCode] = useState(initial)
+  const [password, setPassword] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [currency, setCurrency] = useState('USD')
+  const [created, setCreated] = useState<{ vault: Vault; recoveryKey: string } | null>(null)
+  const { busy, error, submit, setError } = useSubmit(async () => {
+    if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters. A few random words work well.`)
+    if (password !== repeat) throw new Error('The two passwords are not the same.')
+    const r = await createVault('', code, password)
+    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }])
+    setCreated(r)
+  })
+  const restore = async (file?: File) => {
+    if (!file) return
+    setError(null)
+    const res = await fetch('/api/restore-backup', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': code }, body: await file.text() })
+    if (!res.ok) return setError(((await res.json()) as { error: string }).error)
+    toast('Backup restored. Sign in with its password.')
+    onRestored()
+  }
+
+  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => (go(''), openVault(created.vault))} />
+  return (
+    <Frame title="Create your vault" intro="Your password encrypts everything in this browser before it is stored. The server never sees it, so nobody can reset it for you.">
+      <form onSubmit={submit} className="space-y-4">
+        {!initial && <Field label="Setup code" hint="Printed in the server log when it starts."><Input value={code} onChange={(e) => setCode(e.target.value)} required className="font-mono" /></Field>}
+        <Field label="Master password" hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
+        <Field label="Repeat password"><PasswordInput value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" required /></Field>
+        <Field label="Main currency" hint="Costs are added up in this currency."><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
+        {error && <p role="alert" className="text-danger">{error}</p>}
+        <Button type="submit" look="primary" busy={busy} className="w-full">Create vault</Button>
+      </form>
+      <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent hover:text-ink">
+        Restore from a backup file instead
+        <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
+      </label>
+    </Frame>
+  )
+}
+
+export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
+  return (
+    <>
+      <div className="flex items-center gap-2 rounded-xl bg-surface py-3 pr-2 pl-4 shadow-card">
+        <code className="flex-1 font-mono text-[1rem] leading-relaxed [word-spacing:0.1em]">{recoveryKey.replace(/-/g, '- ').trim()}</code>
+        <CopyButton text={recoveryKey} label="Copy recovery key" />
+      </div>
+      <Button icon={Download} className="mt-3" onClick={() => download('app-tracker-recovery-key.txt', `App Tracker recovery key\n\n${recoveryKey}\n\nThis opens your vault if you forget the password. Keep it private and away from this computer.\n`, 'text/plain')}>Download as a file</Button>
+    </>
+  )
+}
+
+function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
+  const [saved, setSaved] = useState(false)
+  return (
+    <Frame title="Save your recovery key" intro="If you forget your password, this key is the only way back in. It is shown once. Keep it somewhere other than this computer.">
+      <RecoveryKeyBox recoveryKey={recoveryKey} />
+      <label className="mt-6 flex min-h-10 cursor-pointer items-center gap-2.5 font-medium">
+        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-[18px] accent-(--c-accent)" />
+        I saved it somewhere safe
+      </label>
+      <Button look="primary" disabled={!saved} className="mt-3 w-full" onClick={onDone}>Open App Tracker</Button>
+    </Frame>
+  )
+}
+
+function Unlock() {
+  const [mode, setMode] = useState<'password' | 'recovery'>('password')
+  const [value, setValue] = useState('')
+  const [recovered, setRecovered] = useState<Vault | null>(null)
+  const { busy, error, submit, setError } = useSubmit(async () => {
+    if (mode === 'password') openVault(await unlock('', value))
+    else setRecovered(await unlockWithRecovery('', value))
+  })
+  if (recovered) return <NewPassword vault={recovered} />
+  const recovery = mode === 'recovery'
+  return (
+    <Frame title={recovery ? 'Use your recovery key' : 'Unlock App Tracker'} intro={recovery ? 'You will choose a new password next.' : undefined}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
+          {recovery
+            ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
+            : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus required />}
+        </Field>
+        <Button type="submit" look="primary" icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Unlock'}</Button>
+      </form>
+      <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(recovery ? 'password' : 'recovery'), setValue(''), setError(null))}>
+        {recovery ? 'Use my password' : 'I forgot my password'}
+      </button>
+    </Frame>
+  )
+}
+
+function NewPassword({ vault }: { vault: Vault }) {
+  const [password, setPassword] = useState('')
+  const { busy, error, submit } = useSubmit(async () => {
+    if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`)
+    await changePassword(vault, null, password)
+    openVault(vault)
+    toast('Password changed')
+  })
+  return (
+    <Frame title="Choose a new password" intro="Your recovery key keeps working after this.">
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="New master password" error={error} hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
+        <Button type="submit" look="primary" busy={busy} className="w-full">Save and open</Button>
+      </form>
+    </Frame>
+  )
+}

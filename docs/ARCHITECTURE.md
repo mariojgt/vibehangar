@@ -1,0 +1,91 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  subgraph you["Your computer: everything is decrypted here"]
+    browser["Web app<br/>React, in the browser"]
+    cli["cli.mjs<br/>command line and MCP server"]
+    agent["AI tool<br/>Claude Code, Cursor…"]
+    files[("Projects<br/>.env, key files")]
+  end
+  subgraph host["Your server: only ciphertext"]
+    api["HTTP API<br/>Node, no dependencies"]
+    db[("vault.db<br/>SQLite")]
+  end
+  agent -->|MCP over stdio| cli
+  cli <--> files
+  browser -->|ciphertext| api
+  cli -->|ciphertext| api
+  api --> db
+```
+
+## The idea
+
+The server is a small store for encrypted records. It knows that a record exists, when it changed and which token changed it. It cannot tell an app from a domain. Every feature (the map, costs, warnings, search) is computed on the client from decrypted data.
+
+| Folder | What is in it | Runs in |
+|---|---|---|
+| `shared/` | Encryption, data model, `.env` parser, provider list, cost report, diagrams | Browser, CLI and tests |
+| `server/` | HTTP API and database | Server |
+| `cli/` | Scanner, command line, MCP tools | Your computer |
+| `web/` | The web app | Browser |
+
+`shared/vault.ts` is the one client all three front ends use, so a rule added there holds everywhere.
+
+## Data
+
+```mermaid
+erDiagram
+  APP ||--o{ ENVIRONMENT : "runs as"
+  ENVIRONMENT ||--o{ VARIABLE : has
+  APP ||--o{ FILE : keeps
+  APP ||--o{ TASK : has
+  APP }o--o{ SERVICE : uses
+  APP }o--o{ DOMAIN : "is reached at"
+  SERVICE ||--o{ VARIABLE : "issued"
+  ENVIRONMENT }o--o| SERVICE : "runs on"
+  DOMAIN }o--o| ENVIRONMENT : "points to"
+```
+
+Each record has two encrypted slots:
+
+- `meta`: names, links, costs, notes, and the *names* of variables
+- `secret`: the value of a variable
+
+They use different keys. File contents use the secret key too. That is how a token can see that `STRIPE_SECRET_KEY` exists without being able to read it. Exact fields are in [`shared/model.ts`](../shared/model.ts).
+
+## Writing safely
+
+- Changes are sent as a batch that applies completely or not at all.
+- Every change names the version it is based on. If something else changed the record first, the write is refused, so you and an agent cannot silently overwrite each other.
+- The last 20 versions of each record are kept, encrypted, and can be restored from its edit form. Deleted items go to the trash under Activity.
+- The web app asks for changes every 4 seconds, so what an agent does shows up by itself.
+
+## API
+
+JSON over HTTP under `/api`, with `Authorization: Bearer …`. You normally use it through the CLI or MCP, because whoever calls it has to do the encryption. To write your own client, import `Vault` from `shared/vault.ts`:
+
+```ts
+const vault = await Vault.fromToken('http://localhost:7420', process.env.APP_TRACKER_TOKEN)
+console.log(vault.data.apps.map((app) => app.name))
+```
+
+| Route | Who | |
+|---|---|---|
+| `GET /status`, `GET /health` | anyone | Version, whether a vault exists, password settings |
+| `POST /setup`, `POST /restore-backup` | setup code | Works once, while there is no vault |
+| `POST /login` | password or recovery key | Starts a session |
+| `GET /session` | signed in | Access level and wrapped keys |
+| `GET /records?since=n` | signed in | Records changed after position `n`, without secret slots |
+| `POST /batch` | can edit | Create, change and delete |
+| `POST /secrets/read` | secrets access | Secret slots by id. Logged. |
+| `GET`, `PUT /files/:id` | secrets access | Encrypted file contents. Reads are logged. |
+| `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/backup` | owner | |
+
+## MCP tools
+
+| Read | Write | Secrets |
+|---|---|---|
+| `overview` `get_app` `search` `get_diagram` `cost_report` | `save_app` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
+
+The MCP server runs on your computer and talks to the AI tool over stdio. There is no remote MCP address on purpose: it would have to decrypt on the server.

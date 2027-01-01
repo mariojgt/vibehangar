@@ -1,0 +1,137 @@
+import { useSyncExternalStore } from 'react'
+import { ApiError } from '../../shared/api.ts'
+import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
+import type { Vault } from '../../shared/vault.ts'
+
+/** The decrypted vault lives only in this module's memory. Locking or reloading drops it. */
+let vault: Vault | null = null
+let version = 0
+const subs = new Set<() => void>()
+const emit = () => {
+  version++
+  for (const f of subs) f()
+}
+const subscribe = (f: () => void) => {
+  subs.add(f)
+  return () => void subs.delete(f)
+}
+const useVersion = () => useSyncExternalStore(subscribe, () => version)
+
+export function useVaultOrNull(): Vault | null {
+  useVersion()
+  return vault
+}
+export function getVault(): Vault {
+  if (!vault) throw new Error('Locked.')
+  return vault
+}
+export function useData(): Data {
+  useVersion()
+  return getVault().data
+}
+export function openVault(v: Vault): void {
+  vault = v
+  lastActive = Date.now()
+  emit()
+}
+export function lock(): void {
+  const v = vault
+  vault = null
+  toasts = []
+  for (const d of document.querySelectorAll('dialog')) d.close()
+  emit()
+  if (v) void v.api.json('POST', '/logout').catch(() => {})
+}
+
+// ---- toasts
+export interface Toast {
+  id: number
+  text: string
+  error?: boolean
+}
+let toasts: Toast[] = []
+let nextToast = 1
+export const useToasts = (): Toast[] => {
+  useVersion()
+  return toasts
+}
+export function toast(text: string, error = false): void {
+  const id = nextToast++
+  toasts = [...toasts.slice(-2), { id, text, error }]
+  emit()
+  setTimeout(() => {
+    toasts = toasts.filter((t) => t.id !== id)
+    emit()
+  }, error ? 7000 : 2600)
+}
+
+export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** Runs a change, refreshes the view and reports the outcome. Returns whether it worked. */
+export async function act(fn: (v: Vault) => Promise<unknown>, done?: string): Promise<boolean> {
+  try {
+    await fn(getVault())
+    emit()
+    if (done) toast(done)
+    return true
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) lock()
+    else if (e instanceof ApiError && e.status === 409) await vault?.sync().catch(() => {})
+    emit()
+    toast(message(e), true)
+    return false
+  }
+}
+
+export const saveSettings = (fields: Partial<Settings>, done?: string): Promise<boolean> =>
+  act((v) => v.commit([{ id: SETTINGS_ID, put: { ...v.data.settings, ...fields } }]), done)
+
+// ---- picking up changes made by AI tools, and locking when idle
+let lastActive = Date.now()
+for (const e of ['pointerdown', 'keydown', 'wheel'] as const) addEventListener(e, () => (lastActive = Date.now()), { passive: true })
+
+export const lockMinutes = {
+  get: (): number => Number(localStorage.getItem('lock-minutes') ?? 15),
+  set: (n: number) => localStorage.setItem('lock-minutes', String(n)),
+}
+setInterval(() => {
+  if (!vault) return
+  const minutes = lockMinutes.get()
+  if (minutes && Date.now() - lastActive > minutes * 60000) return lock()
+  if (document.visibilityState !== 'visible') return
+  vault.sync().then(
+    (changed) => changed && emit(),
+    (e: unknown) => e instanceof ApiError && e.status === 401 && lock(),
+  )
+}, 4000)
+
+// ---- theme
+export type Theme = 'system' | 'light' | 'dark'
+const media = matchMedia('(prefers-color-scheme: dark)')
+export const theme = {
+  get: (): Theme => (localStorage.getItem('theme') as Theme | null) ?? 'system',
+  set(t: Theme) {
+    localStorage.setItem('theme', t)
+    theme.apply()
+    emit()
+  },
+  apply() {
+    const t = theme.get()
+    document.documentElement.dataset.theme = t === 'system' ? (media.matches ? 'dark' : 'light') : t
+  },
+}
+media.addEventListener('change', theme.apply)
+
+// ---- hash router
+const readRoute = () => decodeURI(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean)
+let route = readRoute()
+addEventListener('hashchange', () => {
+  route = readRoute()
+  emit()
+  document.querySelector('main')?.scrollTo(0, 0)
+})
+export function useRoute(): string[] {
+  useVersion()
+  return route
+}
+export const go = (path: string): void => void (location.hash = `/${path}`)

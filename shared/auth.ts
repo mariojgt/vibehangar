@@ -1,0 +1,83 @@
+import { argon2id } from 'hash-wasm'
+import { Api, type SessionInfo, type SetupBody, type Status, type Scopes } from './api.ts'
+import {
+  assertKdf, DEFAULT_KDF, fromB64, newRecoveryKey, newToken, newVaultKeys, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys,
+  wrapKeys, type Bytes, type KdfParams, type WrappedKeys,
+} from './crypto.ts'
+import { Vault } from './vault.ts'
+
+/** Owner sign-in. Only the browser (and the demo script) needs this; tokens skip the password. */
+
+const OWNER: Scopes = { write: true, secrets: 'reveal' }
+
+async function stretch(password: string, salt: string, k: KdfParams): Promise<Bytes> {
+  assertKdf(k)
+  const out = await argon2id({
+    password: password.normalize('NFKC'), salt: fromB64(salt), memorySize: k.memoryKiB, iterations: k.iterations,
+    parallelism: k.parallelism, hashLength: 32, outputType: 'binary',
+  })
+  return new Uint8Array(out)
+}
+const fromPassword = async (password: string, salt: string, k: KdfParams) => splitSecret(await stretch(password, salt, k), 'password')
+
+export const getStatus = (base = '') => new Api(base).json<Status>('GET', '/status')
+
+export async function createVault(base: string, setupCode: string, password: string): Promise<{ vault: Vault; recoveryKey: string }> {
+  const keys = newVaultKeys()
+  const recoveryKey = newRecoveryKey()
+  const salt = toB64(randomBytes(16))
+  const pw = await fromPassword(password, salt, DEFAULT_KDF)
+  const rec = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
+  const body: SetupBody = {
+    setupCode, kdf: DEFAULT_KDF, salt, passwordAuth: pw.auth, recoveryAuth: rec.auth,
+    passwordKeys: await wrapKeys(keys, pw.wrapKey, 'password'), recoveryKeys: await wrapKeys(keys, rec.wrapKey, 'recovery'),
+  }
+  const { session } = await new Api(base).json<{ session: string }>('POST', '/setup', body)
+  return { vault: new Vault(new Api(base, session), keys, OWNER), recoveryKey }
+}
+
+async function login(base: string, method: 'password' | 'recovery', auth: string, wrapKey: Bytes): Promise<Vault> {
+  const res = await new Api(base).json<{ session: string; keys: WrappedKeys }>('POST', '/login', { method, auth })
+  const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, method), OWNER)
+  await vault.sync()
+  return vault
+}
+
+export async function unlock(base: string, password: string): Promise<Vault> {
+  const s = await getStatus(base)
+  if (!s.initialized) throw new Error('This App Tracker is not set up yet.')
+  const { auth, wrapKey } = await fromPassword(password, s.salt!, s.kdf!)
+  return login(base, 'password', auth, wrapKey)
+}
+
+export async function unlockWithRecovery(base: string, recoveryKey: string): Promise<Vault> {
+  const { auth, wrapKey } = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
+  return login(base, 'recovery', auth, wrapKey)
+}
+
+/** `current` is not needed right after signing in with the recovery key. */
+export async function changePassword(vault: Vault, current: string | null, next: string): Promise<void> {
+  const s = await getStatus(vault.api.base)
+  const currentAuth = current === null ? undefined : (await fromPassword(current, s.salt!, s.kdf!)).auth
+  const salt = toB64(randomBytes(16))
+  const { auth, wrapKey } = await fromPassword(next, salt, DEFAULT_KDF)
+  await vault.api.json('POST', '/password', { currentAuth, kdf: DEFAULT_KDF, salt, auth, keys: await wrapKeys(vault.keys, wrapKey, 'password') })
+}
+
+export async function replaceRecoveryKey(vault: Vault): Promise<string> {
+  const key = newRecoveryKey()
+  const { auth, wrapKey } = await splitSecret(recoveryKeyBytes(key), 'recovery')
+  await vault.api.json('POST', '/recovery', { auth, keys: await wrapKeys(vault.keys, wrapKey, 'recovery') })
+  return key
+}
+
+/** The vault keys are wrapped for this token only. Without secrets access, the secret key is simply not included. */
+export async function createToken(vault: Vault, name: string, scopes: Scopes, expiresAt: number | null): Promise<string> {
+  const t = newToken()
+  const { auth, wrapKey } = await splitSecret(t.secret, 'token')
+  const keys = { meta: vault.keys.meta, secret: scopes.secrets === 'none' ? null : vault.keys.secret }
+  await vault.api.json('POST', '/tokens', { id: t.id, name, scopes, expiresAt, auth, keys: await wrapKeys(keys, wrapKey, `token:${t.id}`) })
+  return t.token
+}
+
+export type { SessionInfo }

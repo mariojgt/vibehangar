@@ -1,0 +1,174 @@
+/**
+ * All cryptography lives here and runs on the client (browser, CLI, MCP server).
+ * The HTTP server never imports the encrypt/decrypt helpers: it only ever sees ciphertext.
+ * Uses WebCrypto, which is available in both Node and browsers (browsers need HTTPS or localhost).
+ */
+export type Bytes = Uint8Array<ArrayBuffer>
+
+const te = new TextEncoder()
+const td = new TextDecoder()
+
+export const utf8 = (s: string): Bytes => te.encode(s) as Bytes
+export const fromUtf8 = (b: Uint8Array): string => td.decode(b)
+
+export function toB64(b: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000))
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function fromB64(s: string): Bytes {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'))
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+export const randomBytes = (n: number): Bytes => crypto.getRandomValues(new Uint8Array(n))
+
+export function newId(): string {
+  return Array.from(randomBytes(10), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export async function hkdf(ikm: Bytes, info: string, length = 32): Promise<Bytes> {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits'])
+  const params = { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: utf8(info) }
+  return new Uint8Array(await crypto.subtle.deriveBits(params, key, length * 8))
+}
+
+const importAes = (raw: Bytes) =>
+  crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+
+/**
+ * AES-256-GCM box. `context` is authenticated but not stored, so a ciphertext moved to another
+ * record, or from the secret slot to the metadata slot, fails to decrypt.
+ */
+export class Box {
+  private key: Promise<CryptoKey>
+  constructor(raw: Bytes) {
+    this.key = importAes(raw)
+  }
+  async sealBytes(plain: Bytes, context: string): Promise<Bytes> {
+    const iv = randomBytes(12)
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: utf8(`app-tracker/v1/${context}`) },
+      await this.key,
+      plain,
+    )
+    const out = new Uint8Array(12 + ct.byteLength)
+    out.set(iv)
+    out.set(new Uint8Array(ct), 12)
+    return out
+  }
+  async openBytes(box: Bytes, context: string): Promise<Bytes> {
+    try {
+      const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: box.slice(0, 12), additionalData: utf8(`app-tracker/v1/${context}`) },
+        await this.key,
+        box.slice(12),
+      )
+      return new Uint8Array(plain)
+    } catch {
+      throw new Error('Could not decrypt: wrong key, or the data was changed.')
+    }
+  }
+  async seal(plain: string, context: string): Promise<string> {
+    return `v1.${toB64(await this.sealBytes(utf8(plain), context))}`
+  }
+  async open(box: string, context: string): Promise<string> {
+    if (!box.startsWith('v1.')) throw new Error('Unknown ciphertext version.')
+    return fromUtf8(await this.openBytes(fromB64(box.slice(3)), context))
+  }
+}
+
+/** `meta` unlocks names, domains, costs, key names. `secret` unlocks values and files. */
+export interface VaultKeys {
+  meta: Bytes
+  secret: Bytes | null
+}
+export interface WrappedKeys {
+  meta: string
+  secret: string | null
+}
+
+export const newVaultKeys = (): { meta: Bytes; secret: Bytes } => ({
+  meta: randomBytes(32),
+  secret: randomBytes(32),
+})
+
+export async function wrapKeys(keys: VaultKeys, wrapKey: Bytes, holder: string): Promise<WrappedKeys> {
+  const box = new Box(wrapKey)
+  return {
+    meta: `v1.${toB64(await box.sealBytes(keys.meta, `wrap/meta/${holder}`))}`,
+    secret: keys.secret ? `v1.${toB64(await box.sealBytes(keys.secret, `wrap/secret/${holder}`))}` : null,
+  }
+}
+
+export async function unwrapKeys(w: WrappedKeys, wrapKey: Bytes, holder: string): Promise<VaultKeys> {
+  const box = new Box(wrapKey)
+  return {
+    meta: await box.openBytes(fromB64(w.meta.slice(3)), `wrap/meta/${holder}`),
+    secret: w.secret ? await box.openBytes(fromB64(w.secret.slice(3)), `wrap/secret/${holder}`) : null,
+  }
+}
+
+/** Splits one high-entropy secret into a value the server may see and a key it may not. */
+export async function splitSecret(ikm: Bytes, purpose: 'password' | 'recovery' | 'token') {
+  return {
+    auth: toB64(await hkdf(ikm, `app-tracker/v1/${purpose}/auth`)),
+    wrapKey: await hkdf(ikm, `app-tracker/v1/${purpose}/wrap`),
+  }
+}
+
+// ---------------------------------------------------------------- master password
+
+export interface KdfParams {
+  name: 'argon2id'
+  memoryKiB: number
+  iterations: number
+  parallelism: number
+}
+export const DEFAULT_KDF: KdfParams = { name: 'argon2id', memoryKiB: 65536, iterations: 3, parallelism: 1 }
+
+/** The server hands out the KDF settings at login, so refuse settings weak enough to help an attacker. */
+export function assertKdf(k: KdfParams): void {
+  if (k.name !== 'argon2id' || k.memoryKiB < 19456 || k.iterations < 2 || k.memoryKiB > 1048576 || k.iterations > 20)
+    throw new Error('The server sent unsafe password settings. Refusing to continue.')
+}
+
+// ---------------------------------------------------------------- recovery key
+
+const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+/** 160 random bits as 8 groups of 4 characters, without look-alikes such as 0/O and 1/I. */
+export function newRecoveryKey(): string {
+  return Array.from(randomBytes(32), (b) => B32[b & 31])
+    .join('')
+    .replace(/(.{4})(?=.)/g, '$1-')
+}
+export function recoveryKeyBytes(key: string): Bytes {
+  const clean = key.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (clean.length !== 32 || [...clean].some((c) => !B32.includes(c)))
+    throw new Error('That is not a valid recovery key. It has 32 letters and numbers.')
+  return utf8(clean)
+}
+
+// ---------------------------------------------------------------- access tokens
+
+export function newToken(): { id: string; secret: Bytes; token: string } {
+  const id = newId()
+  const secret = randomBytes(32)
+  return { id, secret, token: `apptrk_${id}_${toB64(secret)}` }
+}
+export function parseToken(token: string): { id: string; secret: Bytes } {
+  const m = /^apptrk_([0-9a-f]{20})_([A-Za-z0-9_-]{43})$/.exec(token.trim())
+  if (!m) throw new Error('That does not look like an App Tracker token (apptrk_...).')
+  return { id: m[1]!, secret: fromB64(m[2]!) }
+}
+
+/** Keyed fingerprint: lets the UI spot one key reused in several apps without storing the key. */
+export async function fingerprint(secretKey: Bytes, value: string): Promise<string> {
+  const raw = await hkdf(secretKey, 'app-tracker/v1/fingerprint')
+  const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return toB64(new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(value))).slice(0, 12))
+}

@@ -1,0 +1,6 @@
+# Build the image from this folder instead of downloading it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  app-tracker:
+    image: app-tracker:local
+    build: .

@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { assertKdf, Box, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
+import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
+import { appGraph, toMermaid } from '../shared/graph.ts'
+import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
+import { looksSensitive, providerForKey } from '../shared/providers.ts'
+import { costReport, findIssues } from '../shared/report.ts'
+
+const base = { rev: 1, updatedAt: 0, hasSecret: false }
+const rec = (r: object) => ({ ...base, ...r }) as Rec
+
+test('a box only opens with the right key, context and untouched data', async () => {
+  const key = randomBytes(32)
+  const sealed = await new Box(key).seal('hello', 'secret/a')
+  assert.equal(await new Box(key).open(sealed, 'secret/a'), 'hello')
+  await assert.rejects(new Box(key).open(sealed, 'secret/b'))
+  await assert.rejects(new Box(key).open(sealed, 'meta/a'))
+  await assert.rejects(new Box(randomBytes(32)).open(sealed, 'secret/a'))
+  const i = sealed.length - 5
+  await assert.rejects(new Box(key).open(sealed.slice(0, i) + (sealed[i] === 'A' ? 'B' : 'A') + sealed.slice(i + 1), 'secret/a'))
+  assert.notEqual(await new Box(key).seal('hello', 'secret/a'), sealed)
+})
+
+test('keys wrapped for one holder do not open for another', async () => {
+  const keys = newVaultKeys()
+  const wrap = randomBytes(32)
+  const w = await wrapKeys({ meta: keys.meta, secret: null }, wrap, 'token:a')
+  assert.equal(w.secret, null)
+  assert.deepEqual((await unwrapKeys(w, wrap, 'token:a')).meta, keys.meta)
+  await assert.rejects(unwrapKeys(w, wrap, 'token:b'))
+})
+
+test('tokens, recovery keys and password settings are checked', () => {
+  const t = newToken()
+  assert.deepEqual(parseToken(t.token), { id: t.id, secret: t.secret })
+  assert.throws(() => parseToken('apptrk_nope'))
+  const r = newRecoveryKey()
+  assert.match(r, /^([A-HJ-NP-Z2-9]{4}-){7}[A-HJ-NP-Z2-9]{4}$/)
+  assert.deepEqual(recoveryKeyBytes(r.toLowerCase().replaceAll('-', ' ')), recoveryKeyBytes(r))
+  assert.throws(() => recoveryKeyBytes('short'))
+  assert.throws(() => assertKdf({ name: 'argon2id', memoryKiB: 8, iterations: 1, parallelism: 1 }))
+})
+
+test('.env parsing covers quotes, comments, multi-line and export', () => {
+  const pairs = parseDotenv(
+    ['# Payments', 'STRIPE_KEY=sk_test_1 # inline', 'export A="two words"', "B='it is $literal #not a comment'", 'C="line1\\nline2"', 'PEM="-----BEGIN', 'abc', '-----END"', 'EMPTY=', 'HASH=abc#def', 'URL=https://x.io/?a=1&b=2', '#OFF=1', 'A=again'].join('\r\n'),
+  )
+  const get = (k: string) => pairs.find((p) => p.key === k)?.value
+  assert.equal(pairs[0]!.note, 'Payments')
+  assert.equal(get('STRIPE_KEY'), 'sk_test_1')
+  assert.equal(get('A'), 'again')
+  assert.equal(get('B'), 'it is $literal #not a comment')
+  assert.equal(get('C'), 'line1\nline2')
+  assert.equal(get('PEM'), '-----BEGIN\nabc\n-----END')
+  assert.equal(get('EMPTY'), '')
+  assert.equal(get('HASH'), 'abc#def')
+  assert.equal(get('URL'), 'https://x.io/?a=1&b=2')
+  assert.equal(get('OFF'), undefined)
+})
+
+test('.env values survive a round trip', () => {
+  const values = ['', 'plain', 'with space', `it's`, `both ' and "`, 'a\nb', `a\nb'c`, '$HOME', 'back\\slash', `back\\sl'ash\\n`, '#hash', ' padded ', 'base64==', '{"json":"yes"}', 'tab\there', '`tick`']
+  const pairs = values.map((value, i) => ({ key: `K${i}`, value }))
+  assert.deepEqual(parseDotenv(formatDotenv(pairs, 'Header line')).map((p) => p.value), values)
+})
+
+test('keys map to providers', () => {
+  const id = (k: string) => providerForKey(k)?.id
+  assert.equal(id('NEXT_PUBLIC_SUPABASE_URL'), 'supabase')
+  assert.equal(id('R2_SECRET'), 'cloudflare-r2')
+  assert.equal(id('TURNSTILE_SECRET_KEY'), 'cloudflare-turnstile')
+  assert.equal(id('DO_SPACES_KEY'), 'digitalocean')
+  assert.equal(id('GEMINI_API_KEY'), 'gemini')
+  assert.equal(id('GOOGLE_SITE_VERIFICATION'), undefined)
+  assert.equal(id('APP_NAME'), undefined)
+  assert.equal(looksSensitive('STRIPE_SECRET_KEY'), true)
+  assert.equal(looksSensitive('SUPABASE_ANON_KEY'), false)
+})
+
+test('urls are cleaned before they are stored or linked', () => {
+  assert.equal(repoUrl('git@github.com:me/app.git'), 'https://github.com/me/app')
+  assert.equal(repoUrl('https://user:ghp_secret@github.com/me/app.git'), 'https://github.com/me/app')
+  assert.equal(safeUrl('javascript:alert(1)'), undefined)
+  assert.equal(safeUrl('data:text/html,x'), undefined)
+  assert.equal(safeUrl('example.com/x'), 'https://example.com/x')
+  assert.equal(safeUrl('localhost:3000'), 'https://localhost:3000/')
+})
+
+test('costs are converted, split between apps, and never guessed', () => {
+  const d = toData([
+    rec({ id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live' }),
+    rec({ id: 'b', kind: 'app', name: 'B', slug: 'b', status: 'live' }),
+    rec({ id: 's1', kind: 'service', name: 'Shared', provider: 'x', category: 'hosting', appIds: ['a', 'b'], cost: { amount: 20, currency: 'USD', interval: 'month' } }),
+    rec({ id: 's2', kind: 'service', name: 'Once', provider: 'x', category: 'store', appIds: ['a'], cost: { amount: 25, currency: 'USD', interval: 'once' } }),
+    rec({ id: 's3', kind: 'service', name: 'Euro', provider: 'x', category: 'email', appIds: ['a'], cost: { amount: 10, currency: 'EUR', interval: 'month' } }),
+    rec({ id: 's4', kind: 'service', name: 'Pound', provider: 'x', category: 'email', appIds: [], cost: { amount: 5, currency: 'GBP', interval: 'month' } }),
+    rec({ id: 'd1', kind: 'domain', name: 'a.com', appIds: ['a'], cost: { amount: 12, currency: 'USD', interval: 'year' } }),
+    rec({ id: 'settings', kind: 'settings', currency: 'USD', rates: { EUR: 1.1 } }),
+  ])
+  const r = costReport(d)
+  assert.equal(r.monthly, 32)
+  assert.deepEqual(r.byApp.map((x) => [x.name, x.monthly]), [['A', 22], ['B', 10]])
+  assert.deepEqual(r.missingRates, ['GBP'])
+  assert.ok(findIssues(d).some((i) => i.title.startsWith('Paying for Pound')))
+})
+
+test('issues flag expiring domains, key drift and reused keys', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z')
+  const secret = (id: string, appId: string, environmentId: string, key: string, fp?: string) => rec({ id, kind: 'secret', appId, environmentId, key, fp, order: 1, changedAt: now })
+  const d = toData([
+    rec({ id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live', repos: [{ url: 'https://x' }] }),
+    rec({ id: 'b', kind: 'app', name: 'B', slug: 'b', status: 'live' }),
+    rec({ id: 'l', kind: 'environment', appId: 'a', name: 'local', type: 'local' }),
+    rec({ id: 'p', kind: 'environment', appId: 'a', name: 'production', type: 'production' }),
+    secret('1', 'a', 'l', 'STRIPE_SECRET', 'same'), secret('2', 'a', 'l', 'RESEND_API_KEY'), secret('3', 'a', 'p', 'STRIPE_SECRET'), secret('4', 'b', 'q', 'STRIPE_SECRET', 'same'),
+    rec({ id: 'd', kind: 'domain', name: 'a.com', appIds: ['a'], expiresOn: '2027-01-10' }),
+    rec({ id: 'e', kind: 'domain', name: 'b.com', appIds: ['a'], expiresOn: '2027-01-10', autoRenew: true }),
+  ])
+  const titles = findIssues(d, now).map((i) => i.title)
+  assert.deepEqual(titles, ['a.com expires in 9 days', 'A: 1 key is in local but not production', 'B has no repository', 'STRIPE_SECRET is the same value in 2 apps'])
+})
+
+test('the diagram links domains, environments and services', () => {
+  const d = toData([
+    rec({ id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live', repos: [{ url: 'https://github.com/me/a' }] }),
+    rec({ id: 'p', kind: 'environment', appId: 'a', name: 'production', type: 'production', hostId: 'h' }),
+    rec({ id: 'h', kind: 'service', name: 'Vercel', provider: 'vercel', category: 'hosting', appIds: ['a'] }),
+    rec({ id: 's', kind: 'service', name: 'Say "hi"', provider: 'stripe', category: 'payments', appIds: ['a'], cost: { amount: 5, currency: 'USD', interval: 'month' } }),
+    rec({ id: 'k', kind: 'secret', appId: 'a', environmentId: 'p', key: 'STRIPE_KEY', serviceId: 's', order: 1, changedAt: 0 }),
+    rec({ id: 'd', kind: 'domain', name: 'a.com', appIds: ['a'] }),
+  ])
+  const g = appGraph(d, d.apps[0]!)
+  assert.deepEqual(g.edges.map((e) => e.id).sort(), ['d>p', 'p>h', 'p>s', 'repo:0>p'])
+  const m = toMermaid(g)
+  assert.match(m, /^flowchart LR/)
+  assert.match(m, /Say #quot;hi#quot;/)
+})
