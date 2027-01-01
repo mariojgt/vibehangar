@@ -89,7 +89,8 @@ export const loadTrash = async () => {
     list.push(...part)
     if (part.length < 1000) break
   }
-  return Promise.all(list.map(async (r) => ({ ...r, data: await v.openRevision(r) })))
+  // Without the damaged ones, which could not be used anyway.
+  return (await Promise.all(list.map((r) => v.openRevision(r).then((data) => [{ ...r, data }], () => [])))).flat()
 }
 
 const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`

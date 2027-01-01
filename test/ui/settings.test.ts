@@ -85,6 +85,31 @@ test('the vault gets new encryption keys from the settings page, and the new rec
   }
 })
 
+test('an item that a program saved as nonsense is reported, and Repair brings the good version back', async () => {
+  const ui = await startUi()
+  try {
+    const { url } = await ui.server()
+    const { vault } = await createVault(url, 'test-code', PASSWORD)
+    const id = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live' })
+    const ai = await Vault.fromToken(url, await createToken(vault, 'Planner', { write: true, secrets: 'none' }, null))
+    await ai.api.json('POST', '/batch', { ops: [id, 'made'].map((x) => ({ op: 'put', id: x, baseRev: x === id ? 1 : 0, meta: `v1.${'A'.repeat(60)}` })) })
+    const p = await ui.page()
+    await p.goto(url)
+    await p.getByLabel('Master password').fill(PASSWORD)
+    await p.keyboard.press('Enter')
+    const bar = p.getByRole('region', { name: 'Damaged items' })
+    await bar.getByText('2 items were saved in a way that cannot be opened').waitFor()
+    assert.equal(await p.getByRole('link', { name: 'Shop' }).count(), 0)
+    await bar.getByRole('button', { name: 'Repair' }).click()
+    await p.getByText('1 brought back, 1 removed').waitFor()
+    await bar.waitFor({ state: 'hidden' })
+    await p.getByRole('link', { name: 'Shop' }).first().waitFor()
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    await ui.stop()
+  }
+})
+
 test('the page cannot turn text into code or markup, and a broken link still opens it', async () => {
   const ui = await startUi()
   try {

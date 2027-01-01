@@ -15,17 +15,39 @@ import { ReleasesPage } from './pages/releases.tsx'
 import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { useAutoRefresh } from './refresh.ts'
-import { go, lock, useData, useRoute } from './store.ts'
+import { act, go, lock, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { safeUrl } from '../../shared/model.ts'
 import { Legal, NewTerms } from './terms.tsx'
-import { cx, Dialog, IconButton, Page } from './ui.tsx'
+import { Button, cx, Dialog, IconButton, Page } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
 ]
 const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
+
+/** Shown while something in the vault does not open, which only a program that saves nonsense can cause. */
+function Damaged() {
+  const v = useVaultOrNull()
+  const n = v?.unreadable.size
+  const [busy, setBusy] = useState(false)
+  if (!n) return null
+  const repair = async () => {
+    setBusy(true)
+    await act(async (x) => {
+      const { restored, removed } = await x.repair()
+      toast([restored && `${restored} brought back`, removed && `${removed} removed`].filter(Boolean).join(', ') || 'Nothing left to repair')
+    })
+    setBusy(false)
+  }
+  return (
+    <div role="region" aria-label="Damaged items" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-warn-soft px-5 py-2.5 md:px-8">
+      <p className="min-w-0 flex-1 basis-60">{n === 1 ? 'One item was' : `${n} items were`} saved in a way that cannot be opened. <a href="#/activity" className="font-medium underline decoration-ink/30 underline-offset-3 hover:decoration-ink">Activity</a> shows who did it. Repair brings back the last version that works, and removes what never worked.</p>
+      <Button small busy={busy} onClick={() => void repair()}>Repair</Button>
+    </div>
+  )
+}
 
 /** Everything behind the lock. It is a file of its own, so that the sign-in page does not have to wait for it. */
 export default function Shell() {
@@ -77,7 +99,7 @@ export default function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto"><NewTerms />{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto"><Damaged /><NewTerms />{view(route)}</main>
       <Editor />
       <SearchBox open={search} onClose={() => setSearch(false)} />
     </div>
