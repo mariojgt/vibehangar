@@ -62,4 +62,4 @@ The settings from the README work too. `SETUP_CODE` is ignored, because each vau
 
 ## Moving a vault
 
-A backup works both ways. Download it under **Settings**, create an empty vault on the other server and choose **Restore from a backup file**.
+A backup works both ways. Download it under **Settings**, create an empty vault on the other server and choose **Restore from a backup file**. AI tokens stay off until their owner turns them on.

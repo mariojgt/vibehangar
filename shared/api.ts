@@ -69,6 +69,8 @@ export interface AuditCount {
   n: number
 }
 export interface Revision {
+  /** Place of the record in the order of changes, to ask for the next part of a long trash. */
+  seq: number
   recordId: string
   rev: number
   meta: string

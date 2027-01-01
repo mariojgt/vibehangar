@@ -83,7 +83,12 @@ export const loadCounts = () => getVault().api.json<AuditCount[]>('GET', `/audit
 export const loadLog = (before?: number) => getVault().api.json<AuditEntry[]>('GET', `/audit${before ? `?before=${before}` : ''}`)
 export const loadTrash = async () => {
   const v = getVault()
-  const list = await v.api.json<Revision[]>('GET', '/revisions')
+  const list: Revision[] = []
+  for (let before = 0; ; before = list.at(-1)!.seq) {
+    const part = await v.api.json<Revision[]>('GET', `/revisions${before ? `?before=${before}` : ''}`)
+    list.push(...part)
+    if (part.length < 1000) break
+  }
   return Promise.all(list.map(async (r) => ({ ...r, data: await v.openRevision(r) })))
 }
 

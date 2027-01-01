@@ -116,7 +116,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     setRestoring(true)
     try {
       await restoreBackup(BASE, code, await file.text())
-      toast('Backup restored. Sign in with its password.')
+      toast('Backup restored. Sign in with its password. AI tokens stay off until you turn them on.')
       onRestored()
     } catch (e) {
       setError(message(e))
