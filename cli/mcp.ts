@@ -24,7 +24,7 @@ import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
 /** Some tools only read the start of this, so the two rules that matter most come first. */
-const INSTRUCTIONS = `App Tracker is the user's private record of every app they own: repositories, .env keys, services, domains, costs, signing files and setup steps.
+const INSTRUCTIONS = `Vibehangar is the user's private record of every app they own: repositories, .env keys, services, domains, costs, signing files and setup steps.
 Starting work in a project: call get_app with the project folder path or the app name. If the app is unknown, offer to run scan_project.
 Secret values must not appear in chat, code, commits, notes or descriptions. Put them only in variables, and use write_env_file to get a .env file.
 
@@ -52,7 +52,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     return v
   }
 
-  const server = new McpServer({ name: 'app-tracker', version }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: 'vibehangar', version }, { instructions: INSTRUCTIONS })
 
   const tool = <S extends z.ZodRawShape>(
     name: string,
@@ -161,7 +161,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     }
   })
 
-  tool('find_projects', { title: 'Find projects that are not recorded', readOnly: true }, 'Lists the projects in a folder on this computer, and which of them App Tracker does not know yet. Saves nothing.', { folder: z.string() }, async ({ folder }, v) => {
+  tool('find_projects', { title: 'Find projects that are not recorded', readOnly: true }, 'Lists the projects in a folder on this computer, and which of them Vibehangar does not know yet. Saves nothing.', { folder: z.string() }, async ({ folder }, v) => {
     const dir = expand(folder)
     if (!existsSync(dir)) throw new Error(`${dir} does not exist.`)
     const all = projectsIn(v.data, dir)

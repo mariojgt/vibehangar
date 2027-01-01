@@ -102,7 +102,7 @@ function Tile({ title, value, text, children, onClick }: { title: string; value:
     </button>
   )
 }
-const STATUS_SHADE: Record<AppStatus, string> = { live: 'bg-accent', building: 'bg-accent/60', paused: 'bg-ink/25', idea: 'bg-ink/12', archived: '' }
+const STATUS_SHADE: Record<AppStatus, string> = { live: 'bg-good', building: 'bg-busy', paused: 'bg-ink/25', idea: 'bg-ink/12', archived: '' }
 function AppsTile({ d }: { d: Data }) {
   const active = d.apps.filter((a) => a.status !== 'archived')
   const by = (['live', 'building', 'paused', 'idea'] as const satisfies readonly (typeof APP_STATUSES)[number][]).map((s) => ({ s, n: active.filter((a) => a.status === s).length })).filter((x) => x.n)
@@ -133,7 +133,7 @@ function ChangesTile({ counts }: { counts: { at: number; actor: string; action: 
   const top = Math.max(1, [...days].sort((a, b) => b - a)[2] ?? 1)
   return (
     <Tile title="Changes in 30 days" value={total.toLocaleString('en')} text={total ? `${Math.round((tools / total) * 100)}% made by your AI tools` : 'Nothing changed yet'} onClick={() => go('activity')}>
-      <span aria-hidden className="flex h-full w-full items-end gap-[2px]">{days.map((n, i) => <span key={i} title={`${showDay(addDays(from, i))}: ${n}`} className={cx('flex-1 rounded-t-[2px]', n ? 'bg-accent' : 'bg-track')} style={{ height: n ? `${Math.min(100, Math.max(12, (n / top) * 100))}%` : 2 }} />)}</span>
+      <span aria-hidden className="flex h-full w-full items-end gap-[2px]">{days.map((n, i) => <span key={i} title={`${showDay(addDays(from, i))}: ${n}`} className={cx('flex-1 rounded-t-[2px]', n ? 'bg-mark' : 'bg-track')} style={{ height: n ? `${Math.min(100, Math.max(12, (n / top) * 100))}%` : 2 }} />)}</span>
     </Tile>
   )
 }
@@ -180,7 +180,7 @@ function Attention({ d }: { d: Data }) {
 }
 
 const STATE = {
-  done: { Icon: CheckIcon, look: 'bg-soft text-accent' },
+  done: { Icon: CheckIcon, look: 'bg-soft text-accent-ink' },
   problem: { Icon: TriangleAlert, look: 'bg-warn-soft text-warn' },
   missing: { Icon: Minus, look: 'bg-ink/5 text-ink3' },
 }

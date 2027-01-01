@@ -180,7 +180,7 @@ function SetupTab({ app, d }: TabProps) {
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
       <div className="space-y-5">
         <Card title="How to set it up" action={<Button look="quiet" small icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>}>
-          {app.setup ? <Markdown text={app.setup} /> : <p className="text-ink2">Nothing written yet. Edit the app to add steps, or ask your AI tool: "write the setup steps for {app.name} in App Tracker".</p>}
+          {app.setup ? <Markdown text={app.setup} /> : <p className="text-ink2">Nothing written yet. Edit the app to add steps, or ask your AI tool: "write the setup steps for {app.name} in Vibehangar".</p>}
         </Card>
         {app.notes && <Card title="Notes"><Markdown text={app.notes} /></Card>}
       </div>

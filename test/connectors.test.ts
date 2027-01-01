@@ -221,7 +221,7 @@ test('the command line shows releases, and reads accounts only when it may and w
     const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
     await addDemoData(vault)
     await addDemoLive(vault)
-    const run = async (args: string[], scopes: Parameters<typeof createToken>[2]) => cli(args, { APP_TRACKER_URL: s.url, APP_TRACKER_TOKEN: await createToken(vault, 'CLI', scopes, null) })
+    const run = async (args: string[], scopes: Parameters<typeof createToken>[2]) => cli(args, { VIBEHANGAR_URL: s.url, VIBEHANGAR_TOKEN: await createToken(vault, 'CLI', scopes, null) })
     const live = await run(['live'], { write: false, secrets: 'none' })
     assert.match(live.out, /Invoice Fox +FAILED +2 +5 +1/, live.err)
     const sync = await run(['sync'], { write: true, secrets: 'use' })

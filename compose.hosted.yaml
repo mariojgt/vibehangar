@@ -1,10 +1,10 @@
 # One server with a separate encrypted vault for each person. Read docs/HOSTING.md first.
-#   DOMAIN=tracker.example.com docker compose -f compose.hosted.yaml up -d
-#   docker compose -f compose.hosted.yaml logs app-tracker                            # the first invitation
-#   docker compose -f compose.hosted.yaml exec app-tracker node server/invite.ts 5    # an invitation for five more
+#   DOMAIN=hangar.example.com docker compose -f compose.hosted.yaml up -d
+#   docker compose -f compose.hosted.yaml logs vibehangar                            # the first invitation
+#   docker compose -f compose.hosted.yaml exec vibehangar node server/invite.ts 5    # an invitation for five more
 services:
-  app-tracker:
-    image: ghcr.io/mariojgt/app-tracker:latest
+  vibehangar:
+    image: ghcr.io/mariojgt/vibehangar:latest
     restart: unless-stopped
     environment:
       HOSTED: "1"
@@ -35,9 +35,10 @@ configs:
   caddyfile:
     content: |
       {$$DOMAIN} {
-        reverse_proxy app-tracker:7420
+        reverse_proxy vibehangar:7420
       }
 
 volumes:
+  # Keeps the name from before the app was renamed, so an update finds your vault.
   app-tracker-hosted:
   caddy-data:

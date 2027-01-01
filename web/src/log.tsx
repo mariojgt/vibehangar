@@ -68,7 +68,7 @@ export function LogList({ entries, gone }: { entries: AuditEntry[]; gone?: Map<s
         const failed = l.action === 'login.failed'
         return (
           <li key={l.id} className="flex items-start gap-3 px-5 py-1.5">
-            <span className={cx('mt-px grid size-6 shrink-0 place-items-center rounded-md', failed ? 'bg-danger-soft text-danger' : isTool(l.actor) ? 'bg-soft text-accent' : 'bg-ink/6 text-ink2')}><Icon size={14} /></span>
+            <span className={cx('mt-px grid size-6 shrink-0 place-items-center rounded-md', failed ? 'bg-danger-soft text-danger' : isTool(l.actor) ? 'bg-soft text-accent-ink' : 'bg-ink/6 text-ink2')}><Icon size={14} /></span>
             <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="font-semibold">{l.actor}</strong> <span className={failed ? 'text-danger' : ''}>{text}</span>{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l.recordIds)}</span></>}</p>
             <time dateTime={new Date(l.at).toISOString()} title={new Date(l.at).toLocaleString()} className="shrink-0 pt-px text-[0.9rem] text-ink2 tabular-nums">{new Date(l.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
           </li>
@@ -116,7 +116,7 @@ export function ActivityGrid({ counts, wide }: { counts: AuditCount[]; wide?: bo
   }, [counts])
   const sum = (day: string) => [...(byDay.get(day)?.values() ?? [])].reduce((a, b) => a + b, 0)
   const shade = (n: number) => (n ? [34, 56, 78, 100][Math.min(3, Math.ceil((n / top) * 4) - 1)]! : 0)
-  const fill = (n: number) => ({ background: shade(n) ? `color-mix(in oklab, var(--c-accent) ${shade(n)}%, var(--c-track))` : 'var(--c-track)' })
+  const fill = (n: number) => ({ background: shade(n) ? `color-mix(in oklab, var(--c-mark) ${shade(n)}%, var(--c-track))` : 'var(--c-track)' })
   const who = over && [...(byDay.get(over) ?? [])].map(([a, n]) => `${a} ${n}`).join(', ')
   return (
     <div className={wide ? 'grid items-center gap-x-10 lg:grid-cols-[1fr_320px]' : undefined}>
@@ -137,8 +137,8 @@ export function ActivityGrid({ counts, wide }: { counts: AuditCount[]; wide?: bo
       <ul className="mt-4 space-y-2">
         {actors.slice(0, 4).map(([name, n]) => (
           <li key={name} className="grid grid-cols-[minmax(0,9rem)_1fr_3rem] items-center gap-3">
-            <span className="flex min-w-0 items-center gap-2">{isTool(name) ? <Bot size={16} className="shrink-0 text-accent" /> : <User size={16} className="shrink-0 text-ink2" />}<span className="truncate">{name}</span></span>
-            <span className="h-2 rounded-full bg-track"><span className="block h-full rounded-full bg-accent" style={{ width: `${(n / actors[0]![1]) * 100}%` }} /></span>
+            <span className="flex min-w-0 items-center gap-2">{isTool(name) ? <Bot size={16} className="shrink-0 text-accent-ink" /> : <User size={16} className="shrink-0 text-ink2" />}<span className="truncate">{name}</span></span>
+            <span className="h-2 rounded-full bg-track"><span className="block h-full rounded-full bg-mark" style={{ width: `${(n / actors[0]![1]) * 100}%` }} /></span>
             <span className="text-right tabular-nums">{n.toLocaleString('en')}</span>
           </li>
         ))}

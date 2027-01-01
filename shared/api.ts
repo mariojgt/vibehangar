@@ -24,7 +24,7 @@ export interface Scopes {
   secrets: SecretsScope
 }
 export interface Status {
-  app: 'app-tracker'
+  app: 'vibehangar'
   version: string
   initialized: boolean
   kdf?: KdfParams
@@ -110,7 +110,7 @@ export class Api {
         },
       })
     } catch {
-      throw new ApiError(0, `Could not reach App Tracker${this.base ? ` at ${this.base}` : ''}. Is the server running?`)
+      throw new ApiError(0, `Could not reach Vibehangar${this.base ? ` at ${this.base}` : ''}. Is the server running?`)
     }
     if (!res.ok) {
       const msg = await res.json().then((j: { error?: string }) => j.error, () => undefined)

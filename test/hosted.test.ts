@@ -16,7 +16,7 @@ import { Vault } from '../shared/vault.ts'
 import { cli, startServer } from './helpers.ts'
 
 async function startHosted(signups: Signups, maxMb = 50) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'app-tracker-hosted-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-hosted-'))
   const app = createHosted({ dataDir, signups, maxBytes: maxMb * 1024 * 1024 })
   const server = createServer(app.handler)
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -53,7 +53,7 @@ test('two people on one server cannot reach each other', async () => {
     const token = await createToken(ben, 'CLI', { write: true, secrets: 'use' }, null)
     assert.equal((await Vault.fromToken(`${h.url}/v/ben-2`, token)).data.apps.length, 1)
     await assert.rejects(Vault.fromToken(`${h.url}/v/ana`, token), /not valid/)
-    const out = await cli(['apps'], { APP_TRACKER_URL: `${h.url}/v/ben-2`, APP_TRACKER_TOKEN: token })
+    const out = await cli(['apps'], { VIBEHANGAR_URL: `${h.url}/v/ben-2`, VIBEHANGAR_TOKEN: token })
     assert.match(out.out, /Shop/)
 
     const s = await new Api(`${h.url}/v/ana`).json<Status>('GET', '/status')
@@ -122,13 +122,13 @@ test('a vault has a size limit, can be deleted by its owner, and unused names ar
   }
 })
 
-test('a private App Tracker has no way to delete the vault, and opens one made by the first version', async () => {
+test('a private Vibehangar has no way to delete the vault, and opens one made by the first version', async () => {
   const s = await startServer()
   const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
   await assert.rejects(vault.api.json('DELETE', '/vault', { currentAuth: await passwordProof(vault, 'correct horse battery') }), /Not found/)
   await s.stop()
 
-  const dataDir = mkdtempSync(join(tmpdir(), 'app-tracker-old-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-old-'))
   const old = new DatabaseSync(join(dataDir, 'vault.db'))
   old.exec(`CREATE TABLE records (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, seq INTEGER NOT NULL, deleted INTEGER NOT NULL, meta TEXT NOT NULL, secret TEXT, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL) STRICT; PRAGMA user_version = 1;`)
   old.close()

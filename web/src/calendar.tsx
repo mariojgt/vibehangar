@@ -45,7 +45,7 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
           const shown = full === day || list.length <= 2 ? list : list.slice(0, 1)
           return (
             <li key={day} aria-label={showDay(day, { month: 'long', day: 'numeric' })} style={i ? undefined : { gridColumnStart: lead + 1 }} className={cx('min-h-[46px] min-w-0 rounded-lg p-1 sm:min-h-[84px]', day === today ? 'bg-soft' : 'bg-sunken/70', day < today && 'text-ink2')}>
-              <span className={cx('block px-1 text-[0.9rem] leading-6 tabular-nums', day === today && 'font-semibold text-accent')}>{Number(day.slice(8))}</span>
+              <span className={cx('block px-1 text-[0.9rem] leading-6 tabular-nums', day === today && 'font-semibold text-accent-ink')}>{Number(day.slice(8))}</span>
               <div className="hidden space-y-1 sm:block">{shown.map(chip)}{shown.length < list.length && <button type="button" onClick={() => setFull(day)} className="h-6 w-full rounded-md px-1.5 text-left text-[0.84rem] text-ink2 hover:bg-ink/6">{list.length - shown.length} more</button>}</div>
               <div aria-hidden className="flex gap-0.5 px-1 sm:hidden">{list.slice(0, 3).map((e, n) => <span key={n} className={cx('size-1.5 rounded-full bg-current', e.urgent ? 'text-warn' : DATE_TYPE[e.type].tone)} />)}</div>
             </li>

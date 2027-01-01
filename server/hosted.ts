@@ -8,7 +8,7 @@ import { answer, bad, brake, clientIp, HttpError, loadStatic, readJson, sendJson
 
 /**
  * One server for many people. Each vault keeps its own database file, password, tokens and log under /v/<name>/,
- * and is served by the same code as a private App Tracker. Nobody here, the operator included, can read a vault.
+ * and is served by the same code as a private Vibehangar. Nobody here, the operator included, can read a vault.
  */
 
 export type Signups = 'open' | 'invite' | 'closed'
@@ -134,7 +134,7 @@ export function createHosted(o: HostedOptions) {
     if (!url.pathname.startsWith('/api/')) return sendStatic(req, res, url.pathname, statics, o.cliFile)
     const route = `${req.method} ${url.pathname.slice(4)}`
     if (route === 'GET /health') return sendJson(res, 200, { ok: true })
-    if (route === 'GET /status') return sendJson(res, 200, { app: 'app-tracker', version: VERSION, initialized: false, hosted: { signups: o.signups } } satisfies Status)
+    if (route === 'GET /status') return sendJson(res, 200, { app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups: o.signups } } satisfies Status)
     if (route === 'POST /vaults') return sendJson(res, 200, await create(await readJson(req, 10000), clientIp(req, o.trustProxy)))
     throw new HttpError(404, 'Not found.')
   })

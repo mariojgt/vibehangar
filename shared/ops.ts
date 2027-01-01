@@ -111,7 +111,7 @@ export async function readVariables(vault: Vault, environmentId: string): Promis
 }
 
 export async function renderDotenv(vault: Vault, app: App, env: Rec<Environment>): Promise<string> {
-  return formatDotenv(await readVariables(vault, env.id), `${app.name}, ${env.name}. Written by App Tracker.`)
+  return formatDotenv(await readVariables(vault, env.id), `${app.name}, ${env.name}. Written by Vibehangar.`)
 }
 
 /** Deletes an app with everything that only belongs to it. Shared services and domains are unlinked. */

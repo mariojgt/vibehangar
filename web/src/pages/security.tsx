@@ -72,7 +72,7 @@ export function SecurityPage() {
         const n = alerts.filter((a) => a.level === l).length
         const { Icon, name, number } = LEVEL[l]
         return (
-          <button key={l} type="button" aria-pressed={level === l} onClick={() => setLevel(level === l ? 'all' : l)} className={cx('rounded-2xl bg-surface p-5 text-left shadow-card transition-shadow hover:shadow-card-hover', level === l && 'outline-2 outline-accent')}>
+          <button key={l} type="button" aria-pressed={level === l} onClick={() => setLevel(level === l ? 'all' : l)} className={cx('rounded-2xl bg-surface p-5 text-left shadow-card transition-shadow hover:shadow-card-hover', level === l && 'outline-2 outline-accent-ink')}>
             <span className="flex items-center gap-2 text-ink2"><Icon size={17} aria-hidden className={n ? number : 'text-ink3'} />{name}</span>
             <span className={cx('mt-1 block font-display text-[2.8rem] leading-none font-semibold tracking-[-0.04em]', n ? number : 'text-ink3')}>{n}</span>
           </button>
@@ -90,7 +90,7 @@ export function SecurityPage() {
         <Card title="Keys to replace" flush><KeyRows d={d} keys={keys} /></Card>
         <Card title="This vault" flush>
           <ul>{checks.map(([ok, title, text, to]) => (
-            <li key={title}><a href={`#/${to}`} className="flex gap-3 px-5 py-3 transition-colors hover:bg-ink/4"><span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', ok ? 'bg-soft text-accent' : 'bg-warn-soft text-warn')}>{ok ? <Check size={16} strokeWidth={2.4} aria-label="Fine" /> : <TriangleAlert size={16} aria-label="Look at this" />}</span><span className="min-w-0"><span className="block font-medium">{title}</span><span className="block text-[0.92rem] text-ink2">{text}</span></span></a></li>
+            <li key={title}><a href={`#/${to}`} className="flex gap-3 px-5 py-3 transition-colors hover:bg-ink/4"><span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', ok ? 'bg-good-soft text-good' : 'bg-warn-soft text-warn')}>{ok ? <Check size={16} strokeWidth={2.4} aria-label="Fine" /> : <TriangleAlert size={16} aria-label="Look at this" />}</span><span className="min-w-0"><span className="block font-medium">{title}</span><span className="block text-[0.92rem] text-ink2">{text}</span></span></a></li>
           ))}</ul>
         </Card>
       </div>
@@ -104,7 +104,7 @@ function KeyRows({ d, keys }: { d: Data; keys: ReturnType<typeof keyReview> }) {
     ...keys.shared.map((x) => ({ id: `s${x.key}${x.apps.map((a) => a.id)}`, name: x.key, text: `The same value in ${x.apps.map((a) => a.name).join(' and ')}`, app: x.apps[0]! })),
     ...keys.old.map((x) => ({ id: x.secret.id, name: x.secret.key, text: `${d.apps.find((a) => a.id === x.secret.appId)!.name}, ${d.environments.find((e) => e.id === x.secret.environmentId)?.name}. Not changed for ${plural(Math.floor(x.days / 30), 'month')}`, app: d.apps.find((a) => a.id === x.secret.appId)! })),
   ]
-  if (!rows.length) return <div className="flex gap-3 px-5 pb-4 text-ink2"><ShieldCheck size={20} aria-hidden className="shrink-0 text-accent" /><p>Nothing to replace. Keys show up here when they are older than six months or used in more than one app.</p></div>
+  if (!rows.length) return <div className="flex gap-3 px-5 pb-4 text-ink2"><ShieldCheck size={20} aria-hidden className="shrink-0 text-good" /><p>Nothing to replace. Keys show up here when they are older than six months or used in more than one app.</p></div>
   return (
     <>
       <ul>{(all ? rows : rows.slice(0, 6)).map((r) => (

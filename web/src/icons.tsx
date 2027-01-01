@@ -26,7 +26,7 @@ const ICONS: Record<string, { path: string; hex: string }> = {
 }
 
 /** The provider's own color, for cables. */
-export const brandHex = (id?: string): string => (id === 'aws' ? '#ff9900' : `#${(id && ICONS[id]?.hex) || '7d8a84'}`)
+export const brandHex = (id?: string): string => (id === 'aws' ? '#ff9900' : `#${(id && ICONS[id]?.hex) || '868c90'}`)
 
 /** Feeds a color to the .brand class, which makes it readable on the current surface. */
 export const brandVar = (hex: string) => ({ '--b': hex }) as CSSProperties

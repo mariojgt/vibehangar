@@ -38,7 +38,7 @@ const app = start()
 const server = tls ? createHttps({ cert: readFileSync(env.TLS_CERT_FILE!), key: readFileSync(env.TLS_KEY_FILE!) }, app.handler) : createHttp(app.handler)
 
 server.listen(port, host, () => {
-  console.log(`App Tracker is running at ${url}`)
+  console.log(`Vibehangar is running at ${url}`)
   const hello = app.hello()
   if (hello) console.log(hello)
 })

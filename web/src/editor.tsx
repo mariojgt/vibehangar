@@ -242,7 +242,7 @@ function AppPicker({ data, value, onChange }: { data: Data; value: string[]; onC
         {data.apps.map((a) => {
           const on = value.includes(a.id)
           return (
-            <button key={a.id} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== a.id) : [...value, a.id])} className={cx('flex h-9 items-center gap-2 rounded-lg pr-3 pl-1.5 font-medium transition-[background-color,box-shadow,color]', on ? 'bg-soft text-ink shadow-[0_0_0_1.5px_var(--c-accent)]' : 'text-ink2 shadow-card hover:text-ink')}>
+            <button key={a.id} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== a.id) : [...value, a.id])} className={cx('flex h-9 items-center gap-2 rounded-lg pr-3 pl-1.5 font-medium transition-[background-color,box-shadow,color]', on ? 'bg-soft text-ink shadow-[0_0_0_1.5px_var(--c-accent-ink)]' : 'text-ink2 shadow-card hover:text-ink')}>
               <AppIcon app={a} size={22} />{a.name}
             </button>
           )

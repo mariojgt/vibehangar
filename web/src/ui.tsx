@@ -58,7 +58,7 @@ export function Field({ label, hint, error, children, className }: { label: stri
     </div>
   )
 }
-const control = 'w-full rounded-lg bg-surface px-3 text-ink shadow-card transition-shadow placeholder:text-ink3/80 hover:shadow-card-hover focus:outline-2 focus:outline-offset-0 focus:outline-accent dark:bg-sunken'
+const control = 'w-full rounded-lg bg-surface px-3 text-ink shadow-card transition-shadow placeholder:text-ink3/80 hover:shadow-card-hover focus:outline-2 focus:outline-offset-0 focus:outline-accent-ink dark:bg-sunken'
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input id={useContext(LabelId)} autoComplete="off" spellCheck={false} className={cx(control, 'h-10', className)} {...p} />
 }
@@ -177,7 +177,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
       onClick={() => void copy(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1400)))}
     >
       <Copy size={15} className={cx('absolute transition-[opacity,scale,filter] duration-200', done && 'scale-25 opacity-0 blur-[4px]')} />
-      <Check size={16} className={cx('absolute text-accent transition-[opacity,scale,filter] duration-200', !done && 'scale-25 opacity-0 blur-[4px]')} />
+      <Check size={16} className={cx('absolute text-accent-ink transition-[opacity,scale,filter] duration-200', !done && 'scale-25 opacity-0 blur-[4px]')} />
     </button>
   )
 }
@@ -227,7 +227,7 @@ export function Page({ title, sub, actions, children }: { title: string; sub?: R
   )
 }
 export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'good' | 'warn' | 'bad' }) {
-  const tones = { plain: 'bg-ink/6 text-ink2', good: 'bg-soft text-accent', warn: 'bg-warn-soft text-warn', bad: 'bg-danger-soft text-danger' }
+  const tones = { plain: 'bg-ink/6 text-ink2', good: 'bg-good-soft text-good', warn: 'bg-warn-soft text-warn', bad: 'bg-danger-soft text-danger' }
   return <span className={cx('inline-flex h-6 items-center rounded-md px-2 font-sans text-[0.83rem] font-medium tracking-normal whitespace-nowrap', tones[tone])}>{children}</span>
 }
 export function Ext({ href, children, className }: { href?: string; children: ReactNode; className?: string }) {

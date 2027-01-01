@@ -36,16 +36,16 @@ flowchart TD
 ## Connected accounts
 
 - Tokens for GitHub, Vercel, Netlify, AWS and Sentry are stored in the secret slot, like the value of a variable.
-- The browser, command line or MCP server on your computer calls the provider directly. The App Tracker server never receives a token or an answer in readable form.
+- The browser, command line or MCP server on your computer calls the provider directly. The Vibehangar server never receives a token or an answer in readable form.
 - The web app's content policy allows requests to those providers' API addresses and nothing else, which also limits where injected code could send data.
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
-- App Tracker only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
+- Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
 
 ## AI tools on your computer
 
-- `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.app-tracker/http-key`, readable only by you.
-- `connect` writes the path of the program into the settings of your AI tools. The token stays in `~/.app-tracker/config.json`.
+- `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.vibehangar/http-key`, readable only by you.
+- `connect` writes the path of the program into the settings of your AI tools. The token stays in `~/.vibehangar/config.json`.
 - The log names the AI tool that made a change. The tool says its own name, so the name of the token is always shown next to it.
 
 ## Several vaults on one server
@@ -64,10 +64,10 @@ With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and
 ## What it does not protect against
 
 - **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. Run it on a machine you trust.
-- **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.app-tracker/config.json`.
+- **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.vibehangar/config.json`.
 - **A revoked token that already copied data.** Revoking stops access at once, but the vault keys stay the same. If a token was stolen together with a copy of the database, replace the secrets themselves.
 - **Old versions brought back by a hostile server.** It cannot read or forge records, but it could serve an older one.
 
 ## Reporting a problem
 
-Please use [private vulnerability reporting](https://github.com/mariojgt/app-tracker/security/advisories/new) instead of a public issue.
+Please use [private vulnerability reporting](https://github.com/mariojgt/vibehangar/security/advisories/new) instead of a public issue.

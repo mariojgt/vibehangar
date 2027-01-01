@@ -30,7 +30,7 @@ after(async () => {
 async function connect(scopes: Scopes, url = s.url) {
   const token = await createToken(owner, `agent ${scopes.secrets}`, scopes, null)
   const client = new Client({ name: 'test', version: '1' })
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { PATH: process.env.PATH!, APP_TRACKER_URL: url, APP_TRACKER_TOKEN: token, APP_TRACKER_HOME: project.root } }))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp'], env: { PATH: process.env.PATH!, VIBEHANGAR_URL: url, VIBEHANGAR_TOKEN: token, VIBEHANGAR_HOME: project.root } }))
   open.push(client)
   const used = new Set<string>()
   const seen: string[] = []

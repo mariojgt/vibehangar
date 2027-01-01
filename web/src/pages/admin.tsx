@@ -18,10 +18,10 @@ const SECRETS: Record<SecretsScope, { label: string; text: string }> = {
   reveal: { label: 'Show values', text: 'Values can appear in the AI conversation, which usually means they are sent to the AI provider.' },
 }
 
-const CLI = 'node ~/.app-tracker/cli.mjs'
+const CLI = 'node ~/.vibehangar/cli.mjs'
 /** Ways in for an AI that is not a program with MCP settings on this computer. */
 const WAYS: { id: string; name: string; text: ReactNode; code: string }[] = [
-  { id: 'chatgpt', name: 'ChatGPT on the web', text: <>ChatGPT in the browser cannot start programs here. OpenAI's <Ext href="https://developers.openai.com/api/docs/guides/secure-mcp-tunnels">Secure MCP Tunnel</Ext> connects it without putting App Tracker online. Follow that guide and use this as the MCP command, with the full path to your home folder.</>, code: 'node /Users/you/.app-tracker/cli.mjs mcp' },
+  { id: 'chatgpt', name: 'ChatGPT on the web', text: <>ChatGPT in the browser cannot start programs here. OpenAI's <Ext href="https://developers.openai.com/api/docs/guides/secure-mcp-tunnels">Secure MCP Tunnel</Ext> connects it without putting Vibehangar online. Follow that guide and use this as the MCP command, with the full path to your home folder.</>, code: 'node /Users/you/.vibehangar/cli.mjs mcp' },
   { id: 'http', name: 'n8n, Open WebUI, Docker', text: 'For tools that connect to an address. It prints the address and a key, answers only programs on this computer, and runs until you stop it.', code: `${CLI} mcp --http` },
   { id: 'shell', name: 'No MCP support', text: 'Any AI that can run commands has the same tools. Tell it to run the first line to see them.', code: `${CLI} tools\n${CLI} call get_app '{"app": "my-app"}'` },
 ]
@@ -30,7 +30,7 @@ function ChooseAi() {
   const ai = CLIENTS.find((c) => c.id === id)
   const way = WAYS.find((w) => w.id === id)
   const pick = (x: { id: string; name: string }, icon: ReactNode) => (
-    <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} className={cx('flex min-h-12 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left leading-tight font-medium transition-[background-color,box-shadow]', id === x.id ? 'bg-soft shadow-[inset_0_0_0_2px_var(--color-accent)]' : 'shadow-card hover:bg-ink/4')}>
+    <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} className={cx('flex min-h-12 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left leading-tight font-medium transition-[background-color,box-shadow]', id === x.id ? 'bg-soft shadow-[inset_0_0_0_2px_var(--color-accent-ink)]' : 'shadow-card hover:bg-ink/4')}>
       {icon}<span className="min-w-0 text-[0.94rem]">{x.name}</span>
     </button>
   )
@@ -44,7 +44,7 @@ function ChooseAi() {
         <div aria-live="polite">
           <h3 className="mb-2 font-display text-[1.2rem] font-semibold tracking-[-0.01em]">{(ai ?? way)!.name}</h3>
           {ai && <>
-            <p className="mb-2 text-ink2">{ai.files || ai.id === 'claude-code' ? 'This adds App Tracker to its settings and keeps everything else in them.' : 'This prints what to paste, with the right paths for your computer.'}</p>
+            <p className="mb-2 text-ink2">{ai.files || ai.id === 'claude-code' ? 'This adds Vibehangar to its settings and keeps everything else in them.' : 'This prints what to paste, with the right paths for your computer.'}</p>
             <CodeBlock wrap code={`${CLI} connect ${ai.id}`} />
             <p className="mt-3 text-ink2">{ai.then}</p>
           </>}
@@ -68,7 +68,7 @@ export function ConnectPage() {
     reload()
   }
   return (
-    <Page title="Connect AI" sub="Your AI tools read and update App Tracker through a small program on your computer. It decrypts there, so the server still only sees encrypted data.">
+    <Page title="Connect AI" sub="Your AI tools read and update Vibehangar through a small program on your computer. It decrypts there, so the server still only sees encrypted data.">
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="1. Create a token">
           <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void add())}>
@@ -83,15 +83,15 @@ export function ConnectPage() {
         </Card>
         <Card title="2. Sign in on your computer">
           <p className="mb-3 text-ink2">This gets the program and asks for the token. It needs Node 22 or newer.</p>
-          <CodeBlock wrap code={`mkdir -p ~/.app-tracker\ncurl -fsSL ${url}/cli.mjs -o ~/.app-tracker/cli.mjs\nnode ~/.app-tracker/cli.mjs login ${url}`} />
+          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs\nnode ~/.vibehangar/cli.mjs login ${url}`} />
           <p className="mt-4 mb-2 text-ink2">Then connect every AI tool it finds on this computer, or choose one below.</p>
           <CodeBlock wrap code={`${CLI} connect --all`} />
         </Card>
       </div>
       <ChooseAi />
       <Card title="4. Bring in your apps">
-        <p className="mb-3 max-w-[75ch] text-ink2">Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with App Tracker, show me what you found, then save it."</strong> Or use the command line. The first command only looks, the second one saves.</p>
-        <CodeBlock wrap code={'node ~/.app-tracker/cli.mjs scan ~/code\nnode ~/.app-tracker/cli.mjs scan ~/code --save'} />
+        <p className="mb-3 max-w-[75ch] text-ink2">Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with Vibehangar, show me what you found, then save it."</strong> Or use the command line. The first command only looks, the second one saves.</p>
+        <CodeBlock wrap code={'node ~/.vibehangar/cli.mjs scan ~/code\nnode ~/.vibehangar/cli.mjs scan ~/code --save'} />
       </Card>
       <Card title="Tokens" flush>
         {tokens?.length ? <ul>{tokens.map((t) => {
@@ -186,7 +186,7 @@ export function SettingsPage() {
     setBusy(false)
   }
   const backup = () => act(async (v) => {
-    download(`app-tracker-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await v.api.json('GET', '/backup')), 'application/json')
+    download(`vibehangar-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await v.api.json('GET', '/backup')), 'application/json')
     await v.commit([{ id: 'settings', put: { ...v.data.settings, lastBackupAt: Date.now() } }])
   }, 'Backup downloaded')
 
@@ -195,14 +195,14 @@ export function SettingsPage() {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           <Card title="Backup">
-            <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty App Tracker and choose "Restore from a backup file". You need your master password.</p>
+            <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty Vibehangar and choose "Restore from a backup file". You need your master password.</p>
             <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={Download} onClick={() => void backup()}>Download backup</Button><p className="text-ink2">{s.lastBackupAt ? `Last one ${ago(s.lastBackupAt)}` : 'No backup yet'}</p></div>
           </Card>
           <Card title="Currency">
             <div className="space-y-4">
               <Field label="Main currency" hint={s.currency !== 'USD' || used.length ? 'Check the rates below after changing this.' : undefined}><Select value={s.currency} onChange={(e) => void saveSettings({ currency: e.target.value, rates: {} }, 'Saved')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
               {used.map((c) => <Rate key={`${s.currency}${c}`} from={c} to={s.currency} value={s.rates[c]} onSave={(n) => void saveSettings({ rates: { ...s.rates, [c]: n } }, 'Saved')} />)}
-              {used.length > 0 && <p className="text-[0.9rem] text-ink2">You set the rates yourself. App Tracker does not look them up.</p>}
+              {used.length > 0 && <p className="text-[0.9rem] text-ink2">You set the rates yourself. Vibehangar does not look them up.</p>}
             </div>
           </Card>
           <Card title="Look and lock">

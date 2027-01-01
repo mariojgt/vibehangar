@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertKdf, Box, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
+import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
@@ -34,7 +34,9 @@ test('keys wrapped for one holder do not open for another', async () => {
 test('tokens, recovery keys and password settings are checked', () => {
   const t = newToken()
   assert.deepEqual(parseToken(t.token), { id: t.id, secret: t.secret })
-  assert.throws(() => parseToken('apptrk_nope'))
+  assert.match(t.token, /^vhgr_/)
+  assert.deepEqual(parseToken(t.token.replace('vhgr_', 'apptrk_')), { id: t.id, secret: t.secret }, 'tokens from before the rename work')
+  assert.throws(() => parseToken('vhgr_nope'))
   const r = newRecoveryKey()
   assert.match(r, /^([A-HJ-NP-Z2-9]{4}-){7}[A-HJ-NP-Z2-9]{4}$/)
   assert.deepEqual(recoveryKeyBytes(r.toLowerCase().replaceAll('-', ' ')), recoveryKeyBytes(r))
@@ -152,4 +154,13 @@ test('the year ahead puts yearly prices in the month they renew', () => {
   assert.equal(months.find((m) => m.month === '2028-10')!.total, 60)
   assert.equal(months.reduce((n, m) => n + m.total, 0), 269)
   assert.deepEqual(undated, ['nodate'])
+})
+
+test('the keys are still the ones version 0.4 made, so its vaults open', async () => {
+  const seed = new Uint8Array(32).fill(7)
+  const made = await splitSecret(seed, 'password')
+  assert.equal(made.auth, 'EoQ5GZsSkkvJ13tnzm0YV6TE6UY84b3WWEgZKbYkxCM')
+  assert.equal(toB64(made.wrapKey), 'wGaGJOvhof8lJN6ipX8FL2xXfqtoNGUVt6zVd89qnbA')
+  assert.equal(await fingerprint(seed, 'sk_test'), 'g0gXq7Eof_KeAQLh')
+  assert.equal(fromUtf8(await new Box(seed).openBytes(fromB64('Mlc2vTYwa8ogYuLCrjgW3M5Fs1G7ykwGolqCb7fn6Tvq'), 'x')), 'hello')
 })

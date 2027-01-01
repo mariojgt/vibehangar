@@ -46,7 +46,7 @@ export function MoneyFlowChart({ d }: { d: Data }) {
   // Ribbons wear the color of the app, because every app has one and many brands are black.
   const tint = (id: string) => {
     const app = d.apps.find((a) => a.id === id)
-    return app ? appColor(app) : '#7d8a84'
+    return app ? appColor(app) : '#868c90'
   }
   const show = (n: number) => money(Math.round(n * 100) / 100, cur)
   const on = (x: { from: string; to: string }) => !over || ((!over.from || over.from === x.from) && (!over.to || over.to === x.to))
@@ -62,7 +62,7 @@ export function MoneyFlowChart({ d }: { d: Data }) {
         <div className="relative grid w-full grid-cols-[minmax(0,7.4rem)_1fr_minmax(0,7rem)] sm:grid-cols-[minmax(0,11rem)_1fr_minmax(0,10rem)]" style={{ height }}>
           <div className="relative">{left.map((n) => (
             <button key={n.id} type="button" {...hit({ from: n.id })} onClick={() => (n.provider ? edit(n.id) : go(n.id === 'domains' ? 'domains' : 'services'))} className={cx(label, 'left-0 pr-2', over && !ribbons.some((x) => x.from === n.id && on(x)) && 'opacity-35')} style={{ top: n.mid }}>
-              <span className="max-sm:hidden">{n.id === 'domains' ? <span className="grid size-7 place-items-center rounded-lg bg-soft text-accent"><Globe size={16} /></span> : <ProviderIcon id={n.provider} size={28} />}</span>
+              <span className="max-sm:hidden">{n.id === 'domains' ? <span className="grid size-7 place-items-center rounded-lg bg-soft text-accent-ink"><Globe size={16} /></span> : <ProviderIcon id={n.provider} size={28} />}</span>
               <span className="min-w-0"><span className="block truncate leading-tight font-medium">{n.name}</span><span className="block text-[0.87rem] leading-tight text-ink2 tabular-nums">{show(n.value)}</span></span>
             </button>
           ))}</div>

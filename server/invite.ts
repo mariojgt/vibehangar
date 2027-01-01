@@ -1,4 +1,4 @@
-/** Makes an invitation for a hosted App Tracker: node server/invite.ts [how many vaults] [days it works] */
+/** Makes an invitation for a hosted Vibehangar: node server/invite.ts [how many vaults] [days it works] */
 import { join } from 'node:path'
 import { createInvite } from './hosted.ts'
 

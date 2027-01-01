@@ -45,7 +45,7 @@ async function login(base: string, method: 'password' | 'recovery', auth: string
 
 export async function unlock(base: string, password: string): Promise<Vault> {
   const s = await getStatus(base)
-  if (!s.initialized) throw new Error('This App Tracker is not set up yet.')
+  if (!s.initialized) throw new Error('This Vibehangar is not set up yet.')
   const { auth, wrapKey } = await fromPassword(password, s.salt!, s.kdf!)
   return login(base, 'password', auth, wrapKey)
 }

@@ -1,4 +1,6 @@
-# App Tracker
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="web/public/logo-on-dark.svg"><img src="web/public/logo-on-light.svg" alt="Vibehangar" width="420"></picture></h1>
+
+Every app you've built, parked in one place.
 
 Keep track of every app you build: where the code is, where it runs, which services it uses, what is in its `.env`, whether the last release worked, when its domain expires and what it really costs. You edit it in a web app. Your AI tools read and update it over MCP.
 
@@ -16,7 +18,7 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 - **Reads your accounts.** Connect GitHub, Vercel, Netlify, AWS and Sentry to see releases, broken builds, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
-- **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in App Tracker. It does not measure visitors or uptime.
+- **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
@@ -36,7 +38,7 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 Needs Node 24 or newer. This starts a demo with made-up apps, and deletes it when you stop it.
 
 ```sh
-git clone https://github.com/mariojgt/app-tracker && cd app-tracker
+git clone https://github.com/mariojgt/vibehangar && cd vibehangar
 npm install && npm run build && npm run demo
 ```
 
@@ -45,9 +47,9 @@ npm install && npm run build && npm run demo
 ### Docker
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/mariojgt/app-tracker/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/mariojgt/vibehangar/main/compose.yaml
 docker compose up -d
-docker compose logs app-tracker
+docker compose logs vibehangar
 ```
 
 The log shows a link. Open it, choose a master password and save your recovery key.
@@ -70,10 +72,10 @@ npm install && npm run build && npm start
 Browsers only allow encryption on HTTPS or `localhost`, so a plain `http://192.168…` address will not work. [`compose.https.yaml`](compose.https.yaml) adds HTTPS with Caddy:
 
 ```sh
-DOMAIN=tracker.example.com docker compose -f compose.https.yaml up -d
+DOMAIN=hangar.example.com docker compose -f compose.https.yaml up -d
 ```
 
-It also explains how to do this on a home network without a public domain. Already have a reverse proxy? Point it at port 7420 and set `TRUST_PROXY=1`. Keep App Tracker on a private network or VPN rather than the open internet.
+It also explains how to do this on a home network without a public domain. Already have a reverse proxy? Point it at port 7420 and set `TRUST_PROXY=1`. Keep Vibehangar on a private network or VPN rather than the open internet.
 
 ### For several people
 
@@ -98,13 +100,13 @@ Projects are matched to your apps by repository, address or name, and new ones b
 Open **Connect AI** in the web app, create a token and run the commands it shows:
 
 ```sh
-mkdir -p ~/.app-tracker
-curl -fsSL http://localhost:7420/cli.mjs -o ~/.app-tracker/cli.mjs
-node ~/.app-tracker/cli.mjs login http://localhost:7420
-node ~/.app-tracker/cli.mjs connect --all
+mkdir -p ~/.vibehangar
+curl -fsSL http://localhost:7420/cli.mjs -o ~/.vibehangar/cli.mjs
+node ~/.vibehangar/cli.mjs login http://localhost:7420
+node ~/.vibehangar/cli.mjs connect --all
 ```
 
-The last one connects every AI tool it finds on your computer. It adds App Tracker to their settings, keeps everything else, and leaves a copy of the old file next to it. Use `connect cursor` for one tool, or `connect` to see the list.
+The last one connects every AI tool it finds on your computer. It adds Vibehangar to their settings, keeps everything else, and leaves a copy of the old file next to it. Use `connect cursor` for one tool, or `connect` to see the list.
 
 | AI tool | How |
 |---|---|
@@ -116,12 +118,12 @@ The last one connects every AI tool it finds on your computer. It adds App Track
 
 All of them can share one token. The activity log shows which tool made each change, such as "Cursor (My computer)".
 
-Then ask: *"Scan my projects folder with App Tracker, show me what you found, then save it."*
+Then ask: *"Scan my projects folder with Vibehangar, show me what you found, then save it."*
 
 To make your agent keep it up to date, add this to your `CLAUDE.md` or `AGENTS.md`:
 
 ```md
-Before working on a project, call get_app in App Tracker with the project folder.
+Before working on a project, call get_app in Vibehangar with the project folder.
 When you add a service, environment variable, domain or environment, record it there too.
 Get .env files with write_env_file. Never print secret values.
 ```
@@ -134,27 +136,36 @@ Each token has its own access level:
 | Use, without showing them | Also save values and write `.env` files. The tools return key names only. |
 | Show values | Also read values into the conversation, which usually sends them to the AI provider. |
 
-"Use, without showing them" keeps secrets out of the conversation by default, but it is not a wall. An agent that can read your files can open a `.env` it just wrote, and one that can run commands can read the token from `~/.app-tracker`. Use "No access" for agents you do not trust with your keys.
+"Use, without showing them" keeps secrets out of the conversation by default, but it is not a wall. An agent that can read your files can open a `.env` it just wrote, and one that can run commands can read the token from `~/.vibehangar`. Use "No access" for agents you do not trust with your keys.
 
 ## Command line
 
 ```
-node ~/.app-tracker/cli.mjs scan ~/code                       # look, save nothing
-node ~/.app-tracker/cli.mjs scan ~/code --save                # save it, encrypted
-node ~/.app-tracker/cli.mjs env pull my-app production        # write the .env file
-node ~/.app-tracker/cli.mjs env push my-app production        # save the .env file
-node ~/.app-tracker/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
-node ~/.app-tracker/cli.mjs check                             # what every app still needs
-node ~/.app-tracker/cli.mjs check my-app                      # the details, and whether this computer can run it
-node ~/.app-tracker/cli.mjs live                              # releases, builds, alerts and errors of each app
-node ~/.app-tracker/cli.mjs sync                              # read connected accounts again
+node ~/.vibehangar/cli.mjs scan ~/code                       # look, save nothing
+node ~/.vibehangar/cli.mjs scan ~/code --save                # save it, encrypted
+node ~/.vibehangar/cli.mjs env pull my-app production        # write the .env file
+node ~/.vibehangar/cli.mjs env push my-app production        # save the .env file
+node ~/.vibehangar/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
+node ~/.vibehangar/cli.mjs check                             # what every app still needs
+node ~/.vibehangar/cli.mjs check my-app                      # the details, and whether this computer can run it
+node ~/.vibehangar/cli.mjs live                              # releases, builds, alerts and errors of each app
+node ~/.vibehangar/cli.mjs sync                              # read connected accounts again
 ```
 
 It refuses to write secrets where git would commit them.
 
 ## Back it up
 
-**Settings > Download backup** gives you one encrypted file. To restore it, start an empty App Tracker and choose **Restore from a backup file**. Without your master password or recovery key nobody can open it, including you, so keep the recovery key somewhere else.
+**Settings > Download backup** gives you one encrypted file. To restore it, start an empty Vibehangar and choose **Restore from a backup file**. Without your master password or recovery key nobody can open it, including you, so keep the recovery key somewhere else.
+
+## Coming from App Tracker
+
+Vibehangar was called App Tracker until version 0.4. Your vault, password, recovery key, AI tokens and backups keep working.
+
+1. Download a backup under **Settings**.
+2. Replace `compose.yaml` with the new one, in the same folder or the same Portainer stack. Docker finds your vault by that name.
+3. Run `docker compose up -d --remove-orphans`, which also removes the old container. In Portainer, turn on **Prune services** when you update the stack.
+4. Run the commands under **Connect AI** again. AI tools that are already connected keep working until you do, and `connect --all` gives them the new name. If you allowed single tools by name, allow them again, because `mcp__app-tracker__` becomes `mcp__vibehangar__`.
 
 ## Settings
 
@@ -174,7 +185,7 @@ It refuses to write secrets where git would commit them.
 - Each vault has one owner. Several people cannot share one.
 - What an app needs is worked out from its code, so it can be wrong. Mark what does not apply, and it stays hidden.
 - Store versions come from your code, not from Google Play or the App Store.
-- App Tracker contacts other services only for accounts you connect, and only from your browser or computer. Other prices and all exchange rates are typed in by you.
+- Vibehangar contacts other services only for accounts you connect, and only from your browser or computer. Other prices and all exchange rates are typed in by you.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
 ## Tests

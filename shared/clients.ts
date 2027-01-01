@@ -1,4 +1,4 @@
-/** Every AI tool App Tracker knows how to connect to. Used by `connect` on the command line and by the web app. */
+/** Every AI tool Vibehangar knows how to connect to. Used by `connect` on the command line and by the web app. */
 export interface Launch {
   command: string
   args: string[]
@@ -62,7 +62,11 @@ export const findClient = (q: string): AiClient | undefined => {
   return CLIENTS.find((c) => c.id === (alias[t] ?? t))
 }
 
-const KEY = 'app-tracker'
+const KEY = 'vibehangar'
+/** The name from before the app was renamed. Connecting again replaces it, so a tool never has both. */
+export const OLD_KEY = 'app-tracker'
+/** Whether a settings file already has this server, and not just a path with the same word. */
+export const isIn = (text: string) => new RegExp(`"${KEY}"\\s*:|^\\[mcp_servers\\.(?:${KEY}|"${KEY}")\\]`, 'm').test(text)
 const nest = (path: string[], value: unknown): Json => path.reduceRight<unknown>((v, k) => ({ [k]: v }), value) as Json
 const word = (s: string) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
 const toml = (l: Launch) => `[mcp_servers.${KEY}]\ncommand = ${JSON.stringify(l.command)}\nargs = [${l.args.map((a) => JSON.stringify(a)).join(', ')}]\n`
@@ -71,13 +75,14 @@ const toml = (l: Launch) => `[mcp_servers.${KEY}]\ncommand = ${JSON.stringify(l.
 export function snippet(c: AiClient, l: Launch): string {
   if (c.format === 'command') return `claude mcp add --scope user ${KEY} -- ${[l.command, ...l.args].map(word).join(' ')}`
   if (c.format === 'toml') return toml(l)
-  if (c.format === 'yaml') return `extensions:\n  ${KEY}:\n    name: App Tracker\n    type: stdio\n    cmd: ${JSON.stringify(l.command)}\n    args: ${JSON.stringify(l.args)}\n    enabled: true\n    timeout: 300\n`
+  if (c.format === 'yaml') return `extensions:\n  ${KEY}:\n    name: Vibehangar\n    type: stdio\n    cmd: ${JSON.stringify(l.command)}\n    args: ${JSON.stringify(l.args)}\n    enabled: true\n    timeout: 300\n`
   return JSON.stringify(nest([...c.at!, KEY], c.entry!(l)), null, 2)
 }
 
-/** Adds App Tracker to the text of a settings file and keeps the rest. Null when the file cannot be changed safely, such as JSON with comments. */
+/** Adds Vibehangar to the text of a settings file and keeps the rest. Null when the file cannot be changed safely, such as JSON with comments. */
 export function addTo(c: AiClient, text: string, l: Launch): string | null {
   if (c.format === 'toml') {
+    if (!isIn(text)) text = text.replace(new RegExp(`^\\[mcp_servers\\.(?:${OLD_KEY}|"${OLD_KEY}")(?=[.\\]])`, 'gm'), `[mcp_servers.${KEY}`)
     const mine = new RegExp(`^\\[mcp_servers\\.(?:${KEY}|"${KEY}")\\][^\\S\\n]*\\n(?:(?!\\[).*(?:\\n|$))*`, 'm')
     if (mine.test(text)) return text.replace(mine, (old) => toml(l) + (/\n\s*\n$/.test(old) ? '\n' : ''))
     // Written inline, or as dotted keys: adding a table would break the file.
@@ -100,6 +105,7 @@ export function addTo(c: AiClient, text: string, l: Launch): string | null {
     if (!isObject(next)) return null
     at = next
   }
+  delete at[OLD_KEY]
   at[KEY] = c.entry!(l)
   return JSON.stringify(root, null, /\n([ \t]+)"/.exec(text)?.[1] ?? 2) + '\n'
 }

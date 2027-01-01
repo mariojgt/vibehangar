@@ -3,7 +3,7 @@ import { repoUrl } from './model.ts'
 
 /**
  * Reads accounts at other providers. This runs where the vault is unlocked (the browser, the CLI or the MCP server)
- * and talks to the provider directly, so the App Tracker server never sees a token. Nothing here changes anything there.
+ * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
 export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', vercel: 'Vercel', netlify: 'Netlify', aws: 'AWS', sentry: 'Sentry' }

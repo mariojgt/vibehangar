@@ -21,7 +21,7 @@ let dir: string
 before(async () => {
   s = await startServer()
   owner = (await createVault(s.url, 'test-code', 'pw')).vault
-  dir = join(mkdtempSync(join(tmpdir(), 'app-tracker-')), 'shop')
+  dir = join(mkdtempSync(join(tmpdir(), 'vibehangar-')), 'shop')
   mkdirSync(join(dir, 'android'), { recursive: true })
   execFileSync('git', ['init', '-q', dir])
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://me:ghp_leak@github.com/me/shop.git'])

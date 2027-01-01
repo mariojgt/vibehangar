@@ -118,7 +118,7 @@ test('the page may only talk to the providers it knows', async () => {
 
 test('a shared server: an invitation makes a separate vault with its own address, and its owner can delete it', async () => {
   const ui = await startUi()
-  const dataDir = mkdtempSync(join(tmpdir(), 'app-tracker-hosted-ui-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-hosted-ui-'))
   const app = createHosted({ dataDir, signups: 'invite', maxBytes: 50e6, webDir: join(dist, 'web'), cliFile: join(dist, 'cli.mjs') })
   const server = createServer(app.handler)
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -134,7 +134,7 @@ test('a shared server: an invitation makes a separate vault with its own address
     await p.getByLabel('Repeat password').fill('a long enough password')
     await p.getByRole('button', { name: 'Create vault' }).click()
     await p.getByLabel('I saved it somewhere safe').check()
-    await p.getByRole('button', { name: 'Open App Tracker' }).click()
+    await p.getByRole('button', { name: 'Open Vibehangar' }).click()
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
     await open(p, '/connect')
     await p.getByText(`login ${url}/v/ana-apps`).waitFor()

@@ -16,7 +16,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
     <main className="grid min-h-dvh lg:grid-cols-[minmax(460px,5fr)_6fr]">
       <div className="grid place-items-center px-5 py-10">
       <div className="rise w-full max-w-[420px]">
-        <img src="./icon.svg" alt="" width={48} height={48} className="mb-6" />
+        <img src="./app-icon.svg" alt="" width={56} height={56} className="mb-6" />
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
@@ -32,7 +32,7 @@ const ART: [provider: string, x: number, y: number][] = [
   ['stripe', 540, 380], ['google-play', 350, 452], ['firebase', 500, 524], ['hetzner', 300, 596],
 ]
 const HUB = { x: 90, y: 360 }
-/** Decoration for the locked screens: every service on one board, wired to one lock. Shows nothing from the vault. */
+/** Decoration for the locked screens: every service on one board, wired to one hangar. Shows nothing from the vault. */
 function PatchArt() {
   return (
     <div aria-hidden data-theme="dark" className="board dots relative hidden overflow-hidden lg:block">
@@ -44,7 +44,7 @@ function PatchArt() {
           })}
         </svg>
         {ART.map(([id, x, y], i) => <span key={id} className="appear absolute" style={{ left: x, top: y, animationDelay: `${i * 60}ms` }}><ProviderIcon id={id} size={56} /></span>)}
-        <span className="absolute grid size-[92px] place-items-center rounded-3xl bg-accent text-on-accent" style={{ left: HUB.x - 46, top: HUB.y - 46 }}><LockKeyhole size={42} strokeWidth={1.9} /></span>
+        <img src="./mark.svg" alt="" width={148} height={148} className="absolute max-w-none" style={{ left: HUB.x - 102, top: HUB.y - 74 }} />
       </div>
     </div>
   )
@@ -58,7 +58,7 @@ export function Gate() {
   useEffect(() => void load(), [])
 
   if (!window.isSecureContext)
-    return <Frame title="This address needs HTTPS" intro="Browsers only allow encryption on HTTPS or localhost. Put App Tracker behind HTTPS (the README shows how, with Caddy or your own certificate), or open it as http://localhost on the machine it runs on."><></></Frame>
+    return <Frame title="This address needs HTTPS" intro="Browsers only allow encryption on HTTPS or localhost. Put Vibehangar behind HTTPS (the README shows how, with Caddy or your own certificate), or open it as http://localhost on the machine it runs on."><></></Frame>
   if (error) return <Frame title="Cannot reach the server" intro={error}><Button look="primary" onClick={() => void load()}>Try again</Button></Frame>
   if (!status) return null
   if (status.hosted && 'signups' in status.hosted) return <Front signups={status.hosted.signups} invite={route[0] === 'new' ? route[1] : undefined} />
@@ -111,7 +111,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
         {error && <p role="alert" className="text-danger">{error}</p>}
         <Button type="submit" look="primary" busy={busy} className="w-full">Create vault</Button>
       </form>
-      <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent hover:text-ink">
+      <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent-ink hover:text-ink">
         Restore from a backup file instead
         <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
       </label>
@@ -154,7 +154,7 @@ export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
         <code className="flex-1 font-mono text-[1rem] leading-relaxed [word-spacing:0.1em]">{recoveryKey.replace(/-/g, '- ').trim()}</code>
         <CopyButton text={recoveryKey} label="Copy recovery key" />
       </div>
-      <Button icon={Download} className="mt-3" onClick={() => download('app-tracker-recovery-key.txt', `App Tracker recovery key\n\n${recoveryKey}\n\nThis opens your vault if you forget the password. Keep it private and away from this computer.\n`, 'text/plain')}>Download as a file</Button>
+      <Button icon={Download} className="mt-3" onClick={() => download('vibehangar-recovery-key.txt', `Vibehangar recovery key\n\n${recoveryKey}\n\nThis opens your vault if you forget the password. Keep it private and away from this computer.\n`, 'text/plain')}>Download as a file</Button>
     </>
   )
 }
@@ -168,7 +168,7 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-[18px] accent-(--c-accent)" />
         I saved it somewhere safe
       </label>
-      <Button look="primary" disabled={!saved} className="mt-3 w-full" onClick={onDone}>Open App Tracker</Button>
+      <Button look="primary" disabled={!saved} className="mt-3 w-full" onClick={onDone}>Open Vibehangar</Button>
     </Frame>
   )
 }
@@ -184,7 +184,7 @@ function Unlock({ name }: { name?: string }) {
   if (recovered) return <NewPassword vault={recovered} />
   const recovery = mode === 'recovery'
   return (
-    <Frame title={recovery ? 'Use your recovery key' : name ? `Unlock ${name}` : 'Unlock App Tracker'} intro={recovery ? 'You will choose a new password next.' : undefined}>
+    <Frame title={recovery ? 'Use your recovery key' : name ? `Unlock ${name}` : 'Unlock Vibehangar'} intro={recovery ? 'You will choose a new password next.' : undefined}>
       <form onSubmit={submit} className="space-y-4">
         <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { addTo, CLIENTS, snippet, type AiClient, type Launch } from '../shared/clients.ts'
+import { addTo, CLIENTS, isIn, OLD_KEY, snippet, type AiClient, type Launch } from '../shared/clients.ts'
 
 /**
  * How an AI tool starts this program. Apps opened from the dock do not know the shell's PATH, so both paths are full.
@@ -26,7 +26,7 @@ export function settingsFile(c: AiClient): string | undefined {
 const claude = (...args: string[]) => execFileSync('claude', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, shell: process.platform === 'win32' })
 
 export type State = 'connected' | 'found' | 'missing'
-/** Whether the tool is on this computer, and whether it already starts App Tracker. */
+/** Whether the tool is on this computer, and whether it already starts Vibehangar. */
 export function stateOf(c: AiClient): State {
   if (c.id === 'claude-code') {
     try {
@@ -35,7 +35,7 @@ export function stateOf(c: AiClient): State {
       return 'missing'
     }
     try {
-      claude('mcp', 'get', 'app-tracker')
+      claude('mcp', 'get', 'vibehangar')
       return 'connected'
     } catch {
       return 'found'
@@ -43,7 +43,7 @@ export function stateOf(c: AiClient): State {
   }
   const file = settingsFile(c)
   if (!file) return 'missing'
-  if (existsSync(file) && /app-tracker/.test(readFileSync(file, 'utf8'))) return 'connected'
+  if (existsSync(file) && isIn(readFileSync(file, 'utf8'))) return 'connected'
   return existsSync(dirname(file)) ? 'found' : 'missing'
 }
 
@@ -59,7 +59,12 @@ export function connectTo(c: AiClient, l: Launch): Connected {
     const state = stateOf(c)
     if (state === 'missing') return byHand('The claude command was not found. Run this where you use Claude Code:')
     if (state === 'connected') return { done: true, message: `${c.name} is already connected.` }
-    claude('mcp', 'add', '--scope', 'user', 'app-tracker', '--', l.command, ...l.args)
+    claude('mcp', 'add', '--scope', 'user', 'vibehangar', '--', l.command, ...l.args)
+    try {
+      claude('mcp', 'remove', '--scope', 'user', OLD_KEY)
+    } catch {
+      // It was never connected under the old name.
+    }
     return { done: true, message: `Connected ${c.name}. ${c.then}` }
   }
   const file = settingsFile(c)
@@ -69,7 +74,7 @@ export function connectTo(c: AiClient, l: Launch): Connected {
   if (text === null) return byHand(`${file} has comments or a layout this program does not change. Add this to it yourself:`)
   if (text === old) return { done: true, message: `${c.name} is already connected.` }
   mkdirSync(dirname(file), { recursive: true })
-  const backup = `${file}.before-app-tracker`
+  const backup = `${file}.before-vibehangar`
   const kept = !!old && !existsSync(backup)
   if (kept) copyFileSync(file, backup)
   writeFileSync(file, text, old ? {} : { mode: 0o600 })

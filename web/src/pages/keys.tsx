@@ -114,7 +114,7 @@ export function KeysPage() {
           <div className="flex flex-wrap gap-2">
             <label className="relative min-w-[15rem] flex-1">
               <Search size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink3" aria-hidden />
-              <input type="search" autoFocus aria-label="Find a key, file or login" placeholder="Find a key, file, login or app" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 w-full rounded-lg bg-surface pr-3.5 pl-11 shadow-card outline-accent focus:outline-2" />
+              <input type="search" autoFocus aria-label="Find a key, file or login" placeholder="Find a key, file, login or app" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 w-full rounded-lg bg-surface pr-3.5 pl-11 shadow-card outline-accent-ink focus:outline-2" />
             </label>
             <div className="w-full sm:w-56"><Select aria-label="App" value={appId} onChange={(e) => setAppId(e.target.value)} className="h-11"><option value="">All apps</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
           </div>

@@ -80,7 +80,7 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 JSON over HTTP under `/api`, with `Authorization: Bearer …`. You normally use it through the CLI or MCP, because whoever calls it has to do the encryption. To write your own client, import `Vault` from `shared/vault.ts`:
 
 ```ts
-const vault = await Vault.fromToken('http://localhost:7420', process.env.APP_TRACKER_TOKEN)
+const vault = await Vault.fromToken('http://localhost:7420', process.env.VIBEHANGAR_TOKEN)
 console.log(vault.data.apps.map((app) => app.name))
 ```
 

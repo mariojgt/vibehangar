@@ -15,7 +15,7 @@ let run: (...args: string[]) => ReturnType<typeof cli>
 
 /** Signs in with a new token and returns a function that runs commands as that token. */
 async function signIn(name: string, scopes: Scopes) {
-  const env = { APP_TRACKER_HOME: join(project.root, `home-${name}`) }
+  const env = { VIBEHANGAR_HOME: join(project.root, `home-${name}`) }
   const token = await createToken(owner, name, scopes, null)
   const r = await cli(['login', s.url], env, `${token}\n`)
   assert.equal(r.code, 0, r.err)
@@ -36,7 +36,7 @@ after(async () => {
 })
 
 test('help and version work without signing in, unknown commands fail', async () => {
-  const env = { APP_TRACKER_HOME: join(project.root, 'nobody') }
+  const env = { VIBEHANGAR_HOME: join(project.root, 'nobody') }
   const [help, version, bad, apps] = await Promise.all([cli(['--help'], env), cli(['--version'], env), cli(['nope'], env), cli(['apps'], env)])
   assert.match(help.out, /scan \[folder\] --save/)
   assert.match(version.out, /^\d+\.\d+\.\d+\n$/)
@@ -47,30 +47,30 @@ test('help and version work without signing in, unknown commands fail', async ()
 
 test('login keeps the token private and never prints it', async () => {
   const { env, token, login } = await signIn('private', { write: false, secrets: 'none' })
-  const file = join(env.APP_TRACKER_HOME, 'config.json')
+  const file = join(env.VIBEHANGAR_HOME, 'config.json')
   assert.match(login.out, /1 apps, read-only, secrets: none/)
   assert.ok(!(login.out + login.err).includes(token))
   assert.equal(statSync(file).mode & 0o777, 0o600)
-  assert.equal(statSync(env.APP_TRACKER_HOME).mode & 0o777, 0o700)
+  assert.equal(statSync(env.VIBEHANGAR_HOME).mode & 0o777, 0o700)
 })
 
 test('login refuses a wrong token and a server that is not there', async () => {
-  const env = { APP_TRACKER_HOME: join(project.root, 'wrong') }
+  const env = { VIBEHANGAR_HOME: join(project.root, 'wrong') }
   const [shape, unknown, gone] = await Promise.all([
     cli(['login', s.url], env, 'hello\n'),
     cli(['login', s.url], env, `apptrk_${'0'.repeat(20)}_${'A'.repeat(43)}\n`),
     cli(['login', 'http://127.0.0.1:9'], env, `apptrk_${'0'.repeat(20)}_${'A'.repeat(43)}\n`),
   ])
-  assert.match(shape.err, /does not look like an App Tracker token/)
+  assert.match(shape.err, /does not look like a Vibehangar token/)
   assert.match(unknown.err, /not valid/)
   assert.match(gone.err, /Is the server running\?/)
-  assert.ok(!existsSync(join(env.APP_TRACKER_HOME, 'config.json')))
+  assert.ok(!existsSync(join(env.VIBEHANGAR_HOME, 'config.json')))
 })
 
 test('scan only looks unless told to save, and prints names but no values', async () => {
   const other = fakeProject('lab')
   try {
-    const look = await cli(['scan', other.root], { APP_TRACKER_HOME: join(project.root, 'nobody') })
+    const look = await cli(['scan', other.root], { VIBEHANGAR_HOME: join(project.root, 'nobody') })
     assert.equal(look.code, 0, look.err)
     for (const word of ['lab  Next.js', 'https://github.com/me/lab', 'Stripe', 'lab.dev', 'STRIPE_SECRET_KEY', 'android/upload.jks', 'Not set      RESEND_API_KEY', 'Nothing was saved']) assert.ok(look.out.includes(word), word)
     for (const secret of [STRIPE, 'ghp_leak', 'KEYSTORE']) assert.ok(!look.out.includes(secret), secret)
@@ -158,4 +158,22 @@ test('scanning a folder of several projects finds each one', async () => {
   writeFileSync(join(root, 'node_modules/skip/package.json'), '{}')
   assert.match((await run('scan', root)).out, /3 projects\. Nothing was saved/)
   assert.match((await run('scan', join(root, 'node_modules'))).out, /1 project\./)
+})
+
+test('settings from before the app was renamed still work, and a new login moves them', async () => {
+  const home = join(project.root, 'renamed')
+  mkdirSync(join(home, '.app-tracker'), { recursive: true })
+  const env = { HOME: home, USERPROFILE: home }
+  const old = await createToken(owner, 'Old', { write: false, secrets: 'none' }, null)
+  writeFileSync(join(home, '.app-tracker/config.json'), JSON.stringify({ url: s.url, token: old.replace('vhgr_', 'apptrk_') }))
+  assert.equal((await cli(['status'], env)).code, 0)
+  assert.equal((await cli(['status'], { ...env, HOME: project.root, USERPROFILE: project.root, APP_TRACKER_URL: s.url, APP_TRACKER_TOKEN: old })).code, 0, 'the old variables')
+  assert.equal((await cli(['login', s.url], env, old + '\n')).code, 0)
+  assert.ok(existsSync(join(home, '.vibehangar/config.json')))
+})
+
+test('the server and the command line report the version of the package', async () => {
+  const { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8')) as { version: string }
+  assert.equal((await cli(['--version'], {})).out.trim(), version)
+  assert.equal(((await (await fetch(`${s.url}/api/status`)).json()) as { version: string }).version, version)
 })

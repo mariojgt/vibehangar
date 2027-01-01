@@ -13,9 +13,9 @@ import { ago, Button, cx } from './ui.tsx'
 
 export type Event = ReturnType<typeof liveEvents>[number]
 const RUN: Record<RunState | 'unknown', { Icon: LucideIcon; tone: string; deploy: string; check: string }> = {
-  ok: { Icon: CircleCheck, tone: 'text-accent', deploy: 'Released', check: 'Build passing' },
+  ok: { Icon: CircleCheck, tone: 'text-good', deploy: 'Released', check: 'Build passing' },
   failed: { Icon: CircleX, tone: 'text-danger', deploy: 'Release failed', check: 'Build broken' },
-  running: { Icon: LoaderCircle, tone: 'text-warn', deploy: 'Releasing', check: 'Build running' },
+  running: { Icon: LoaderCircle, tone: 'text-busy', deploy: 'Releasing', check: 'Build running' },
   stopped: { Icon: CircleSlash, tone: 'text-ink3', deploy: 'Stopped', check: 'Build stopped' },
   unknown: { Icon: CircleSlash, tone: 'text-ink3', deploy: 'No releases yet', check: 'No builds' },
 }
@@ -49,7 +49,7 @@ export function StateCard({ app, x }: { app: Rec<App>; x: AppLive }) {
       <span aria-hidden className={cx('absolute inset-x-0 top-0 h-1', x.state === 'failed' ? 'bg-danger' : 'bg-(--brand)')} />
       <span className="flex items-center gap-3">
         <AppIcon app={app} size={40} />
-        <span className="min-w-0 flex-1"><span className="block truncate font-display text-[1.2rem] leading-tight font-semibold tracking-[-0.015em]">{app.name}</span><AppState x={x} /></span>
+        <span className="min-w-0 flex-1"><span className="block truncate font-display text-[1.08rem] leading-tight font-semibold tracking-[-0.015em]">{app.name}</span><AppState x={x} /></span>
       </span>
       <span className="mt-4 mb-4 min-w-0">
         <span className="line-clamp-1">{run?.title ?? 'No release or build was reported yet'}</span>
@@ -121,7 +121,7 @@ export function Lanes({ d }: { d: Data }) {
     const lanes = [...by.values()].sort((a, b) => b.last - a.last).slice(0, 9).map((l) => ({ row: l.row, marks: Array.from({ length: columns }, (_, i) => (l.cells[i] ? describe(l.cells[i]) : null)) }))
     return { lanes, last: dayOf(Date.now()), total }
   }, [d, columns])
-  const look: Record<Mark['state'], string> = { ok: 'bg-accent text-on-accent', failed: 'bg-danger text-surface', error: 'bg-warn text-surface', running: 'bg-surface text-ink outline-2 outline-accent' }
+  const look: Record<Mark['state'], string> = { ok: 'bg-good text-surface', failed: 'bg-danger text-surface', error: 'bg-warn text-surface', running: 'bg-surface text-ink outline-2 outline-busy' }
   const labels = columns === 7 ? 7 : 14
   const columnsOf = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
   return (
@@ -133,7 +133,7 @@ export function Lanes({ d }: { d: Data }) {
         return (
           <div key={row.app?.id ?? row.key} className="grid h-12 grid-cols-[2.5rem_1fr] items-center gap-2 sm:grid-cols-[11rem_1fr]">
             <button type="button" onClick={to} className="flex h-10 min-w-0 items-center gap-2.5 text-left font-medium">{row.app ? <AppIcon app={row.app} size={28} /> : <ProviderIcon id={row.provider} size={28} />}<span className="truncate max-sm:sr-only">{name}</span></button>
-            <div className="brand relative grid h-full items-center" style={{ ...columnsOf, ...brandVar(row.app ? appColor(row.app) : '#7d8a84') }}>
+            <div className="brand relative grid h-full items-center" style={{ ...columnsOf, ...brandVar(row.app ? appColor(row.app) : '#868c90') }}>
               <span aria-hidden className="lane absolute inset-x-0 top-1/2 -mt-[1.5px] h-[3px] overflow-hidden rounded-full" style={{ animationDelay: `${l * 70}ms` }}><span className="spark absolute inset-0" style={{ animationDelay: `${-l * 1.3}s` }} /></span>
               {marks.map((m, i) => m && (
                 <button key={i} type="button" style={{ gridColumn: i + 1, animationDelay: `${200 + i * 20}ms` }} aria-label={`${name}, ${m.text}`} onClick={to} onPointerEnter={() => setOver(`${name}, ${m.text}`)} onFocus={() => setOver(`${name}, ${m.text}`)} onPointerLeave={() => setOver(null)} onBlur={() => setOver(null)} className="appear relative row-start-1 grid h-8 min-w-6 place-items-center">

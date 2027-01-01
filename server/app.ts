@@ -5,9 +5,10 @@ import type {
 } from '../shared/api.ts'
 import type { WrappedKeys } from '../shared/crypto.ts'
 import { Db } from './db.ts'
+import pkg from '../package.json' with { type: 'json' }
 import { answer, bad, brake, clientIp, HttpError, loadStatic, obj, readBody, readJson, sendJson, sendStatic, type Statics } from './http.ts'
 
-export const VERSION = '0.3.0'
+export const VERSION = pkg.version
 const MB = 1024 * 1024
 const MAX_FILE = 30 * MB
 const MAX_BACKUP = 1024 * MB
@@ -127,7 +128,7 @@ export function createApp(opts: Options) {
       const [id, secret] = m[2]!.split('.')
       const t = isId(id) ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', id) : undefined
       if (t && secret && same(sha(secret), t.auth_hash)) {
-        if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in App Tracker under Connect AI.')
+        if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in Vibehangar under Connect AI.')
         if (!t.last_used_at || Date.now() - t.last_used_at > 60000) db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', Date.now(), t.id)
         return { kind: 'token', name: nameInLog(t.name, req.headers['x-client']), scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
       }
@@ -153,7 +154,7 @@ export function createApp(opts: Options) {
   }
 
   const checkSetup = (req: IncomingMessage, code: unknown) => {
-    if (vault()) throw new HttpError(409, 'This App Tracker is already set up.')
+    if (vault()) throw new HttpError(409, 'This Vibehangar is already set up.')
     const ip = ipOf(req)
     guard(ip)
     if (typeof code !== 'string' || !same(code.trim(), setupCode)) {
@@ -228,7 +229,7 @@ export function createApp(opts: Options) {
     if (route === 'GET /health') return { ok: true }
     if (route === 'GET /status') {
       const v = vault()
-      const s: Status = { app: 'app-tracker', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
+      const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
       if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt })
       return s
     }
@@ -249,7 +250,7 @@ export function createApp(opts: Options) {
     if (route === 'POST /login') {
       const b = await readJson(req)
       const v = vault()
-      if (!v) throw new HttpError(409, 'This App Tracker is not set up yet.')
+      if (!v) throw new HttpError(409, 'This Vibehangar is not set up yet.')
       guard(ip)
       const recovery = b.method === 'recovery'
       if (!same(sha(auth(b.auth)), recovery ? v.recovery_hash : v.password_hash)) {
@@ -441,7 +442,7 @@ export function createApp(opts: Options) {
     if (route === 'GET /backup') {
       audit('You', 'backup.downloaded')
       return {
-        format: 'app-tracker-backup',
+        format: 'vibehangar-backup',
         version: 1,
         exportedAt: new Date().toISOString(),
         vault: vault(),
@@ -456,8 +457,9 @@ export function createApp(opts: Options) {
   }
 
   function restoreBackup(b: Record<string, unknown>) {
-    if (b.format !== 'app-tracker-backup' || b.version !== 1 || ![b.tokens, b.records, b.files].every(Array.isArray))
-      throw bad('That is not an App Tracker backup.')
+    // The second name is from before the app was renamed.
+    if (!['vibehangar-backup', 'app-tracker-backup'].includes(b.format as string) || b.version !== 1 || ![b.tokens, b.records, b.files].every(Array.isArray))
+      throw bad('That is not a Vibehangar backup.')
     const v = obj(b.vault) as unknown as VaultRow
     const text = (x: unknown): string => {
       if (typeof x !== 'string') throw bad('The backup is damaged.')

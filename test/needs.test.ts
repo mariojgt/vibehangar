@@ -147,6 +147,6 @@ test('saving, checking and finding projects on this computer', async (t) => {
   const other = project(t, { 'one/package.json': '{}' })
   assert.deepEqual(projectsIn(vault.data, other).map((p) => [p.name, p.app]), [['one', undefined]])
   assert.equal(projectsIn(vault.data, dir)[0]!.app?.id, saved.id)
-  const help = await cli(['--help'], { APP_TRACKER_HOME: join(dir, 'nobody') })
+  const help = await cli(['--help'], { VIBEHANGAR_HOME: join(dir, 'nobody') })
   assert.match(help.out, /check \[app\]/)
 })

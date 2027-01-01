@@ -10,7 +10,7 @@ import { demo, open, startUi, unlock } from './browser.ts'
 
 test('a token made in the page connects the downloaded program, and the open page shows what the AI changes', async () => {
   const ui = await startUi()
-  const home = mkdtempSync(join(tmpdir(), 'app-tracker-home-'))
+  const home = mkdtempSync(join(tmpdir(), 'vibehangar-home-'))
   try {
     const { url } = await demo(ui)
     const p = await ui.page()
@@ -23,7 +23,7 @@ test('a token made in the page connects the downloaded program, and the open pag
     // The single file the server hands out, run from an empty folder: it must need nothing else.
     const program = join(home, 'cli.mjs')
     writeFileSync(program, Buffer.from(await (await fetch(`${url}/cli.mjs`)).arrayBuffer()))
-    const env = { PATH: process.env.PATH!, APP_TRACKER_HOME: home }
+    const env = { PATH: process.env.PATH!, VIBEHANGAR_HOME: home }
     const login = await cli(['login', url], env, `${token}\n`, program)
     assert.match(login.out, /5 apps, can edit, secrets: use/, login.err)
     const show = await cli(['run', 'tidewatch', 'production', '--', process.execPath, '-p', 'process.env.NEXT_PUBLIC_SITE_URL'], env, '', program)

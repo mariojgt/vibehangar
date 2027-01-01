@@ -45,7 +45,7 @@ function Shell() {
 
   const item = ([path, label, Icon]: (typeof NAV)[number]) => (
     <a key={path} href={`#/${path}`} aria-current={page === path ? 'page' : undefined} className={cx('flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium transition-colors md:h-9', page === path ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
-      <Icon size={18} strokeWidth={page === path ? 2.25 : 1.9} className={page === path ? 'text-accent' : ''} />{label}
+      <Icon size={18} strokeWidth={page === path ? 2.25 : 1.9} className={page === path ? 'text-accent-ink' : ''} />{label}
     </a>
   )
   const apps = d.apps.filter((a) => a.status !== 'archived')
@@ -78,7 +78,7 @@ function Shell() {
     </div>
   )
 }
-const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-display text-[1.15rem] font-semibold tracking-[-0.01em]"><img src="./icon.svg" alt="" width={26} height={26} />App Tracker</a>
+const Brand = () => <a href="#/" className="block w-fit"><img src="./logo-on-dark.svg" alt="Vibehangar" width={168} height={29} /></a>
 
 function view(r: string[]): ReactNode {
   switch (r[0]) {
@@ -144,7 +144,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
           // Without preventDefault the same key press would submit the form that opens.
           else if (e.key === 'Enter') (e.preventDefault(), pick(hits[at]))
         }}
-        className="h-11 w-full rounded-lg bg-sunken px-3.5 shadow-card outline-accent focus:outline-2"
+        className="h-11 w-full rounded-lg bg-sunken px-3.5 shadow-card outline-accent-ink focus:outline-2"
       />
       <ul ref={list} className="-mx-2 mt-2 h-[340px] overflow-y-auto">
         {hits.map((h, i) => (

@@ -26,9 +26,9 @@ test('first run, forgotten password, and moving to another server with a backup'
     await p.getByRole('heading', { name: 'Save your recovery key' }).waitFor()
     const key = (await p.locator('code').innerText()).replace(/\s/g, '')
     assert.match(key, /^([A-Z2-9]{4}-){7}[A-Z2-9]{4}$/)
-    assert.ok(await p.getByRole('button', { name: 'Open App Tracker' }).isDisabled())
+    assert.ok(await p.getByRole('button', { name: 'Open Vibehangar' }).isDisabled())
     await p.getByLabel('I saved it somewhere safe').check()
-    await p.getByRole('button', { name: 'Open App Tracker' }).click()
+    await p.getByRole('button', { name: 'Open Vibehangar' }).click()
 
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
     await p.getByRole('button', { name: 'Add app' }).click()
@@ -67,7 +67,7 @@ test('first run, forgotten password, and moving to another server with a backup'
     // The backup was made before that, so it opens with the first password.
     await p.goto(`${b.url}/#/setup/test-code`)
     await p.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: readFileSync(file) })
-    await p.getByRole('heading', { name: 'Unlock App Tracker' }).waitFor()
+    await p.getByRole('heading', { name: 'Unlock Vibehangar' }).waitFor()
     await p.getByLabel('Master password').fill('first password here')
     await p.keyboard.press('Enter')
     await p.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor()

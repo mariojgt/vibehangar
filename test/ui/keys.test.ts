@@ -62,7 +62,7 @@ test('every AI tool has its own instructions', async () => {
   await open(p, '/connect')
   for (const c of CLIENTS) {
     await p.getByRole('button', { name: c.name, exact: true }).click()
-    await p.getByText(`node ~/.app-tracker/cli.mjs connect ${c.id}`, { exact: true }).waitFor()
+    await p.getByText(`node ~/.vibehangar/cli.mjs connect ${c.id}`, { exact: true }).waitFor()
   }
   await p.getByRole('button', { name: 'n8n, Open WebUI, Docker' }).click()
   await p.getByText('mcp --http').waitFor()

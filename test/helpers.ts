@@ -29,7 +29,7 @@ export const STRIPE = 'sk_live_do_not_leak_me_1234'
 
 /** A project folder with everything the scanner looks for. `root` is its parent. */
 export function fakeProject(name = 'shop'): { root: string; dir: string } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'app-tracker-')))
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'vibehangar-')))
   const dir = join(root, name)
   mkdirSync(join(dir, 'android'), { recursive: true })
   execFileSync('git', ['init', '-q', dir])

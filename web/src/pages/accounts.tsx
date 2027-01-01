@@ -19,7 +19,7 @@ export function AccountsPage() {
   const d = useData()
   const [form, setForm] = useState<{ provider: LinkProvider; existing?: Rec<Connection> } | null>(null)
   return (
-    <Page title="Accounts" sub="Connect the services you use, and App Tracker reads releases, builds, alerts, errors and real costs from them. It never changes anything there.">
+    <Page title="Accounts" sub="Connect the services you use, and Vibehangar reads releases, builds, alerts, errors and real costs from them. It never changes anything there.">
       {d.connections.length > 0 && <div className="grid gap-5 lg:grid-cols-2">{d.connections.map((c) => <AccountCard key={c.id} c={c} d={d} onToken={() => setForm({ provider: c.provider, existing: c })} />)}</div>}
       {d.live.some((l) => l.projects.length) && <Projects d={d} />}
       <Domains d={d} />
@@ -57,7 +57,7 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
         <Button look="quiet" small icon={RefreshCw} busy={busy} onClick={() => void refreshNow([c.id])}>Refresh</Button>
         <Button look="quiet" small icon={KeyRound} onClick={onToken}>Replace token</Button>
         <span className="flex-1" />
-        <ConfirmButton label="Disconnect" small icon={Trash2} question={`App Tracker forgets the token and what it read from ${c.name}. Your apps, services and prices stay. Also delete the token at ${CONNECTOR_NAME[c.provider]} if you no longer need it.`} onConfirm={() => void act((v) => deleteRecord(v, c.id), 'Disconnected')} />
+        <ConfirmButton label="Disconnect" small icon={Trash2} question={`Vibehangar forgets the token and what it read from ${c.name}. Your apps, services and prices stay. Also delete the token at ${CONNECTOR_NAME[c.provider]} if you no longer need it.`} onConfirm={() => void act((v) => deleteRecord(v, c.id), 'Disconnected')} />
       </div>
     </section>
   )
@@ -104,7 +104,7 @@ function Domains({ d }: { d: Data }) {
   return (
     <Card title="Domains found" flush action={<Button small onClick={() => void act((v) => saveDomains(v, list), 'Domains saved').then((ok) => ok && go('domains'))}>Save {list.length === 1 ? 'it' : `all ${list.length}`}</Button>}>
       <ul>{list.map((x) => (
-        <li key={x.name} className="flex items-center gap-3.5 border-t border-line px-5 py-2.5 first:border-0"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-soft text-accent"><Globe size={17} aria-hidden /></span><div className={cx('min-w-0 flex-1')}><p className="truncate font-semibold">{x.name}</p><p className="truncate text-[0.92rem] text-ink2">{[`At ${CONNECTOR_NAME[x.provider]}`, x.expiresOn && `${x.autoRenew ? 'renews' : 'expires'} ${showDay(x.expiresOn, { month: 'long', day: 'numeric', year: 'numeric' })}`, x.saved && 'saved here without this date'].filter(Boolean).join(', ')}</p></div></li>
+        <li key={x.name} className="flex items-center gap-3.5 border-t border-line px-5 py-2.5 first:border-0"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-soft text-accent-ink"><Globe size={17} aria-hidden /></span><div className={cx('min-w-0 flex-1')}><p className="truncate font-semibold">{x.name}</p><p className="truncate text-[0.92rem] text-ink2">{[`At ${CONNECTOR_NAME[x.provider]}`, x.expiresOn && `${x.autoRenew ? 'renews' : 'expires'} ${showDay(x.expiresOn, { month: 'long', day: 'numeric', year: 'numeric' })}`, x.saved && 'saved here without this date'].filter(Boolean).join(', ')}</p></div></li>
       ))}</ul>
     </Card>
   )

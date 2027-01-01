@@ -1,4 +1,4 @@
-/** Starts a throwaway App Tracker with made-up apps: npm run demo. Nothing is kept after you stop it. */
+/** Starts a throwaway Vibehangar with made-up apps: npm run demo. Nothing is kept after you stop it. */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ import { addDemoHistory } from './demo-history.ts'
 const port = Number(process.env.PORT || 7430)
 const url = `http://localhost:${port}`
 const root = join(import.meta.dirname, '..')
-const dataDir = mkdtempSync(join(tmpdir(), 'app-tracker-demo-'))
+const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-demo-'))
 const app = createApp({ dataDir, webDir: join(root, 'dist/web'), cliFile: join(root, 'dist/cli.mjs'), setupCode: 'demo' })
 const server = createServer(app.handler)
 await new Promise<void>((r) => server.listen(port, '127.0.0.1', r))

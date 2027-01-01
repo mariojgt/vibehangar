@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { serveHttp } from '../cli/http.ts'
 import type { AuditEntry } from '../shared/api.ts'
 import { createToken, createVault } from '../shared/auth.ts'
-import { addTo, clientLabel, CLIENTS, findClient, snippet } from '../shared/clients.ts'
+import { addTo, clientLabel, CLIENTS, findClient, isIn, snippet } from '../shared/clients.ts'
 import { Vault } from '../shared/vault.ts'
 import { CLI, cli, startServer } from './helpers.ts'
 
@@ -19,7 +19,7 @@ import { CLI, cli, startServer } from './helpers.ts'
 let s: Awaited<ReturnType<typeof startServer>>
 let owner: Vault
 let token: string
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'app-tracker-home-')))
+const home = realpathSync(mkdtempSync(join(tmpdir(), 'vibehangar-home-')))
 const bin = join(home, 'bin')
 before(async () => {
   s = await startServer()
@@ -33,7 +33,7 @@ after(async () => {
   rmSync(home, { recursive: true, force: true })
   await s.stop()
 })
-const env = () => ({ HOME: home, USERPROFILE: home, PATH: bin, APP_TRACKER_HOME: join(home, '.app-tracker'), APP_TRACKER_URL: s.url, APP_TRACKER_TOKEN: token, CODEX_HOME: '', COPILOT_HOME: '' })
+const env = () => ({ HOME: home, USERPROFILE: home, PATH: bin, VIBEHANGAR_HOME: join(home, '.vibehangar'), VIBEHANGAR_URL: s.url, VIBEHANGAR_TOKEN: token, CODEX_HOME: '', COPILOT_HOME: '' })
 /** Closed even when a check fails, so a mistake cannot leave the run hanging. */
 async function http(t: TestContext): Promise<string> {
   const { server, url } = await serveHttp(() => Vault.fromToken(s.url, token), '1', 0, 'key')
@@ -54,13 +54,28 @@ test('settings files keep what was in them, and adding twice changes nothing', (
     assert.equal(addTo(c, '[]', l), null)
   }
   const codex = findClient('chatgpt')!
-  const old = '# mine\nmodel = "x"\n\n[mcp_servers.app-tracker]\ncommand = "old"\nargs = [\n  "a",\n]\n\n[mcp_servers.other]\nurl = "https://a.dev"\n'
+  const old = '# mine\nmodel = "x"\n\n[mcp_servers.vibehangar]\ncommand = "old"\nargs = [\n  "a",\n]\n\n[mcp_servers.other]\nurl = "https://a.dev"\n'
   const next = addTo(codex, old, l)!
-  assert.equal(next, '# mine\nmodel = "x"\n\n[mcp_servers.app-tracker]\ncommand = "/bin/node"\nargs = ["/x y/cli.mjs", "mcp"]\n\n[mcp_servers.other]\nurl = "https://a.dev"\n')
+  assert.equal(next, '# mine\nmodel = "x"\n\n[mcp_servers.vibehangar]\ncommand = "/bin/node"\nargs = ["/x y/cli.mjs", "mcp"]\n\n[mcp_servers.other]\nurl = "https://a.dev"\n')
   assert.equal(addTo(codex, next, l), next)
   assert.equal(addTo(codex, 'mcp_servers = { a = { command = "b" } }\n', l), null, 'a second table would break this file')
   assert.match(snippet(findClient('claude')!, l), /-- \/bin\/node '\/x y\/cli\.mjs' mcp$/)
   assert.match(snippet(findClient('goose')!, l), /cmd: "\/bin\/node"/)
+})
+
+test('a tool connected before the app was renamed gets the new name, not a second copy', () => {
+  for (const c of CLIENTS.filter((x) => x.format === 'json')) {
+    const now = addTo(c, '', l)!
+    const old = now.replace('"vibehangar"', '"app-tracker"')
+    assert.ok(!isIn(old) && isIn(now), c.name)
+    assert.equal(addTo(c, old, l), now, c.name)
+  }
+  const codex = findClient('codex')!
+  const old = '[projects."/code/vibehangar"]\ntrust = true\n\n[mcp_servers.app-tracker]\ncommand = "old"\n\n[mcp_servers.app-tracker.tools.get_app]\napproval_mode = "approve"\n'
+  assert.ok(!isIn(old), 'a folder with the same name is not a connection')
+  const now = addTo(codex, old, l)!
+  assert.equal(now, '[projects."/code/vibehangar"]\ntrust = true\n\n[mcp_servers.vibehangar]\ncommand = "/bin/node"\nargs = ["/x y/cli.mjs", "mcp"]\n\n[mcp_servers.vibehangar.tools.get_app]\napproval_mode = "approve"\n')
+  assert.equal(addTo(codex, now, l), now)
 })
 
 test('connect finds the AI tools on a computer and sets them up', async () => {
@@ -76,9 +91,9 @@ test('connect finds the AI tools on a computer and sets them up', async () => {
   const all = await cli(['connect', '--all'], env())
   assert.equal(all.code, 0, all.err)
   const cursor = JSON.parse(readFileSync(at('.cursor/mcp.json'), 'utf8'))
-  assert.deepEqual(cursor.mcpServers, { other: { command: 'x' }, 'app-tracker': { command: join(bin, 'node'), args: [CLI, 'mcp'] } })
-  assert.equal(readFileSync(at('.cursor/mcp.json.before-app-tracker'), 'utf8'), '{"mcpServers":{"other":{"command":"x"}}}')
-  assert.match(readFileSync(at('.codex/config.toml'), 'utf8'), /^model = "x"\n\n\[mcp_servers\.app-tracker\]/)
+  assert.deepEqual(cursor.mcpServers, { other: { command: 'x' }, vibehangar: { command: join(bin, 'node'), args: [CLI, 'mcp'] } })
+  assert.equal(readFileSync(at('.cursor/mcp.json.before-vibehangar'), 'utf8'), '{"mcpServers":{"other":{"command":"x"}}}')
+  assert.match(readFileSync(at('.codex/config.toml'), 'utf8'), /^model = "x"\n\n\[mcp_servers\.vibehangar\]/)
   assert.equal(readFileSync(at('.config/zed/settings.json'), 'utf8'), '// Zed settings\n{}\n')
   assert.match(all.out, /settings\.json has comments[^]*"context_servers"/)
   assert.ok(!existsSync(at('.gemini')), 'nothing is made for tools that are not here')
@@ -95,7 +110,7 @@ test('connect finds the AI tools on a computer and sets them up', async () => {
 
   // What was written really starts the server.
   const c = new Client({ name: 'cursor-vscode', version: '1' })
-  await c.connect(new StdioClientTransport({ ...cursor.mcpServers['app-tracker'], env: env() }))
+  await c.connect(new StdioClientTransport({ ...cursor.mcpServers.vibehangar, env: env() }))
   assert.match(JSON.stringify(await c.callTool({ name: 'get_app', arguments: { app: 'shop' } })), /Shop/)
   await c.callTool({ name: 'save_task', arguments: { app: 'shop', title: 'From Cursor' } })
   await c.close()

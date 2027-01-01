@@ -109,7 +109,7 @@ export class Vault {
   }
 
   private get secretKey(): Bytes {
-    if (!this.keys.secret) throw new Error('This token cannot use secret values. Create one with secrets access in App Tracker under Connect AI.')
+    if (!this.keys.secret) throw new Error('This token cannot use secret values. Create one with secrets access in Vibehangar under Connect AI.')
     return this.keys.secret
   }
   private get box(): Box {

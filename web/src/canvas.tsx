@@ -178,7 +178,7 @@ export function Canvas({ graph, height = 'h-[560px]', bare, onOpen, onMove, onCo
     return s
   }, [hover, graph])
   const lit = (w: Wire) => hover === w.e.from || hover === w.e.to
-  const color = (w: Wire): CSSProperties => ({ '--b': w.brand ?? '#7d8a84' }) as CSSProperties
+  const color = (w: Wire): CSSProperties => ({ '--b': w.brand ?? '#868c90' }) as CSSProperties
   const from = wire && at.get(wire.from)
 
   return (
@@ -255,7 +255,7 @@ function NodeIcon({ n, color, size: ICON }: { n: GraphNode; color?: string; size
   if (n.type === 'service' || n.type === 'repo') return <ProviderIcon id={n.provider} size={ICON} />
   if (n.type === 'environment' && n.provider && PROVIDER.has(n.provider)) return <ProviderIcon id={n.provider} size={ICON} />
   const Icon = n.type === 'domain' ? Globe : n.type === 'environment' ? Server : n.type === 'files' ? FileKey2 : Box
-  return <span className="grid shrink-0 place-items-center rounded-[11px] bg-soft text-accent" style={{ width: ICON, height: ICON }}><Icon size={ICON / 2} /></span>
+  return <span className="grid shrink-0 place-items-center rounded-[11px] bg-soft text-accent-ink" style={{ width: ICON, height: ICON }}><Icon size={ICON / 2} /></span>
 }
 
 const TYPE: Record<GraphNode['type'], string> = { app: 'App', domain: 'Domain', repo: 'Repository', environment: 'Environment', service: 'Service', files: 'Files' }
@@ -269,7 +269,7 @@ function NodeCard({ n, w, h, delay, color, dim, target, draggable, onDown, onKey
       role="button"
       tabIndex={0}
       data-node={n.id}
-      className={cx('appear group absolute flex items-center bg-surface pr-3 transition-[opacity,box-shadow] duration-150', small ? 'gap-2.5 rounded-xl pl-2' : 'gap-3 rounded-[14px] pl-3.5', target ? 'shadow-[0_0_0_2px_var(--c-accent)]' : 'shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_10px_24px_-10px_rgb(0_0_0/0.7)] hover:shadow-[0_0_0_1px_rgb(255_255_255/0.24),0_14px_30px_-10px_rgb(0_0_0/0.9)]', dim && 'opacity-25', draggable && 'active:cursor-grabbing')}
+      className={cx('appear group absolute flex items-center bg-surface pr-3 transition-[opacity,box-shadow] duration-150', small ? 'gap-2.5 rounded-xl pl-2' : 'gap-3 rounded-[14px] pl-3.5', target ? 'shadow-[0_0_0_2px_var(--c-accent-ink)]' : 'shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_10px_24px_-10px_rgb(0_0_0/0.7)] hover:shadow-[0_0_0_1px_rgb(255_255_255/0.24),0_14px_30px_-10px_rgb(0_0_0/0.9)]', dim && 'opacity-25', draggable && 'active:cursor-grabbing')}
       style={{ left: n.x, top: n.y, width: w, height: h, animationDelay: `${delay}ms` }}
       onPointerDown={onDown}
       onPointerEnter={() => onHover(true)}

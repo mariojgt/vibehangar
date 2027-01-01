@@ -5,6 +5,9 @@
  */
 export type Bytes = Uint8Array<ArrayBuffer>
 
+/** Part of every key and every encrypted value. Changing it, even to the new name of the app, makes existing vaults unreadable. */
+const LABEL = 'app-tracker/v1'
+
 const te = new TextEncoder()
 const td = new TextDecoder()
 
@@ -51,7 +54,7 @@ export class Box {
   async sealBytes(plain: Bytes, context: string): Promise<Bytes> {
     const iv = randomBytes(12)
     const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: utf8(`app-tracker/v1/${context}`) },
+      { name: 'AES-GCM', iv, additionalData: utf8(`${LABEL}/${context}`) },
       await this.key,
       plain,
     )
@@ -63,7 +66,7 @@ export class Box {
   async openBytes(box: Bytes, context: string): Promise<Bytes> {
     try {
       const plain = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: box.slice(0, 12), additionalData: utf8(`app-tracker/v1/${context}`) },
+        { name: 'AES-GCM', iv: box.slice(0, 12), additionalData: utf8(`${LABEL}/${context}`) },
         await this.key,
         box.slice(12),
       )
@@ -115,8 +118,8 @@ export async function unwrapKeys(w: WrappedKeys, wrapKey: Bytes, holder: string)
 /** Splits one high-entropy secret into a value the server may see and a key it may not. */
 export async function splitSecret(ikm: Bytes, purpose: 'password' | 'recovery' | 'token') {
   return {
-    auth: toB64(await hkdf(ikm, `app-tracker/v1/${purpose}/auth`)),
-    wrapKey: await hkdf(ikm, `app-tracker/v1/${purpose}/wrap`),
+    auth: toB64(await hkdf(ikm, `${LABEL}/${purpose}/auth`)),
+    wrapKey: await hkdf(ikm, `${LABEL}/${purpose}/wrap`),
   }
 }
 
@@ -158,17 +161,18 @@ export function recoveryKeyBytes(key: string): Bytes {
 export function newToken(): { id: string; secret: Bytes; token: string } {
   const id = newId()
   const secret = randomBytes(32)
-  return { id, secret, token: `apptrk_${id}_${toB64(secret)}` }
+  return { id, secret, token: `vhgr_${id}_${toB64(secret)}` }
 }
+/** Tokens made before the app was renamed start with apptrk_ and still work. */
 export function parseToken(token: string): { id: string; secret: Bytes } {
-  const m = /^apptrk_([0-9a-f]{20})_([A-Za-z0-9_-]{43})$/.exec(token.trim())
-  if (!m) throw new Error('That does not look like an App Tracker token (apptrk_...).')
+  const m = /^(?:vhgr|apptrk)_([0-9a-f]{20})_([A-Za-z0-9_-]{43})$/.exec(token.trim())
+  if (!m) throw new Error('That does not look like a Vibehangar token (vhgr_...).')
   return { id: m[1]!, secret: fromB64(m[2]!) }
 }
 
 /** Keyed fingerprint: lets the UI spot one key reused in several apps without storing the key. */
 export async function fingerprint(secretKey: Bytes, value: string): Promise<string> {
-  const raw = await hkdf(secretKey, 'app-tracker/v1/fingerprint')
+  const raw = await hkdf(secretKey, `${LABEL}/fingerprint`)
   const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   return toB64(new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(value))).slice(0, 12))
 }

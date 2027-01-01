@@ -42,7 +42,7 @@ export const STORES: Record<PhoneOs, { os: string; provider: string; idName: str
     page: (p) => p.appleId && `https://apps.apple.com/app/id${encodeURIComponent(p.appleId)}`,
   },
 }
-/** The names App Tracker suggests for what an Android signing key needs to open. */
+/** The names Vibehangar suggests for what an Android signing key needs to open. */
 export const SIGNING_KEYS = ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
 const SIGNING_PASSWORD = /(STORE|KEY|SIGNING|UPLOAD)\w*_?PASS(WORD|PHRASE)?$/i
 

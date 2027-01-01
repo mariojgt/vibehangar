@@ -1,9 +1,9 @@
-# Plain Docker:  docker compose up -d && docker compose logs app-tracker
+# Plain Docker:  docker compose up -d && docker compose logs vibehangar
 # Portainer:     Stacks > Add stack > paste this file
 services:
-  app-tracker:
-    image: ghcr.io/mariojgt/app-tracker:latest
-    container_name: app-tracker
+  vibehangar:
+    image: ghcr.io/mariojgt/vibehangar:latest
+    container_name: vibehangar
     restart: unless-stopped
     ports:
       # Only this computer can connect. To reach it from others, use compose.https.yaml.
@@ -16,4 +16,5 @@ services:
     security_opt: ["no-new-privileges:true"]
 
 volumes:
+  # Keeps the name from before the app was renamed, so an update finds your vault.
   app-tracker-data:

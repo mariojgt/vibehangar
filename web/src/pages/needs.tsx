@@ -116,9 +116,9 @@ function ReadCode({ apps }: { apps: Rec<App>[] }) {
   return (
     <div className="space-y-3">
       <p>{apps.length === 1 ? `Nobody has read the code of ${apps[0]!.name} yet` : `Nobody has read the code of ${apps.length} apps yet: ${apps.slice(0, 4).map((a) => a.name).join(', ')}${apps.length > 4 ? ' and more' : ''}`}, so some needs are unknown. Ask your AI tool:</p>
-      <CodeBlock wrap code={folder ? `Scan ${folder} with App Tracker and save it. Then tell me what the app still needs.` : 'Find the projects on this computer that App Tracker does not know, scan them and save them. Then tell me what each one still needs.'} />
+      <CodeBlock wrap code={folder ? `Scan ${folder} with Vibehangar and save it. Then tell me what the app still needs.` : 'Find the projects on this computer that Vibehangar does not know, scan them and save them. Then tell me what each one still needs.'} />
       <p>Or run it yourself. Only names are shown, and everything is encrypted before it is saved.</p>
-      <CodeBlock wrap code={`node ~/.app-tracker/cli.mjs scan ${folder ?? '~/your/projects'} --save`} />
+      <CodeBlock wrap code={`node ~/.vibehangar/cli.mjs scan ${folder ?? '~/your/projects'} --save`} />
     </div>
   )
 }
@@ -170,7 +170,7 @@ const List = ({ title, items }: { title: string; items: { name: string; version?
 )
 
 const Mark = ({ ok }: { ok: boolean }) => ok
-  ? <span role="img" aria-label="In place" className="grid size-6 shrink-0 place-items-center rounded-full bg-soft text-accent"><Check size={14} strokeWidth={3} /></span>
+  ? <span role="img" aria-label="In place" className="grid size-6 shrink-0 place-items-center rounded-full bg-good-soft text-good"><Check size={14} strokeWidth={3} /></span>
   : <span role="img" aria-label="Missing" className="size-6 shrink-0 rounded-full outline-2 -outline-offset-2 outline-warn" />
 
 function NeedRow({ n, action }: { n: Need; action: React.ReactNode }) {

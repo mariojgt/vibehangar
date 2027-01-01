@@ -1,10 +1,10 @@
-# Reach App Tracker from other devices. Browsers only allow encryption over HTTPS, so Caddy adds it.
-#   DOMAIN=tracker.example.com docker compose -f compose.https.yaml up -d
+# Reach Vibehangar from other devices. Browsers only allow encryption over HTTPS, so Caddy adds it.
+#   DOMAIN=hangar.example.com docker compose -f compose.https.yaml up -d
 # For a home network without a public domain, set TLS to "tls internal" and trust Caddy's root certificate on each device:
-#   DOMAIN=tracker.home.arpa TLS="tls internal" docker compose -f compose.https.yaml up -d
+#   DOMAIN=hangar.home.arpa TLS="tls internal" docker compose -f compose.https.yaml up -d
 services:
-  app-tracker:
-    image: ghcr.io/mariojgt/app-tracker:latest
+  vibehangar:
+    image: ghcr.io/mariojgt/vibehangar:latest
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://${DOMAIN:?Set DOMAIN to the address you will open}
@@ -34,9 +34,10 @@ configs:
     content: |
       {$$DOMAIN} {
         {$$TLS}
-        reverse_proxy app-tracker:7420
+        reverse_proxy vibehangar:7420
       }
 
 volumes:
+  # Keeps the name from before the app was renamed, so an update finds your vault.
   app-tracker-data:
   caddy-data:

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import pkg from '../package.json' with { type: 'json' }
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -22,8 +23,8 @@ import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
 
-const VERSION = '0.4.0'
-const HELP = `App Tracker ${VERSION}
+const VERSION = pkg.version
+const HELP = `Vibehangar ${VERSION}
 
   login [url]                     Connect with a token from the web app (Connect AI)
   connect                         Show the AI tools on this computer
@@ -44,7 +45,7 @@ const HELP = `App Tracker ${VERSION}
   tools [name]                    List the AI tools' functions, or how to call one
   call <name> '<json>'            Call one, for an AI that can only run commands
 
-Settings are in ${configFile()}. APP_TRACKER_URL and APP_TRACKER_TOKEN override them.
+Settings are in ${configFile()}. VIBEHANGAR_URL and VIBEHANGAR_TOKEN override them.
 `
 
 async function askToken(): Promise<string> {

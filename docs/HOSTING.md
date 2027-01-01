@@ -1,12 +1,12 @@
-# Hosting App Tracker for several people
+# Hosting Vibehangar for several people
 
-Normally App Tracker holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
+Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
 
 ```mermaid
 flowchart LR
   ana["Ana's browser and AI tools"] -->|/v/ana/| server
   ben["Ben's browser and AI tools"] -->|/v/ben/| server
-  subgraph server["App Tracker with HOSTED=1"]
+  subgraph server["Vibehangar with HOSTED=1"]
     front["Front page<br/>new vault, open vault"]
   end
   server --> a[("vaults/ana/vault.db<br/>encrypted with Ana's keys")]
@@ -18,15 +18,15 @@ flowchart LR
 You need a server with Docker and a domain that points to it.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/mariojgt/app-tracker/main/compose.hosted.yaml
-DOMAIN=tracker.example.com docker compose -f compose.hosted.yaml up -d
-docker compose -f compose.hosted.yaml logs app-tracker
+curl -fsSLO https://raw.githubusercontent.com/mariojgt/vibehangar/main/compose.hosted.yaml
+DOMAIN=hangar.example.com docker compose -f compose.hosted.yaml up -d
+docker compose -f compose.hosted.yaml logs vibehangar
 ```
 
 The log shows an invitation link for the first vault. To invite five more people, with a link that works for 30 days:
 
 ```sh
-docker compose -f compose.hosted.yaml exec app-tracker node server/invite.ts 5 30
+docker compose -f compose.hosted.yaml exec vibehangar node server/invite.ts 5 30
 ```
 
 To try it on your own computer without Docker: `HOSTED=1 npm start`.
