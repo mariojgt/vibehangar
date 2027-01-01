@@ -6,7 +6,7 @@ import { PROVIDER } from '../../../shared/providers.ts'
 import { appMonthly, costReport, daysUntil, money } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
-import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
+import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { go, useData } from '../store.ts'
 import { Button, Card, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
 
@@ -53,7 +53,8 @@ export function AppsPage() {
                     <span className="min-w-0 flex-1"><span className="block truncate font-display text-[1.4rem] leading-tight font-semibold tracking-[-0.02em]">{a.name}</span><span className="block truncate text-[0.92rem] text-ink2">{site ?? 'No address yet'}</span></span>
                     <span className="self-start"><StatusTag status={a.status} /></span>
                   </span>
-                  <span className="mt-3.5 mb-5 line-clamp-2 text-ink2">{a.description || a.stack?.join(', ') || 'No description yet'}</span>
+                  <span className="mt-3.5 line-clamp-2 text-ink2">{a.description || 'No description yet'}</span>
+                  <span className="mt-3 mb-5 block">{!!a.stack?.length && <Stack names={a.stack} max={4} />}</span>
                   <span className="mt-auto flex items-center gap-4">
                     <span className="relative flex flex-1 items-center gap-2.5" title={services.map((s) => s.name).join(', ')}>
                       {services.length > 0 && <span className="absolute inset-x-0 top-1/2 h-[2.5px] -translate-y-1/2 rounded-full bg-(--brand)" />}

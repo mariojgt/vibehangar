@@ -12,7 +12,7 @@ import { appMonthly, costReport, money } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
-import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
+import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
@@ -49,7 +49,8 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
         <AppIcon app={app} size={68} />
         <div className="min-w-0 flex-1 basis-60">
           <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[2.4rem] leading-[1.05] font-semibold tracking-[-0.03em]">{app.name}<StatusTag status={app.status} /></h1>
-          <p className="mt-1 text-ink2">{[app.description, app.stack?.join(', ')].filter(Boolean).join('. ') || 'No description yet.'}</p>
+          <p className="mt-1 text-ink2">{app.description || 'No description yet.'}</p>
+          {!!app.stack?.length && <div className="mt-2.5"><Stack names={app.stack} /></div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live.rows.length > 0 && <a href={`#/apps/${app.slug}/releases`} className="mr-2 rounded-lg px-1 py-2 underline-offset-3 hover:underline"><AppState x={live} /></a>}

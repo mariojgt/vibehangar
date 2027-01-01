@@ -5,7 +5,8 @@ import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
-import { looksSensitive, providerForKey } from '../shared/providers.ts'
+import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
+import { looksSensitive, providerForKey, providerForPackage, PROVIDERS } from '../shared/providers.ts'
 import { costReport, findIssues, yearAhead } from '../shared/report.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
@@ -75,10 +76,34 @@ test('keys map to providers', () => {
   assert.equal(id('TURNSTILE_SECRET_KEY'), 'cloudflare-turnstile')
   assert.equal(id('DO_SPACES_KEY'), 'digitalocean')
   assert.equal(id('GEMINI_API_KEY'), 'gemini')
+  for (const [key, want] of Object.entries({
+    AZURE_OPENAI_API_KEY: 'azure', OPENAI_API_KEY: 'openai', GROQ_API_KEY: 'groq', XAI_API_KEY: 'xai', X_API_KEY: 'x', SQUARESPACE_TOKEN: 'squarespace', SQUARE_ACCESS_TOKEN: 'square', NPM_TOKEN: 'npm',
+    CONVERTKIT_API_KEY: 'kit', CONVEX_DEPLOYMENT: 'convex', VAULT_TOKEN: 'vault', HCAPTCHA_SECRET: 'hcaptcha', WHATSAPP_TOKEN: 'whatsapp', NEW_RELIC_LICENSE_KEY: 'new-relic', DOCKER_PASSWORD: 'docker-hub', N8N_HOST: 'n8n',
+  })) assert.equal(id(key), want, key)
+  for (const key of ['MAX_API_CALLS', 'VAULT_NAME', 'TRIGGER_DELAY', 'SEGMENT_SIZE', 'DAILY_LIMIT', 'PROBABLY_ON', 'DOCKER_HOST', 'CIRCLE_RADIUS', 'KIT_NAME', 'UNITY_SCALE', 'TEMPORAL_BLUR']) assert.equal(id(key), undefined, key)
   assert.equal(id('GOOGLE_SITE_VERIFICATION'), undefined)
   assert.equal(id('APP_NAME'), undefined)
   assert.equal(looksSensitive('STRIPE_SECRET_KEY'), true)
   assert.equal(looksSensitive('SUPABASE_ANON_KEY'), false)
+})
+
+test('every service is listed once and links to a real address', () => {
+  assert.equal(new Set(PROVIDERS.map((p) => p.id)).size, PROVIDERS.length)
+  assert.equal(new Set(PROVIDERS.map((p) => p.name)).size, PROVIDERS.length)
+  for (const p of PROVIDERS) if (p.dashboard) assert.match(p.dashboard, /^https:\/\/[\w.-]+\.[a-z]+(\/|$)/, p.id)
+})
+
+test('frameworks are found in project files of many languages', () => {
+  const find = (file: string, text: string, has: string[] = []) => findFrameworks(packagesIn(file, text), (f) => has.includes(f))
+  assert.deepEqual(find('requirements.txt', '# web\nDjango>=5.1\nopenai==1.2\n-r other.txt', ['requirements.txt']), ['Django', 'Python'])
+  assert.deepEqual(find('pyproject.toml', '[project]\nname = "x"\ndependencies = [\n  "fastapi[standard]>=0.1",\n  "stripe"\n]', ['pyproject.toml']), ['FastAPI', 'Python'])
+  assert.deepEqual(find('Gemfile', "source 'https://rubygems.org'\ngem 'rails', '~> 8.0'", ['Gemfile']), ['Rails'])
+  assert.deepEqual(find('go.mod', 'module x\n\ngo 1.24\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.10.0\n)', ['go.mod']), ['Gin', 'Go'])
+  assert.deepEqual(find('Cargo.toml', '[package]\nname = "bevy"\n\n[dependencies]\naxum = "0.8"', ['Cargo.toml']), ['Axum', 'Rust'])
+  assert.deepEqual(find('pubspec.yaml', 'name: x\ndependencies:\n  flutter:\n    sdk: flutter'), ['Flutter'])
+  assert.deepEqual(find('build.gradle.kts', 'plugins { id("org.springframework.boot") version "3.4.0" }'), ['Spring Boot'])
+  assert.deepEqual(findFrameworks(['next', 'react', 'react-dom', 'typescript'], () => false), ['Next.js', 'TypeScript'], 'Next.js already says React')
+  assert.ok(packagesIn('requirements.txt', 'boto3').some((n) => providerForPackage(n.replace(/^py:/, ''))?.id === 'aws'))
 })
 
 test('urls are cleaned before they are stored or linked', () => {

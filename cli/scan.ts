@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { basename, join, relative, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
+import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import type { App, Data, EnvType, Needs, PhoneOs, Phones, Rec } from '../shared/model.ts'
 import { repoUrl } from '../shared/model.ts'
 import { findApp, findEnvironment, linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
@@ -35,7 +36,7 @@ export interface Scan {
   needs: Needs
 }
 
-const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile']
+const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile', 'mix.exs', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Package.swift', 'deno.json', 'deno.jsonc', 'project.godot', 'hugo.toml', 'Pipfile']
 
 const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|dist|vault|keys|schema)$/.test(n)
 const isProject = (dir: string) => MARKERS.some((m) => existsSync(join(dir, m))) || ls(dir).some((f) => f.isFile() && isEnvFile(f.name))
@@ -57,20 +58,10 @@ function walk(dir: string, depth: number, visit: (path: string, name: string) =>
   }
 }
 
-const STACK: [RegExp, string][] = [
-  [/^next$/, 'Next.js'], [/^nuxt$/, 'Nuxt'], [/^astro$/, 'Astro'], [/^svelte$/, 'Svelte'], [/^vue$/, 'Vue'], [/^expo$/, 'Expo'],
-  [/^react-native$/, 'React Native'], [/^react$/, 'React'], [/^@tauri-apps\/api$/, 'Tauri'], [/^electron$/, 'Electron'],
-  [/^tailwindcss$/, 'Tailwind'], [/^typescript$/, 'TypeScript'], [/^laravel\/framework$/, 'Laravel'],
-  [/^inertiajs\/inertia-laravel$/, 'Inertia'], [/^filament\/filament$/, 'Filament'], [/^livewire\/livewire$/, 'Livewire'],
-]
-const STACK_FILES: [string, string][] = [
-  ['Cargo.toml', 'Rust'], ['go.mod', 'Go'], ['pyproject.toml', 'Python'], ['requirements.txt', 'Python'], ['pubspec.yaml', 'Flutter'],
-  ['Gemfile', 'Ruby'], ['CMakeLists.txt', 'C/C++'], ['src-tauri', 'Tauri'], ['Dockerfile', 'Docker'],
-]
 const HOST_FILES: [string, string][] = [
   ['vercel.json', 'vercel'], ['.vercel/project.json', 'vercel'], ['netlify.toml', 'netlify'], ['wrangler.toml', 'cloudflare'],
   ['wrangler.jsonc', 'cloudflare'], ['wrangler.json', 'cloudflare'], ['fly.toml', 'fly'], ['render.yaml', 'render'],
-  ['railway.json', 'railway'], ['supabase/config.toml', 'supabase'], ['eas.json', 'expo'], ['.do/app.yaml', 'digitalocean'], ['firebase.json', 'firebase'],
+  ['railway.json', 'railway'], ['railway.toml', 'railway'], ['amplify.yml', 'aws'], ['serverless.yml', 'aws'], ['cdk.json', 'aws'], ['samconfig.toml', 'aws'], ['azure.yaml', 'azure'], ['cloudbuild.yaml', 'google-cloud'], ['.gitlab-ci.yml', 'gitlab'], ['bitbucket-pipelines.yml', 'bitbucket'], ['.circleci/config.yml', 'circleci'], ['codecov.yml', 'codecov'], ['convex.json', 'convex'], ['appwrite.json', 'appwrite'], ['trigger.config.ts', 'trigger-dev'], ['sentry.properties', 'sentry'], ['shopify.app.toml', 'shopify'], ['infisical.json', 'infisical'], ['doppler.yaml', 'doppler'], ['supabase/config.toml', 'supabase'], ['eas.json', 'expo'], ['.do/app.yaml', 'digitalocean'], ['firebase.json', 'firebase'],
 ]
 const KEY_FILES: [RegExp, string][] = [
   [/\.(jks|keystore)$/i, 'Android signing key'], [/\.p8$/i, 'Apple API key'], [/\.(p12|pfx)$/i, 'Signing certificate'],
@@ -148,7 +139,8 @@ export function scanProject(dir: string): Scan {
     if (name === 'package.json' || name === 'composer.json') {
       const j = json(path)
       for (const f of ['dependencies', 'devDependencies', 'require']) for (const k of Object.keys((j[f] as object | undefined) ?? {})) packages.add(k)
-    } else if (isEnvFile(name)) {
+    } else if (/^(requirements[\w.-]*\.txt|pyproject\.toml|Pipfile|Gemfile|go\.mod|Cargo\.toml|pubspec\.yaml|mix\.exs|pom\.xml|build\.gradle(\.kts)?)$/.test(name)) for (const x of packagesIn(name, read(path) ?? '')) packages.add(x)
+    else if (isEnvFile(name)) {
       const file = rel(path)
       envs.push({ file, ...envName(file), pairs: parseDotenv(read(path) ?? '') })
     } else if (/^\.env\.(example|sample|template)$/.test(name)) for (const p of parseDotenv(read(path) ?? '')) example.set(p.key, example.get(p.key) || p.value)
@@ -171,7 +163,7 @@ export function scanProject(dir: string): Scan {
     if (p) providers.add(p.id)
   }
   for (const n of packages) {
-    const p = providerForPackage(n)
+    const p = providerForPackage(n.replace(/^(py|rb|go|rs|dart|ex|jvm):(github\.com\/)?/, ''))
     if (p) providers.add(p.id)
   }
   for (const [f, id] of HOST_FILES) if (existsSync(join(dir, f))) providers.add(id)
@@ -190,14 +182,11 @@ export function scanProject(dir: string): Scan {
     providers.add('github-pages')
   }
 
-  const stack = new Set<string>()
-  for (const [re, label] of STACK) if ([...packages].some((n) => re.test(n))) stack.add(label)
-  for (const [f, label] of STACK_FILES) if (existsSync(join(dir, f))) stack.add(label)
   const have = new Set(envs.flatMap((e) => e.pairs.map((p) => p.key)))
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
 
   return {
-    dir, name: basename(dir), description, repo: remoteOf(dir), stack: [...stack], setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description, repo: remoteOf(dir), stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }
