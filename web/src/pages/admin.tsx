@@ -230,7 +230,7 @@ export function SettingsPage() {
             </form>
           </Card>
           <Card title="Recovery key">
-            <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working.</p>
+            <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>
             {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <NewRecoveryKey onMade={setRecovery} />}
           </Card>
           <NewKeys onBackup={backup} />

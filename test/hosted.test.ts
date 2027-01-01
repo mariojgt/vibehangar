@@ -39,6 +39,24 @@ const open = async (h: Awaited<ReturnType<typeof startHosted>>, name: string, pa
 }
 const app = (name: string): App => ({ kind: 'app', name, slug: name.toLowerCase(), status: 'live' })
 
+test('a full vault has room again once its files are deleted and the trash is empty', async () => {
+  const h = await startHosted('open', 2)
+  try {
+    const v = await open(h, 'ana', 'ana has a long password')
+    const ids: string[] = []
+    const add = () => v.uploadFile({ appId: 'a', name: `f${ids.length}` }, new Uint8Array(400 * 1024))
+    await assert.rejects(async () => {
+      for (;;) ids.push(await add())
+    }, /reached its limit of 2 MB/)
+    assert.ok(ids.length > 2)
+    await v.commit(ids.map((remove) => ({ remove })))
+    await v.api.json('DELETE', '/revisions')
+    await add()
+  } finally {
+    await h.stop()
+  }
+})
+
 test('two people on one server cannot reach each other', async () => {
   const h = await startHosted('open')
   try {

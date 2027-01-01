@@ -94,7 +94,9 @@ export function brake(db: Db) {
   return {
     guard(ip: string): void {
       const f = db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', caller(ip))
-      if (f && f.until > Date.now()) throw new HttpError(429, `Too many attempts. Try again in ${Math.ceil((f.until - Date.now()) / 1000)} seconds.`)
+      if (!f || f.until <= Date.now()) return
+      const s = Math.ceil((f.until - Date.now()) / 1000)
+      throw new HttpError(429, `Too many attempts. Try again in ${s > 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? '1 second' : `${s} seconds`}.`)
     },
     failed(ip: string): void {
       const now = Date.now()
