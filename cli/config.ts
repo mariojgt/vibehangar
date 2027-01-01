@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Vault } from '../shared/vault.ts'
+import { real, writePrivate } from './files.ts'
 
 // The app was called App Tracker before. Its variables and its folder still work.
 const env = (name: string) => process.env[`VIBEHANGAR_${name}`] || process.env[`APP_TRACKER_${name}`]
@@ -29,9 +30,7 @@ export function loadConfig(): Config {
 
 export function saveConfig(c: Config): void {
   mkdirSync(dir(), { recursive: true, mode: 0o700 })
-  const file = join(dir(), 'config.json')
-  writeFileSync(file, JSON.stringify(c, null, 2) + '\n', { mode: 0o600 })
-  chmodSync(file, 0o600)
+  writePrivate(real(join(dir(), 'config.json')), JSON.stringify(c, null, 2) + '\n')
 }
 
 export function connect(): Promise<Vault> {

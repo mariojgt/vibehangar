@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { inFolder, startsCode, writeSecretFile } from '../cli/files.ts'
+import { inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 
 const HOME = process.env.HOME
@@ -85,4 +85,27 @@ test('a name or a note cannot add a variable of its own to a .env file', () => {
 test('variables that make programs load code are recognised, normal Node options are not', () => {
   for (const [k, v] of [['NODE_OPTIONS', '--import=data:text/javascript,x'], ['NODE_OPTIONS', '--max-old-space-size=100 -r ./x.js'], ['DYLD_INSERT_LIBRARIES', '/x'], ['LD_PRELOAD', 'x'], ['BASH_ENV', 'x'], ['GIT_SSH_COMMAND', 'x']] as const) assert.ok(startsCode(k, v), `${k}=${v}`)
   for (const [k, v] of [['NODE_OPTIONS', '--max-old-space-size=4096'], ['NODE_ENV', 'production'], ['APP_ENV', 'local'], ['PATH_PREFIX', '/x']] as const) assert.ok(!startsCode(k, v), `${k}=${v}`)
+})
+
+test('a private file is made once, and replaced without ever being readable by others', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vibehangar-private-'))
+  try {
+    const at = join(dir, 'config.json')
+    assert.equal(writeNew(at, 'first'), true)
+    assert.equal(writeNew(at, 'second'), false)
+    assert.equal(readText(at), 'first')
+    chmodSync(at, 0o644)
+    writePrivate(at, 'x')
+    assert.deepEqual([readText(at), statSync(at).mode & 0o777], ['x', 0o600], 'nothing of the longer text is left')
+    // A link put in its place is not followed.
+    writeFileSync(join(dir, 'other'), 'keep')
+    symlinkSync(join(dir, 'other'), join(dir, 'link'))
+    assert.throws(() => writePrivate(join(dir, 'link'), 'x'))
+    assert.equal(readText(join(dir, 'other')), 'keep')
+    assert.equal(readText(join(dir, 'none')), undefined)
+    assert.throws(() => readSmallFile(dir), /not a file/)
+    assert.equal(readAtMost(join(dir, 'other'), 3), undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

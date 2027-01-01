@@ -1,21 +1,20 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname } from 'node:path'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Vault } from '../shared/vault.ts'
 import { ownFile } from './config.ts'
+import { writeNew } from './files.ts'
 import { createMcpServer } from './mcp.ts'
 
 /** The key other programs need to talk to this one. Made once, readable only by this user. */
 export function httpKey(): string {
   const file = ownFile('http-key')
-  if (existsSync(file)) return readFileSync(file, 'utf8').trim()
-  const key = randomBytes(32).toString('base64url')
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(file, key + '\n', { mode: 0o600 })
-  return key
+  writeNew(file, randomBytes(32).toString('base64url') + '\n')
+  return readFileSync(file, 'utf8').trim()
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest()

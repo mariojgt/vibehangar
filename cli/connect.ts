@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { addTo, CLIENTS, isIn, OLD_KEY, snippet, type AiClient, type Launch } from '../shared/clients.ts'
+import { readText, writeNew } from './files.ts'
 
 /**
  * How an AI tool starts this program. Apps opened from the dock do not know the shell's PATH, so both paths are full.
@@ -43,7 +44,7 @@ export function stateOf(c: AiClient): State {
   }
   const file = settingsFile(c)
   if (!file) return 'missing'
-  if (existsSync(file) && isIn(readFileSync(file, 'utf8'))) return 'connected'
+  if (isIn(readText(file) ?? '')) return 'connected'
   return existsSync(dirname(file)) ? 'found' : 'missing'
 }
 
@@ -69,15 +70,16 @@ export function connectTo(c: AiClient, l: Launch): Connected {
   }
   const file = settingsFile(c)
   if (!file) return byHand(c.then)
-  const old = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const old = readText(file) ?? ''
   const text = addTo(c, old, l)
   if (text === null) return byHand(`${file} has comments or a layout this program does not change. Add this to it yourself:`)
   if (text === old) return { done: true, message: `${c.name} is already connected.` }
   mkdirSync(dirname(file), { recursive: true })
-  const backup = `${file}.before-vibehangar`
-  const kept = !!old && !existsSync(backup)
-  if (kept) copyFileSync(file, backup)
-  writeFileSync(file, text, old ? {} : { mode: 0o600 })
+  const kept = !!old && writeNew(`${file}.before-vibehangar`, old)
+  // The tool may have saved its settings in the meantime, and those must not be lost.
+  if ((readText(file) ?? '') !== old) return byHand(`${file} was changed by another program just now. Try again, or add this to it yourself:`)
+  if (old) writeFileSync(file, text)
+  else writeNew(file, text)
   return { done: true, message: `Connected ${c.name} in ${file}.${kept ? ' A copy of the old file is next to it.' : ''} ${c.then}` }
 }
 

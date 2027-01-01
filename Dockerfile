@@ -1,5 +1,5 @@
 # The output is the same for every platform, so build it once on the native one.
-FROM --platform=$BUILDPLATFORM node:26-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # No package may run a program of its own while it is installed.
@@ -8,7 +8,7 @@ COPY . .
 RUN npm run build
 
 # The server uses only Node's own modules, so the final image has no node_modules.
-FROM node:26-alpine
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=7420 DATA_DIR=/data
 WORKDIR /app
 RUN mkdir /data && chown node:node /data
