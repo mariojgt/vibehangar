@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
-import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
+import { holdsValue, formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
@@ -198,4 +198,15 @@ test('an easy master password is refused, a few random words are not', () => {
   assert.ok(passwordProblem(['ana', 'souza', '1990!'].join(''), ['ana', 'souza']), 'made from the name of its owner')
   const mixed = Array.from({ length: 12 }, (_, i) => String.fromCharCode(35 + ((i * 37) % 80))).join('')
   for (const words of ['correct horse battery staple', 'a long enough password', 'ana has a long password', 'pão de queijo azul', mixed]) assert.equal(passwordProblem(words), null, words)
+})
+
+test('a comment that holds a value never becomes a readable note', () => {
+  const mixed = 'a1B2c3D4'.repeat(3)
+  for (const x of ['KEY=abc', 'export KEY = abc', 'old: STRIPE_KEY: abc', `use postgres://me:${'pw'}@host/db`, `old one ${mixed}`, `https://hooks.example.com/services/${mixed}`, `token "${mixed}"`]) assert.ok(holdsValue(x), x)
+  for (const x of ['Payments', 'Note: ask Ana for this', 'From https://dashboard.stripe.com/test/apikeys', 'Get it at https://example.com/docs/getting-started-with-version-2', 'The default = 5 is fine', 'KEY=', 'Internationalization settings', '']) assert.ok(!holdsValue(x), x)
+  const hard = 'A_'.repeat(900)
+  const t = performance.now()
+  for (let i = 0; i < 50; i++) holdsValue(hard)
+  parseDotenv(`K=-----BEGIN ${'-----BEGIN '.repeat(20000)}`)
+  assert.ok(performance.now() - t < 500)
 })

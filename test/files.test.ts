@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
+import { checkReadForTools, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 
 const HOME = process.env.HOME
@@ -68,6 +68,13 @@ test('AI tools cannot write where programs start from, or replace files outside 
   // And the owner can write anywhere.
   writeSecretFile(mine, 'new', { overwrite: true })
   assert.equal(readFileSync(mine, 'utf8'), 'new')
+})
+
+test('AI tools cannot pick up private files, but still find signing keys', () => {
+  writeFileSync(join(home, '.ssh/id_ed25519'), 'x')
+  symlinkSync(join(home, '.ssh/id_ed25519'), join(app, 'notes.txt'))
+  for (const path of [join(home, '.ssh/id_ed25519'), join(app, 'notes.txt'), join(home, '.aws/credentials'), join(home, 'Library/Keychains/x.db')]) assert.throws(() => checkReadForTools(path), /AI tools cannot read from/, path)
+  for (const path of [join(home, '.android/debug.keystore'), join(home, 'Library/AuthKey_1.p8'), join(app, 'service-account.json'), join(other, 'x')]) checkReadForTools(path)
 })
 
 test('a saved file name cannot lead out of the app folder', () => {

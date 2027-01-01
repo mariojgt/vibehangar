@@ -1,4 +1,4 @@
-import { formatDotenv, type EnvPair } from './dotenv.ts'
+import { formatDotenv, holdsValue, type EnvPair } from './dotenv.ts'
 import type { App, Data, Environment, Rec, Secret, Service } from './model.ts'
 import { slugify } from './model.ts'
 import { PROVIDER, providerForKey } from './providers.ts'
@@ -75,7 +75,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
 
   for (const p of pairs) {
     const cur = existing.get(p.key)
-    if (cur && values.get(cur.id) === p.value && (!p.note || p.note === cur.note)) {
+    if (cur && values.get(cur.id) === p.value && (p.note ? p.note === cur.note : !cur.note || !holdsValue(cur.note))) {
       res.unchanged.push(p.key)
       continue
     }
@@ -85,7 +85,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
     changes.push({
       id: cur?.id,
       put: {
-        kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? cur?.note,
+        kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? (cur?.note && !holdsValue(cur.note) ? cur.note : undefined),
         order: cur?.order ?? order++, fp: cur?.fp, changedAt: valueChanged ? Date.now() : cur.changedAt,
       },
       ...(valueChanged ? { secret: p.value } : {}),

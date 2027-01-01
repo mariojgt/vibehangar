@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { newId, randomBytes } from '../shared/crypto.ts'
-import { parseDotenv } from '../shared/dotenv.ts'
+import { holdsValue, parseDotenv } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
 import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Rec,
@@ -21,7 +21,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkReadForTools, ENV_FILE, expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
@@ -139,7 +139,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
-        variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note, empty: s.hasSecret ? undefined : true })),
+        variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, empty: s.hasSecret ? undefined : true })),
       })),
       services: d.services.filter((s) => s.appIds.includes(a.id)).map((s) => ({
         id: s.id, name: s.name, provider: PROVIDER.get(s.provider)?.name ?? s.provider, category: s.category, purpose: s.purpose, account: s.account, plan: s.plan,
@@ -385,7 +385,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     replace: z.boolean().optional().describe('Also remove stored variables that are not in the file'),
   }, async ({ app, environment, path, replace }, v) => {
     const a = appOf(v, app)
-    const pairs = parseDotenv(readFileSync(expand(path), 'utf8'))
+    const file = expand(path)
+    if (!ENV_FILE.test(basename(file))) checkReadForTools(file)
+    const pairs = parseDotenv(readFileSync(file, 'utf8'))
     if (!pairs.length) throw new Error('That file has no variables.')
     return summary(await setVariables(v, envOf(v, a, environment), pairs, { replace, newId }))
   })
@@ -400,6 +402,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const e = envOf(v, a, environment)
     const target = path ? expand(path) : a.localPath ? inFolder(a.localPath, e.envFile ?? '.env') : undefined
     if (!target) throw new Error('This app has no folder saved, so pass a path.')
+    // Under another name, something else on this computer could read it, show it or run it.
+    if (!ENV_FILE.test(basename(target))) throw new Error(`"${basename(target)}" is not the name of a .env file. Use a name such as .env or .env.production.`)
     const keys = variables(v.data, e.id).map((s) => s.key)
     if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
     writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: a.localPath } })
@@ -444,6 +448,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   }, async ({ app, path, purpose, notes }, v) => {
     const a = appOf(v, app)
     const full = expand(path)
+    checkReadForTools(full)
     const rel = a.localPath && full.startsWith(a.localPath + '/') ? full.slice(a.localPath.length + 1) : undefined
     const id = await v.uploadFile({ appId: a.id, name: basename(full), purpose, notes, path: rel }, readSmallFile(full))
     return `Saved ${basename(full)} (id ${id}).`
@@ -460,6 +465,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     if (!f) throw new Error(`${a.name} has no file called "${file}".`)
     const target = path ? expand(path) : a.localPath && f.path ? inFolder(a.localPath, f.path) : undefined
     if (!target) throw new Error('This file has no saved location, so pass a path.')
+    if (basename(target) !== f.name) throw new Error(`The file keeps its name. Write it to a folder as ${f.name}.`)
     writeSecretFile(target, await v.downloadFile(f.id), { overwrite, tool: { folder: a.localPath } })
     return `Wrote ${target}.`
   })
