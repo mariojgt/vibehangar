@@ -19,12 +19,14 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
 import { expand, readSmallFile, writeSecretFile } from './files.ts'
-import { importScan, scanProject } from './scan.ts'
+import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
+import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
 const INSTRUCTIONS = `App Tracker is the user's private record of every app they own: repositories, environments, .env keys, services, accounts, domains, costs, signing files, tasks and setup steps.
 
 Use it like this:
 - Starting work in a project: call get_app with the project folder path or the app name. It tells you how to set the app up and what it depends on. If the app is unknown, offer to run scan_project.
+- What does an app need, what is missing, or can it run on this computer? Call check_app. Which projects are not recorded yet? Call find_projects, then scan_project for each new one the user wants.
 - When you add or remove a service, environment variable, domain or environment in the code, record the same change here.
 - Need a .env file? Call write_env_file. It writes the values to disk and returns only the key names.
 - Created or changed a .env file? Call import_env_file. Need a new random password or key? Call generate_secret.
@@ -128,7 +130,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const r = costReport(d)
     return {
       id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: a.localPath,
-      repositories: a.repos, links: a.links, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
+      repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
         variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note, empty: s.hasSecret ? undefined : true })),
@@ -140,6 +142,28 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       domains: d.domains.filter((x) => x.appIds.includes(a.id)).map(({ appIds: _a, environmentId, hasSecret: _h, rev: _r, updatedAt: _u, kind: _k, ...x }) => ({ ...x, environment: d.environments.find((e) => e.id === environmentId)?.name })),
       files: d.files.filter((f) => f.appId === a.id).map((f) => ({ id: f.id, name: f.name, purpose: f.purpose, path: f.path, bytes: f.size })),
       tasks: d.tasks.filter((t) => t.appId === a.id).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority, due: t.due, notes: t.notes })),
+    }
+  })
+
+  tool('check_app', { title: 'What an app still needs', readOnly: true }, 'Compares what an app needs with what is saved: keys the code uses, accounts, signing files, repository, address and setup steps. Says where to get each missing key. With app, it also reads the code again and checks the tools on this computer. Without app, it lists the gaps of every app.', { app: AppRef.optional() }, async ({ app }, v) => {
+    const d = v.data
+    const gap = (n: Need) => clean({ what: n.title, type: n.group, why: n.text, getItAt: n.url, missingIn: n.missingIn?.length ? n.missingIn.map((e) => e.name) : undefined })
+    if (!app) return allNeeds(d).map((n) => ({ app: n.app.name, inPlace: `${n.ready} of ${n.needs.length}`, codeWasRead: !!n.scan, missing: n.missing.map((m) => `${m.title}: ${m.text}`) }))
+    const r = await checkApp(d, appOf(v, app))
+    return {
+      app: r.app.name, inPlace: `${r.ready} of ${r.needs.length}`, phones: r.phones, folderOnThisComputer: r.here, missing: r.missing.map(gap), userSaysNotNeeded: r.skipped.map((n) => n.title),
+      tools: r.tools, envFiles: r.envFiles, runsNextToIt: r.scan?.local, commands: r.scan?.commands, optionalVariables: r.scan?.optional,
+      note: r.scan ? undefined : 'Nobody has read the code of this app yet. Run scan_project on its folder.',
+    }
+  })
+
+  tool('find_projects', { title: 'Find projects that are not recorded', readOnly: true }, 'Lists the projects in a folder on this computer, and which of them App Tracker does not know yet. Saves nothing.', { folder: z.string() }, async ({ folder }, v) => {
+    const dir = expand(folder)
+    if (!existsSync(dir)) throw new Error(`${dir} does not exist.`)
+    const all = projectsIn(v.data, dir)
+    return {
+      notRecorded: all.filter((p) => !p.app).map((p) => clean({ name: p.name, folder: p.dir, repository: p.repo, warning: p.repo ? undefined : 'No repository: the code is only on this computer.' })),
+      recorded: all.filter((p) => p.app).map((p) => ({ app: p.app!.name, folder: p.dir, codeWasRead: !!p.app!.needs })),
     }
   })
 
@@ -222,10 +246,19 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     repositories: z.array(z.string()).optional().describe('Repository URLs. Replaces the current list.'),
     folder: z.string().optional().describe('Absolute path on this computer'),
     links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
+    androidPackage: z.string().optional().describe('Package name on Google Play, e.g. com.example.app'),
+    iosBundleId: z.string().optional().describe('Bundle ID in the App Store'),
+    appStoreId: z.string().optional().describe('The number in the App Store address'),
     setup: z.string().optional(),
     notes: z.string().optional(),
-  }, async ({ app, repositories, folder, links, status, ...rest }, v) => {
+  }, async ({ app, repositories, folder, links, status, androidPackage, iosBundleId, appStoreId, ...rest }, v) => {
+    const had = app ? appOf(v, app).phones : undefined
+    const phones = androidPackage || iosBundleId || appStoreId ? {
+      ...had, ...(androidPackage ? { android: { ...had?.android, id: androidPackage } } : {}),
+      ...(iosBundleId || appStoreId ? { ios: { ...had?.ios, ...clean({ id: iosBundleId, appleId: appStoreId }) } } : {}),
+    } : undefined
     const fields = clean({
+      phones,
       ...rest, status: status as App['status'] | undefined, localPath: folder ? expand(folder) : undefined,
       repos: repositories?.map((url) => ({ url: repoUrl(url) })), links: links?.filter((l) => safeUrl(l.url)),
     })
@@ -435,7 +468,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const s = scanProject(dir)
     const report = {
       name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
-      environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, inExampleButNotSet: s.missing,
+      environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, neededButNotSet: s.missing,
+      needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }
     return save ? { saved: await importScan(v, s, { files: includeFiles }), ...report } : report
   })

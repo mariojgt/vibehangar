@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { versionFits } from '../cli/machine.ts'
+import { checkApp, importScan, projectsIn, scanProject } from '../cli/scan.ts'
+import { toData, type App, type Entity, type Needs, type Rec } from '../shared/model.ts'
+import { allNeeds, appNeeds, keysToGet } from '../shared/needs.ts'
+import { createVault } from '../shared/auth.ts'
+import { checklist, findIssues } from '../shared/report.ts'
+import { cli, startServer } from './helpers.ts'
+
+/** Writes files into a new folder and removes it when the test ends. */
+function project(t: { after: (f: () => void) => void }, files: Record<string, string>): string {
+  const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'needs-'))), 'app')
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true })
+    writeFileSync(join(dir, name), text)
+  }
+  t.after(() => rmSync(dirname(dir), { recursive: true, force: true }))
+  return dir
+}
+const keyNames = (n: Needs) => n.keys.map((k) => k.key)
+
+test('the code tells which keys are needed, even without any .env file', (t) => {
+  const n = scanProject(project(t, {
+    'package.json': '{"scripts":{"dev":"vite"}}',
+    'src/pay.ts': `
+      const pay = new Stripe(process.env.STRIPE_SECRET_KEY!)
+      const ai = process.env.FAL_KEY || process.env.FAL_API_KEY
+      const level = process.env.LOG_LEVEL ?? 'info'
+      const token = process.env.MAPS_TOKEN || 'public-demo'
+      const empty = process.env.CRON_SECRET || ''
+      const { RESEND_API_KEY, UPLOAD_TOKEN = 'x' } = process.env
+      process.env.SET_BY_US_KEY = 'yes'
+      if (process.env.NODE_ENV === 'production' || process.env.VERCEL_URL || process.env.SHOW_TOKEN) run()
+      // process.env.ONLY_IN_A_COMMENT_KEY`,
+    'src/pay.test.ts': 'process.env.TEST_ONLY_KEY',
+    'tests/helper.ts': 'process.env.ALSO_TEST_KEY',
+    'node_modules/x/index.js': 'process.env.LIBRARY_KEY',
+    'supabase/functions/hook/index.ts': `Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'); Deno.env.get("HOOK_SECRET")`,
+    'worker/main.py': `os.environ["PY_API_KEY"]; os.getenv("PY_TOKEN", "default"); os.getenv("PY_MODE")`,
+    'core/lib.rs': `env::var("RUST_API_KEY"); env::var("CORE_API_KEY"); env::var("CORE_TOKEN").unwrap_or_default(); let s = "process.env.TEXT_ONLY_KEY";`,
+  })).needs
+  assert.deepEqual(keyNames(n), ['CORE_API_KEY', 'CRON_SECRET', 'FAL_KEY', 'HOOK_SECRET', 'PY_API_KEY', 'RESEND_API_KEY', 'STRIPE_SECRET_KEY'])
+  assert.deepEqual(n.keys.find((k) => k.key === 'FAL_KEY'), { key: 'FAL_KEY', from: 'src/pay.ts', or: ['FAL_API_KEY'] })
+  for (const k of ['LOG_LEVEL', 'MAPS_TOKEN', 'PY_TOKEN', 'PY_MODE', 'CORE_TOKEN', 'SHOW_TOKEN']) assert.ok(n.optional.includes(k), k)
+  const all = [...keyNames(n), ...n.optional].join()
+  for (const k of ['NODE_ENV', 'VERCEL_URL', 'TEST_ONLY', 'ALSO_TEST', 'LIBRARY', 'COMMENT', 'SUPABASE_SERVICE', 'RUST_API', 'TEXT_ONLY', 'SET_BY_US']) assert.ok(!all.includes(k), k)
+})
+
+test('tools, databases and commands are read from the project files', (t) => {
+  const n = scanProject(project(t, {
+    '.nvmrc': 'v22\n', 'package.json': '{"packageManager":"pnpm@9.1.0","scripts":{"dev":"vite","build":"vite build","test":"vitest"}}',
+    'composer.json': '{"require":{"php":"^8.3","laravel/framework":"^12"}}', 'config/services.php': `<?php return ['key' => env('POSTMARK_API_KEY'), 'x' => env('MY_API_KEY')];`, 'app/Pay.php': `<?php env('PAY_API_KEY');`,
+    '.env.example': 'APP_KEY=\nAWS_SECRET_ACCESS_KEY=\nAPP_NAME=Laravel\nPAY_API_KEY=\n', '.env': 'DB_CONNECTION=mysql\nAPP_KEY=abc\nCACHE=redis://localhost:6379\n',
+    'compose.yaml': 'services:\n  db:\n    image: postgres:17-alpine\n  app:\n    image: me/app:1\n',
+  })).needs
+  assert.deepEqual(n.tools.map((x) => [x.id, x.version]), [['node', '22'], ['pnpm', '>=9.1.0'], ['php', '^8.3'], ['composer', undefined], ['docker', undefined]])
+  assert.deepEqual(n.local.map((x) => [x.name, x.version]), [['PostgreSQL', '17'], ['MySQL', undefined], ['Redis', undefined]])
+  assert.deepEqual(n.commands.map((c) => c.run), ['composer install && pnpm install', 'php artisan migrate', 'pnpm dev', 'pnpm test', 'pnpm build'])
+  assert.deepEqual(keyNames(n), ['APP_KEY', 'PAY_API_KEY'], 'settings Laravel always lists are not needs')
+})
+
+test('phone apps: native, Expo and Flutter, and never the signing passwords', (t) => {
+  const native = scanProject(project(t, {
+    'package.json': '{}', 'apps/mobile/capacitor.config.json': '{"appId":"com.me.shop"}',
+    'apps/mobile/android/app/build.gradle': `def keys = new File('keystore.properties')\n applicationId "com.me.shop"\n versionCode 7\n versionName "1.2.0"\n storeFile file(keys.storeFile)`,
+    'apps/mobile/android/app/keystore.properties': 'storePassword=hunter2\nstoreFile=/safe/upload.jks\n',
+    'apps/mobile/ios/App/App.xcodeproj/project.pbxproj': 'IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.me.shop.ios; MARKETING_VERSION = 1.3; CURRENT_PROJECT_VERSION = 9; PRODUCT_BUNDLE_IDENTIFIER = com.me.shopTests;',
+  }))
+  assert.deepEqual(native.needs.phones, { android: { id: 'com.me.shop', version: '1.2.0', build: '7', keystore: '/safe/upload.jks' }, ios: { id: 'com.me.shop.ios', version: '1.3', build: '9' } })
+  assert.ok(!JSON.stringify(native).includes('hunter2'))
+  assert.deepEqual(native.needs.tools.map((x) => x.id), ['node', 'xcode', 'android'])
+  const expo = scanProject(project(t, { 'package.json': '{}', 'eas.json': '{}', 'app.json': '{"expo":{"version":"2.0.1","ios":{"bundleIdentifier":"com.me.box","buildNumber":"5"},"android":{"package":"com.me.box","versionCode":12}}}' })).needs.phones
+  assert.deepEqual(JSON.parse(JSON.stringify(expo)), { android: { id: 'com.me.box', version: '2.0.1', build: '12' }, ios: { id: 'com.me.box', version: '2.0.1', build: '5' } })
+  const flutter = scanProject(project(t, { 'pubspec.yaml': 'name: x\nversion: 3.1.0+44\n', 'android/app/build.gradle.kts': 'applicationId = "com.me.fl"\nversionCode = flutter.versionCode' })).needs.phones
+  assert.deepEqual([flutter.android?.id, flutter.android?.version, flutter.android?.build, flutter.ios], ['com.me.fl', '3.1.0', '44', undefined])
+  assert.deepEqual(scanProject(project(t, { 'package.json': '{}' })).needs.phones, {})
+})
+
+const rec = (id: string, e: Entity) => ({ ...e, id, rev: 1, updatedAt: 0, hasSecret: false }) as Rec
+const scan = (o: Partial<Needs>): Needs => ({ at: 1, tools: [], local: [], keys: [], optional: [], commands: [], files: [], phones: {}, ...o })
+const app = (o: Partial<App> = {}) => rec('a', { kind: 'app', name: 'Shop', slug: 'shop', status: 'building', ...o })
+const env = (id: string, type: 'local' | 'production') => rec(id, { kind: 'environment', appId: 'a', name: type, type })
+const key = (k: string, environmentId: string) => rec(`${environmentId}-${k}`, { kind: 'secret', appId: 'a', environmentId, key: k, order: 1, changedAt: Date.now() })
+
+test('missing keys: nowhere, only in production, and accepted under another name', () => {
+  const needs = scan({ keys: [{ key: 'FAL_KEY', from: 'a.ts', or: ['FAL_API_KEY'] }, { key: 'RESEND_API_KEY', from: 'b.ts' }, { key: 'STRIPE_SECRET_KEY', from: 'c.ts' }] })
+  const d = toData([app({ needs }), env('l', 'local'), env('p', 'production'), key('FAL_API_KEY', 'l'), key('FAL_API_KEY', 'p'), key('STRIPE_SECRET_KEY', 'l'), key('EXTRA', 'l')])
+  const r = appNeeds(d, d.apps[0]!)
+  const keys = r.missing.filter((n) => n.group === 'keys')
+  assert.deepEqual(keys.map((n) => [n.title, n.missingIn!.map((e) => e.name)]), [['RESEND_API_KEY', ['production', 'local']], ['STRIPE_SECRET_KEY', ['production']], ['EXTRA', ['production']]])
+  assert.match(keys[0]!.text, /Not saved anywhere\. Used in b\.ts/)
+  assert.equal(keys[0]!.url, 'https://resend.com/api-keys')
+  assert.deepEqual(keysToGet(allNeeds(d)).map((g) => [g.provider, g.keys.length]), [['resend', 1], ['stripe', 1], [undefined, 1]])
+  assert.ok(findIssues(d).some((i) => i.title === 'Shop needs 1 key you have not saved' && i.link === 'apps/shop/needs'))
+  assert.equal(checklist(d)[0]!.checks.keys.text, '3 keys are missing')
+
+  const skipped = toData([app({ needs, notNeeded: ['key:RESEND_API_KEY', 'key:EXTRA'] }), ...d.environments, ...d.secrets])
+  const s = appNeeds(skipped, skipped.apps[0]!)
+  assert.deepEqual([s.missing.filter((n) => n.group === 'keys').map((n) => n.title), s.skipped.map((n) => n.title)], [['STRIPE_SECRET_KEY'], ['RESEND_API_KEY', 'EXTRA']])
+})
+
+test('a phone app needs its account, signing key and passwords', () => {
+  const base = [app({ phones: { android: { id: 'com.me.shop', keystore: '/safe/upload.jks' } } })]
+  const state = (more: Rec[]) => { const d = toData([...base, ...more]); return Object.fromEntries(appNeeds(d, d.apps[0]!).needs.filter((n) => n.group === 'phones').map((n) => [n.id.slice(8), n.ok])) }
+  assert.deepEqual(state([]), { account: false, id: true, key: false, passwords: false })
+  const d = toData(base)
+  assert.match(appNeeds(d, d.apps[0]!).missing.find((n) => n.id === 'android:key')!.text, /\/safe\/upload\.jks is only on your computer/)
+  const play = (account?: string) => rec('s', { kind: 'service', name: 'Google Play', provider: 'google-play', category: 'store', appIds: ['a'], account })
+  assert.equal(state([play()]).account, false)
+  assert.deepEqual(state([play('me@example.com'), rec('f', { kind: 'file', appId: 'a', name: 'upload.jks', size: 1 }), env('p', 'production'), key('ANDROID_KEYSTORE_PASSWORD', 'p')]), { account: true, id: true, key: true, passwords: true })
+})
+
+test('versions are compared the way each tool writes them', () => {
+  for (const [have, want, fits] of [
+    ['26.1.0', undefined, true], ['22.4.1', '22', true], ['26.1', '22', false], ['26.1', '>=22.5.0', true], ['22.4', '>=22.5', false], ['8.4.1', '^8.2', true], ['9.0', '^8.2', false], ['20.1', '18 || 20', true], ['3.14.7', '>=3.9,<4', true],
+    ['23.0', '>=20 <23', false], ['24.3', '24.x', true], ['0.4.1', '^0.3', false], ['1.99.1', '1.77.2', true], ['8.3.2', '~8.3.0', true], ['8.4.0', '~8.3.0', false], ['12.1', '>=9.12.3', true],
+  ] as const) assert.equal(versionFits(have, want), fits, `${have} for ${want}`)
+})
+
+test('saving, checking and finding projects on this computer', async (t) => {
+  const s = await startServer()
+  t.after(() => s.stop())
+  const { vault } = await createVault(s.url, 'test-code', 'pw')
+  const files = { 'package.json': '{"engines":{"node":">=20"},"scripts":{"dev":"x"}}', 'a.ts': 'process.env.STRIPE_SECRET_KEY', '.env': 'RESEND_API_KEY=re_secret_value\n', 'app.json': '{"expo":{"version":"1.0.0","ios":{"bundleIdentifier":"com.me.a"}}}' }
+  const dir = project(t, files)
+  await importScan(vault, scanProject(dir))
+  const saved = vault.data.apps[0]!
+  assert.deepEqual([saved.phones?.ios?.version, saved.needs?.keys.map((k) => k.key)], ['1.0.0', ['STRIPE_SECRET_KEY']])
+  await vault.patch<App>(saved.id, { phones: { ios: { ...saved.phones!.ios, appleId: '42' } }, notNeeded: ['setup'] })
+
+  // Scanning again brings the new version and keeps what was typed in.
+  writeFileSync(join(dir, 'app.json'), files['app.json'].replace('1.0.0', '1.1.0'))
+  await importScan(vault, scanProject(dir))
+  assert.deepEqual(vault.data.apps.map((a) => [a.phones?.ios?.version, a.phones?.ios?.appleId, a.notNeeded]), [['1.1.0', '42', ['setup']]])
+
+  // A check reads the folder as it is now, without saving.
+  writeFileSync(join(dir, 'b.ts'), 'process.env.OPENAI_API_KEY')
+  rmSync(join(dir, '.env'))
+  const r = await checkApp(vault.data, vault.data.apps[0]!)
+  assert.deepEqual([r.here, r.missing.some((n) => n.title === 'OPENAI_API_KEY'), r.envFiles, r.tools.find((x) => x.name === 'Node.js')?.ok], [true, true, [{ file: '.env', environment: 'local', exists: false }], true])
+  assert.ok(!vault.data.apps[0]!.needs!.keys.some((k) => k.key === 'OPENAI_API_KEY'))
+
+  const other = project(t, { 'one/package.json': '{}' })
+  assert.deepEqual(projectsIn(vault.data, other).map((p) => [p.name, p.app]), [['one', undefined]])
+  assert.equal(projectsIn(vault.data, dir)[0]!.app?.id, saved.id)
+  const help = await cli(['--help'], { APP_TRACKER_HOME: join(dir, 'nobody') })
+  assert.match(help.out, /check \[app\]/)
+})

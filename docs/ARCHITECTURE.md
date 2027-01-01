@@ -62,6 +62,12 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 
 [`shared/connectors.ts`](../shared/connectors.ts) turns each provider's answers into the same shape: projects, events, costs by month, domains and alerts. [`shared/live.ts`](../shared/live.ts) matches projects to apps and compares charges with saved prices. To add a provider, write one function there, add its address to `CONNECTOR_HOSTS`, and add its token guide in `web/src/connect.tsx`. It has to allow requests from a browser (CORS). Cloudflare, for example, does not.
 
+## What an app needs
+
+[`cli/needs.ts`](../cli/needs.ts) reads a project folder and lists variables the code uses, tools, databases, commands and phone apps. A variable counts as needed when a `.env.example` lists it, or when the code has no default for it and its name looks like a credential or belongs to a known provider. It records names and file paths, never values.
+
+[`shared/needs.ts`](../shared/needs.ts) compares that list with the vault. The web app, the command line and the MCP tools all use this one function. [`cli/machine.ts`](../cli/machine.ts) checks the tools on a computer with a fixed list of version commands.
+
 ## Writing safely
 
 - Changes are sent as a batch that applies completely or not at all.
@@ -96,6 +102,6 @@ A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for ow
 
 | Read | Write | Secrets |
 |---|---|---|
-| `overview` `get_app` `search` `get_diagram` `cost_report` `live_status` `security_report` | `save_app` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` `sync_accounts` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
+| `overview` `get_app` `search` `get_diagram` `cost_report` `live_status` `security_report` `check_app` `find_projects` | `save_app` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` `sync_accounts` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
 
 The MCP server runs on your computer and talks to the AI tool over stdio. There is no remote MCP address on purpose: it would have to decrypt on the server.

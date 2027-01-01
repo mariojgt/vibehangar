@@ -61,9 +61,11 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
 
   // Find the project, then save it.
   const looked = JSON.parse(await ok('scan_project', { path: project.dir }))
-  assert.deepEqual(looked.inExampleButNotSet, ['RESEND_API_KEY'])
+  assert.deepEqual(looked.neededButNotSet, ['RESEND_API_KEY'])
+  assert.deepEqual(JSON.parse(await ok('find_projects', { folder: project.root })).notRecorded.map((x: { name: string }) => x.name), ['shop'])
   assert.deepEqual(JSON.parse(await ok('overview')).apps, [])
   await ok('scan_project', { path: project.dir, save: true })
+  assert.equal(JSON.parse(await ok('find_projects', { folder: project.root })).recorded[0].app, 'shop')
 
   // Fill in what a scan cannot know.
   await ok('save_app', { app: project.dir, description: 'Sells things', setup: '1. npm install', links: [{ label: 'Bad', url: 'javascript:alert(1)' }, { label: 'Docs', url: 'https://docs.dev' }] })
@@ -88,6 +90,15 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
   await fails('write_file', { app: 'shop', file: 'upload.jks' }, /already exists/)
   await ok('write_file', { app: 'shop', file: 'upload.jks', overwrite: true })
   assert.equal(readFileSync(join(project.dir, 'android/upload.jks'), 'utf8'), 'KEYSTORE-BYTES-77')
+
+  // What is still missing, and where to get it.
+  await ok('save_app', { app: 'shop', androidPackage: 'dev.shop.app', iosBundleId: 'dev.shop.app', appStoreId: '42' })
+  const check = JSON.parse(await ok('check_app', { app: 'shop' }))
+  assert.deepEqual([check.folderOnThisComputer, check.phones.ios.appleId, check.tools[0].name, check.commands.at(-1).run], [true, '42', 'Node.js', 'npm run dev'])
+  const gap = (what: string) => check.missing.find((m: { what: string }) => m.what === what)
+  assert.equal(gap('RESEND_API_KEY').getItAt, 'https://resend.com/api-keys')
+  assert.ok(gap('Google Play account') && gap('Signing passwords') && !gap('Signing key'), 'the signing key was saved above')
+  assert.match(JSON.parse(await ok('check_app'))[0].inPlace, /^\d+ of \d+$/)
 
   // Read it all back.
   const app = JSON.parse(await ok('get_app', { app: 'shop' }))

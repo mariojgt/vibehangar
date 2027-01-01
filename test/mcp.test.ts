@@ -65,7 +65,7 @@ test('scanning finds env files, services, domains and key files', () => {
 
 test('an agent can do the whole job without ever seeing a secret', async () => {
   const { call, seen, c } = await client({ write: true, secrets: 'use' })
-  assert.equal((await c.listTools()).tools.length, 22)
+  assert.equal((await c.listTools()).tools.length, 24)
   assert.equal((await call('scan_project', { path: dir })).error, false)
   assert.match((await call('overview')).text, /"apps": \[\]/)
   assert.equal((await call('scan_project', { path: dir, save: true, includeFiles: true })).error, false)

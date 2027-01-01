@@ -2,7 +2,7 @@ import { Plus, Trash2, X } from 'lucide-react'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
-  type Kind, type Service, type Task,
+  type Kind, type Phone, type PhoneOs, type Phones, type Service, type Task,
 } from '../../shared/model.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
 import { findProvider, PROVIDER, PROVIDERS } from '../../shared/providers.ts'
@@ -109,7 +109,8 @@ function finish(d: Editable, data: Data, id?: string): Editable | string {
   if (d.kind === 'app') {
     const links = d.links?.filter((l) => l.url.trim())
     if (links?.some((l) => !safeUrl(l.url))) return 'One of the links is not a valid web address.'
-    return { ...d, name, slug: uniqueSlug(data, name, id), links, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
+    const phones = Object.fromEntries(Object.entries(d.phones ?? {}).map(([os, p]) => [os, Object.fromEntries(Object.entries(p).filter(([, v]) => v))]).filter(([, p]) => Object.keys(p!).length)) as Phones
+    return { ...d, name, slug: uniqueSlug(data, name, id), links, phones: Object.keys(phones).length ? phones : undefined, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
   }
   if (d.kind === 'environment') {
     if (data.environments.some((e) => e.appId === d.appId && e.id !== id && e.name.toLowerCase() === name.toLowerCase())) return 'This app already has an environment with that name.'
@@ -133,6 +134,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 const label = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 function AppFields({ d, patch }: P<App>) {
+  const phone = (os: PhoneOs, f: Phone) => patch({ phones: { ...d.phones, [os]: { ...d.phones?.[os], ...f } } })
   const [stack, setStack] = useState(d.stack?.join(', ') ?? '')
   return (
     <>
@@ -158,6 +160,13 @@ function AppFields({ d, patch }: P<App>) {
         <Rows label="Links" add="Add link" items={d.links ?? []} blank={{ label: '', url: '' }} onChange={(links) => patch({ links })} render={(l, up) => (
           <div className="grid grid-cols-[2fr_3fr] gap-2"><Input aria-label="Link name" value={l.label} onChange={(e) => up({ ...l, label: e.target.value })} placeholder="Design file" /><Input aria-label="Link address" value={l.url} onChange={(e) => up({ ...l, url: e.target.value })} placeholder="https://" /></div>
         )} />
+      </Section>
+      <Section title="Android and iPhone">
+        <Row>
+          <Field label="Android package name"><Input value={d.phones?.android?.id ?? ''} onChange={(e) => phone('android', { id: e.target.value.trim() })} className="font-mono text-[0.9rem]" placeholder="com.you.app" /></Field>
+          <Field label="iPhone bundle ID"><Input value={d.phones?.ios?.id ?? ''} onChange={(e) => phone('ios', { id: e.target.value.trim() })} className="font-mono text-[0.9rem]" placeholder="com.you.app" /></Field>
+        </Row>
+        <Field label="App Store number" hint="The digits after “id” in the address of the store page."><Input value={d.phones?.ios?.appleId ?? ''} onChange={(e) => phone('ios', { appleId: e.target.value.replace(/\D/g, '') })} inputMode="numeric" /></Field>
       </Section>
       <Section title="Know-how">
         <Field label="How to set it up" hint="Markdown. Write it for someone starting on a new machine."><Textarea value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={8} className="font-mono text-[0.87rem]" /></Field>

@@ -7,6 +7,7 @@ import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, typ
 import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
 import { PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
+import { appNeeds } from '../../../shared/needs.ts'
 import { appMonthly, costReport, money } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
@@ -17,9 +18,10 @@ import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
+import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
 
-const TABS = { map: 'Map', releases: 'Releases', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
+const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
 type Tab = keyof typeof TABS
 
 export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
@@ -30,6 +32,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
 
   const report = costReport(d)
   const counts: Partial<Record<Tab, number>> = {
+    needs: appNeeds(d, app).missing.length,
     variables: new Set(d.secrets.filter((s) => s.appId === app.id).map((s) => s.key)).size,
     services: d.services.filter((s) => s.appIds.includes(app.id)).length,
     domains: d.domains.filter((x) => x.appIds.includes(app.id)).length,
@@ -67,6 +70,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     </div>
     <div className="mx-auto max-w-[1380px] px-5 pt-6 pb-16 sm:px-8">
       {current === 'map' && <MapTab app={app} d={d} />}
+      {current === 'needs' && <NeedsTab app={app} d={d} />}
       {current === 'releases' && <ReleasesTab app={app} d={d} />}
       {current === 'setup' && <SetupTab app={app} d={d} />}
       {current === 'variables' && <VariablesTab app={app} d={d} />}

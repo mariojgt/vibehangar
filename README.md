@@ -8,7 +8,9 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 
 ## What it does
 
-- **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of 87 providers. Copy any diagram as Mermaid.
+- **Tells you what each app needs.** It reads the code and lists the keys, accounts, signing files, tools and databases the app depends on, what is still missing, and where to get it. Works even for projects without a `.env` file.
+- **Knows phone apps.** Package name, bundle ID, version, signing key and passwords for Google Play and the App Store. Reads native projects, Expo, Flutter, Capacitor and Bubblewrap.
+- **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of 88 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
 - **Reads your accounts.** Connect GitHub, Vercel, Netlify, AWS and Sentry to see releases, broken builds, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
@@ -16,12 +18,13 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in App Tracker. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
-- **Works with AI.** 22 MCP tools. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **Works with AI.** 24 MCP tools. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **Finds your apps.** Point the scanner at a folder and it reads the stack, repository, `.env` files, services, domains and setup steps of each project.
 
 | | |
 |---|---|
 | ![Dashboard with monthly cost, a live map and number tiles](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
+| ![What every app needs, and the keys still to get](docs/needs.png) | ![One phone app: Android and iPhone, keys, accounts and tools](docs/needs-app.png) |
 | ![Two weeks of releases, builds and errors, and the state of each app](docs/releases.png) | ![Vulnerable packages and keys to replace](docs/security.png) |
 | ![Money flow from each service to each app, calendar and log](docs/dashboard-flow.png) | ![Half a year of activity and the full log](docs/activity.png) |
 | ![All apps and the services they share](docs/portfolio.png) | ![Costs by app and service](docs/costs.png) |
@@ -127,6 +130,8 @@ node ~/.app-tracker/cli.mjs scan ~/code --save                # save it, encrypt
 node ~/.app-tracker/cli.mjs env pull my-app production        # write the .env file
 node ~/.app-tracker/cli.mjs env push my-app production        # save the .env file
 node ~/.app-tracker/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
+node ~/.app-tracker/cli.mjs check                             # what every app still needs
+node ~/.app-tracker/cli.mjs check my-app                      # the details, and whether this computer can run it
 node ~/.app-tracker/cli.mjs live                              # releases, builds, alerts and errors of each app
 node ~/.app-tracker/cli.mjs sync                              # read connected accounts again
 ```
@@ -153,13 +158,15 @@ It refuses to write secrets where git would commit them.
 ## Good to know
 
 - Each vault has one owner. Several people cannot share one.
+- What an app needs is worked out from its code, so it can be wrong. Mark what does not apply, and it stays hidden.
+- Store versions come from your code, not from Google Play or the App Store.
 - App Tracker contacts other services only for accounts you connect, and only from your browser or computer. Other prices and all exchange rates are typed in by you.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
 ## Tests
 
 ```sh
-npm test          # encryption, server, connectors, command line and all 22 MCP tools, each run as a real process
+npm test          # encryption, server, connectors, command line and all 24 MCP tools, each run as a real process
 npm run build && npm run test:ui   # the web app in your installed Chrome, with an accessibility check of every page
 ```
 

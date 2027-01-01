@@ -1,13 +1,16 @@
-import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { basename, join, relative, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
-import type { App, EnvType } from '../shared/model.ts'
+import type { App, Data, EnvType, Needs, PhoneOs, Phones, Rec } from '../shared/model.ts'
 import { repoUrl } from '../shared/model.ts'
 import { findApp, findEnvironment, linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { PROVIDER, providerForKey, providerForPackage } from '../shared/providers.ts'
+import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
 import { readSmallFile } from './files.ts'
+import { checkTools, type ToolCheck } from './machine.ts'
+import { findNeeds, json, ls, packageManager, read, SKIP } from './needs.ts'
 
 export interface ScanEnv {
   file: string
@@ -27,34 +30,13 @@ export interface Scan {
   providers: string[]
   domains: { name: string; env?: string }[]
   files: { path: string; purpose: string }[]
-  /** Keys listed in a .env.example that no real .env file has. */
+  /** Keys the code or a .env.example asks for that no real .env file has. */
   missing: string[]
+  needs: Needs
 }
 
-const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'Pods', 'venv', '__pycache__', 'coverage', 'out'])
 const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile']
 
-const ls = (dir: string): Dirent[] => {
-  try {
-    return readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return []
-  }
-}
-const read = (path: string): string | undefined => {
-  try {
-    return statSync(path).size < 2_000_000 ? readFileSync(path, 'utf8') : undefined
-  } catch {
-    return undefined
-  }
-}
-const json = (path: string): Record<string, unknown> => {
-  try {
-    return JSON.parse(read(path) ?? '{}') as Record<string, unknown>
-  } catch {
-    return {}
-  }
-}
 const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|dist|vault|keys|schema)$/.test(n)
 const isProject = (dir: string) => MARKERS.some((m) => existsSync(join(dir, m))) || ls(dir).some((f) => f.isFile() && isEnvFile(f.name))
 
@@ -133,13 +115,18 @@ function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefin
     if (text.length > 20) return text.slice(0, 6000)
   }
   const scripts = (pkg.scripts ?? {}) as Record<string, string>
-  const pm = existsSync(join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb')) ? 'bun' : existsSync(join(dir, 'yarn.lock')) ? 'yarn' : 'npm'
+  const pm = packageManager(dir, pkg)
   const steps = [
     existsSync(join(dir, 'composer.json')) && 'composer install',
     existsSync(join(dir, 'package.json')) && `${pm} install`,
     (scripts.dev || scripts.start) && `${pm} run ${scripts.dev ? 'dev' : 'start'}`,
   ].filter(Boolean)
   return steps.length ? `\`\`\`\n${steps.join('\n')}\n\`\`\`` : undefined
+}
+
+function remoteOf(dir: string): string | undefined {
+  const remote = /\[remote "origin"\][^[]*?\n\s*url\s*=\s*(\S+)/.exec(read(join(dir, '.git/config')) ?? '')?.[1]
+  return remote ? repoUrl(remote) : undefined
 }
 
 /** Reads one project folder. Nothing leaves this process until importScan saves it, encrypted. */
@@ -149,17 +136,22 @@ export function scanProject(dir: string): Scan {
   const packages = new Set<string>()
   const files: Scan['files'] = []
   const envs: ScanEnv[] = []
-  const example = new Set<string>()
+  const example = new Map<string, string>()
+  const seen = new Map<string, string>()
+  const paths: string[] = []
   const rel = (p: string) => relative(dir, p).split(sep).join('/')
 
-  walk(dir, 4, (path, name) => {
+  walk(dir, 5, (path, name) => {
+    const at = rel(path)
+    paths.push(at)
+    if (!seen.has(name) || at.split('/').length < seen.get(name)!.split('/').length) seen.set(name, at)
     if (name === 'package.json' || name === 'composer.json') {
       const j = json(path)
       for (const f of ['dependencies', 'devDependencies', 'require']) for (const k of Object.keys((j[f] as object | undefined) ?? {})) packages.add(k)
     } else if (isEnvFile(name)) {
       const file = rel(path)
       envs.push({ file, ...envName(file), pairs: parseDotenv(read(path) ?? '') })
-    } else if (/^\.env\.(example|sample|template)$/.test(name)) for (const p of parseDotenv(read(path) ?? '')) example.add(p.key)
+    } else if (/^\.env\.(example|sample|template)$/.test(name)) for (const p of parseDotenv(read(path) ?? '')) example.set(p.key, example.get(p.key) || p.value)
     else {
       const kind = KEY_FILES.find(([re]) => re.test(name))
       if (kind) files.push({ path: rel(path), purpose: kind[1] })
@@ -172,8 +164,9 @@ export function scanProject(dir: string): Scan {
     used.add(e.name)
   }
 
+  const needs = findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files })
   const providers = new Set<string>()
-  for (const k of [...envs.flatMap((e) => e.pairs.map((p) => p.key)), ...example]) {
+  for (const k of [...envs.flatMap((e) => e.pairs.map((p) => p.key)), ...example.keys(), ...needs.keys.map((x) => x.key)]) {
     const p = providerForKey(k)
     if (p) providers.add(p.id)
   }
@@ -197,7 +190,6 @@ export function scanProject(dir: string): Scan {
     providers.add('github-pages')
   }
 
-  const remote = /\[remote "origin"\][^[]*?\n\s*url\s*=\s*(\S+)/.exec(read(join(dir, '.git/config')) ?? '')?.[1]
   const stack = new Set<string>()
   for (const [re, label] of STACK) if ([...packages].some((n) => re.test(n))) stack.add(label)
   for (const [f, label] of STACK_FILES) if (existsSync(join(dir, f))) stack.add(label)
@@ -205,10 +197,16 @@ export function scanProject(dir: string): Scan {
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
 
   return {
-    dir, name: basename(dir), description, repo: remote ? repoUrl(remote) : undefined, stack: [...stack], setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description, repo: remoteOf(dir), stack: [...stack], setup: setupGuide(dir, pkg), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
-    missing: envs.length ? [...example].filter((k) => !have.has(k)) : [],
+    missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }
+}
+
+/** Versions come from the code. What the user typed in, such as the App Store number, stays. */
+function knownPhones(saved: Phones = {}, found: Phones): Phones {
+  const merge = (os: PhoneOs) => (saved[os] || found[os] ? { [os]: { ...saved[os], ...Object.fromEntries(Object.entries(found[os] ?? {}).filter(([, v]) => v)) } } : {})
+  return { ...merge('android'), ...merge('ios') }
 }
 
 /** Saves a scan. Safe to run again: it updates what it created and never clears what you typed in. */
@@ -221,12 +219,12 @@ export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean 
   const changes: Change[] = []
   const app: App = existing
     ? {
-        ...existing, localPath: s.dir, description: existing.description || s.description, setup: existing.setup || s.setup,
+        ...existing, localPath: s.dir, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
         stack: existing.stack?.length ? existing.stack : s.stack, repos: existing.repos?.length || !s.repo ? existing.repos : [{ url: s.repo }],
       }
     : {
         kind: 'app', name: s.name, slug: uniqueSlug(d, s.name), status: s.envs.some((e) => e.type === 'production') || s.domains.length ? 'live' : 'building',
-        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: s.dir, setup: s.setup,
+        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: s.dir, setup: s.setup, needs: s.needs, phones: s.needs.phones,
       }
   changes.push({ id: appId, put: app })
   const pending = new Map<string, string>()
@@ -263,4 +261,29 @@ export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean 
       }
   }
   return log
+}
+
+export interface AppCheck extends AppNeeds {
+  /** The app's folder is on this computer, so its code was read again just now. */
+  here: boolean
+  tools: ToolCheck[]
+  envFiles: { file: string; environment: string; exists: boolean }[]
+}
+/** What an app still needs, and whether this computer can run it. Saves nothing. */
+export async function checkApp(d: Data, app: Rec<App>): Promise<AppCheck> {
+  const here = !!app.localPath && existsSync(app.localPath)
+  const r = appNeeds(d, app, here ? scanProject(app.localPath!).needs : app.needs)
+  const files = here ? d.environments.filter((e) => e.appId === app.id && e.type === 'local' && d.secrets.some((s) => s.environmentId === e.id)) : []
+  return {
+    ...r, here, tools: await checkTools(r.scan?.tools ?? []),
+    envFiles: files.map((e) => ({ file: e.envFile ?? '.env', environment: e.name, exists: existsSync(join(app.localPath!, e.envFile ?? '.env')) })),
+  }
+}
+
+/** The projects in a folder, and the app each one belongs to, if it was added. */
+export function projectsIn(d: Data, root: string): { dir: string; name: string; repo?: string; app?: Rec<App> }[] {
+  return findProjects(root).map((dir) => {
+    const repo = remoteOf(dir)
+    return { dir, name: basename(dir), repo, app: d.apps.find((a) => a.localPath === dir) ?? (repo ? d.apps.find((a) => a.repos?.some((r) => r.url === repo)) : undefined) }
+  })
 }

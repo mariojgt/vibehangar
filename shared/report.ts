@@ -1,6 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { actuals, appLive, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Rec, Secret, Service } from './model.ts'
+import { appNeeds } from './needs.ts'
 import { looksSensitive } from './providers.ts'
 
 /** Monthly equivalent in the cost's own currency. One-off payments do not count as running cost. */
@@ -153,6 +154,8 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       if (have.size && missing.length)
         out.push({ level: 'warning', title: `${a.name}: ${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} in ${local.name} but not ${prod.name}`, detail: list(missing), appId: a.id })
     }
+    const lost = appNeeds(d, a).missing.filter((n) => n.group === 'keys' && !(prod && local && n.missingIn!.length === 1 && n.missingIn![0] === prod))
+    if (lost.length) out.push({ level: 'warning', title: `${a.name} needs ${lost.length} ${lost.length === 1 ? 'key' : 'keys'} you have not saved`, detail: list(lost.map((n) => n.title)), appId: a.id, link: `apps/${a.slug}/needs` })
     if (!a.repos?.length)
       out.push({ level: 'info', title: `${a.name} has no repository`, detail: 'If this machine dies, the code may be gone.', appId: a.id })
   }
@@ -341,11 +344,9 @@ export function checklist(d: Data, now = Date.now()): { app: Rec<App>; checks: R
   return d.apps.filter((a) => a.status !== 'archived' && a.status !== 'idea').map((app) => {
     const envs = d.environments.filter((e) => e.appId === app.id)
     const prod = envs.find((e) => e.type === 'production')
-    const local = envs.find((e) => e.type === 'local')
-    const keys = (id?: string) => new Set(d.secrets.filter((s) => s.environmentId === id).map((s) => s.key))
     const all = new Set(d.secrets.filter((s) => s.appId === app.id).map((s) => s.key)).size
-    const inProd = keys(prod?.id)
-    const gap = inProd.size ? [...keys(local?.id)].filter((k) => !inProd.has(k)).length : 0
+    const gap = appNeeds(d, app).missing.filter((n) => n.group === 'keys')
+    const inProdOnly = gap.length > 0 && gap.every((n) => n.missingIn?.length === 1 && n.missingIn[0] === prod)
     const domains = d.domains.filter((x) => x.appIds.includes(app.id))
     const lapsing = domains.find((x) => !x.autoRenew && (daysUntil(x.expiresOn, now) ?? 999) <= 45)
     const services = d.services.filter((s) => s.appIds.includes(app.id))
@@ -354,7 +355,7 @@ export function checklist(d: Data, now = Date.now()): { app: Rec<App>; checks: R
       code: app.repos?.length ? ok('Repository saved') : no('No repository saved'),
       live: prod?.url ? ok(prod.url.replace(/^https?:\/\//, '')) : no('No production address'),
       domain: lapsing ? bad(`${lapsing.name} ${daysUntil(lapsing.expiresOn, now)! < 0 ? 'has expired' : 'is about to expire'}`) : domains.length ? ok(domains.map((x) => x.name).join(', ')) : no('No domain linked'),
-      keys: gap ? bad(`${gap} ${gap === 1 ? 'key is' : 'keys are'} missing in production`) : all ? ok(`${all} saved`) : no('No keys saved'),
+      keys: gap.length ? bad(`${gap.length} ${gap.length === 1 ? 'key is' : 'keys are'} missing${inProdOnly ? ' in production' : ''}`) : all ? ok(`${all} saved`) : no('No keys saved'),
       setup: app.setup ? ok('Setup steps written') : no('No setup steps'),
       prices: !services.length ? no('No services linked') : unpriced ? bad(`${unpriced} ${unpriced === 1 ? 'service has' : 'services have'} no price`) : ok('Every service has a price'),
     }

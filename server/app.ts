@@ -7,7 +7,7 @@ import type { WrappedKeys } from '../shared/crypto.ts'
 import { Db } from './db.ts'
 import { answer, bad, brake, clientIp, HttpError, loadStatic, obj, readBody, readJson, sendJson, sendStatic, type Statics } from './http.ts'
 
-export const VERSION = '0.2.0'
+export const VERSION = '0.3.0'
 const MB = 1024 * 1024
 const MAX_FILE = 30 * MB
 const MAX_BACKUP = 1024 * MB

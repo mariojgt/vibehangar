@@ -184,12 +184,12 @@ const STATE = {
   problem: { Icon: TriangleAlert, look: 'bg-warn-soft text-warn' },
   missing: { Icon: Minus, look: 'bg-ink/5 text-ink3' },
 }
-const TAB: Record<Check, string> = { code: '', live: '/setup', domain: '/domains', keys: '/variables', setup: '/setup', prices: '/services' }
+const TAB: Record<Check, string> = { code: '', live: '/setup', domain: '/domains', keys: '/needs', setup: '/setup', prices: '/services' }
 function Checklist({ d }: { d: Data }) {
   const rows = checklist(d)
   const names = Object.entries(CHECKS) as [Check, string][]
   return (
-    <Card title="What is written down" flush className="relative overflow-x-auto">
+    <Card title="What is written down" flush className="relative overflow-x-auto" action={<Button look="quiet" small onClick={() => go('needs')}>See what is missing</Button>}>
       <table className="w-full min-w-[560px]">
         <thead><tr className="text-[0.9rem] text-ink2"><th className="py-2 pl-5 text-left font-medium">App</th>{names.map(([k, name]) => <th key={k} className="px-1 py-2 font-medium">{name}</th>)}<th className="py-2 pr-5 text-right font-medium">Done</th></tr></thead>
         <tbody>{rows.map(({ app, checks, done }) => (

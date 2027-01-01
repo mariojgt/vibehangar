@@ -26,6 +26,36 @@ export interface Cost {
   interval: Interval
 }
 
+/** A phone app as the stores know it. */
+export interface Phone {
+  /** Package name on Android, bundle ID on iPhone. It can never change after the first release. */
+  id?: string
+  version?: string
+  build?: string
+  /** The number in the App Store address. */
+  appleId?: string
+  /** Where the build looks for the signing key. */
+  keystore?: string
+}
+export type PhoneOs = 'android' | 'ios'
+export type Phones = Partial<Record<PhoneOs, Phone>>
+
+/** What a scan of the project folder found that the app needs to run. Names and places, never values. */
+export interface Needs {
+  at: number
+  tools: { id: string; name: string; version?: string; from: string }[]
+  /** Databases and the like that have to run next to the app during development. */
+  local: { name: string; version?: string; from: string }[]
+  /** Variables the code cannot do without. `or` lists other names the code accepts instead. */
+  keys: { key: string; from: string; or?: string[] }[]
+  /** Variables that have a default in the code. */
+  optional: string[]
+  commands: { name: string; run: string }[]
+  /** Signing keys and similar files that are in the project folder. */
+  files: { path: string; purpose: string }[]
+  phones: Phones
+}
+
 export interface App {
   kind: 'app'
   name: string
@@ -43,6 +73,10 @@ export interface App {
   /** Diagram: hand-placed node positions, and connections drawn by the user. */
   layout?: Record<string, { x: number; y: number }>
   connections?: { from: string; to: string; label?: string }[]
+  phones?: Phones
+  needs?: Needs
+  /** Ids of needs the user said do not apply. */
+  notNeeded?: string[]
 }
 export interface Environment {
   kind: 'environment'

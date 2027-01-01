@@ -87,6 +87,17 @@ test('status and apps report what is saved', async () => {
   assert.match(apps.out, /^Total\s+\$0\/mo$/m)
 })
 
+test('check lists what is missing, for every app and for one', async () => {
+  const [all, one, none] = await Promise.all([run('check'), run('check', 'shop'), run('check', 'nope')])
+  assert.match(all.out, /^shop\s+\d+ of \d+\s+.*RESEND_API_KEY/m)
+  assert.equal(one.code, 1, 'a script can see that something is missing')
+  assert.match(one.out, /MISSING\s+RESEND_API_KEY\n\s+Not saved anywhere\..*\n\s+https:\/\/resend\.com\/api-keys/)
+  assert.match(one.out, /ok\s+Node\.js/)
+  assert.match(one.out, /Start\s+npm run dev/)
+  assert.ok(!one.out.includes(STRIPE))
+  assert.match(none.err, /No app called "nope"/)
+})
+
 test('env pull writes a private file, will not overwrite it, and push sends changes back', async () => {
   const file = join(project.dir, '.env.copy')
   assert.equal((await run('env', 'pull', 'shop', 'production', '-o', file)).code, 0)

@@ -15,9 +15,10 @@ import { configFile, connect, saveConfig } from './config.ts'
 import { expand, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
 import { syncAccounts } from './sync.ts'
-import { findProjects, importScan, scanProject } from './scan.ts'
+import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
+import { allNeeds } from '../shared/needs.ts'
 
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 const HELP = `App Tracker ${VERSION}
 
   login [url]                     Connect with a token from the web app (Connect AI)
@@ -25,6 +26,7 @@ const HELP = `App Tracker ${VERSION}
   apps                            List apps with their monthly cost
   scan [folder]                   Show what is in your projects. Saves nothing.
   scan [folder] --save            Save it, encrypted. Add --files for signing keys too
+  check [app]                     What your apps still need, and whether this computer can run one
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
@@ -126,9 +128,34 @@ async function main(argv: string[]): Promise<void> {
         for (const e of s.envs) say(`  ${e.file.padEnd(12)} ${e.pairs.map((x) => x.key).join(', ') || 'empty'}`)
         if (s.files.length) say(`  Key files    ${s.files.map((f) => f.path).join(', ')}`)
         if (s.missing.length) say(`  Not set      ${s.missing.join(', ')}`)
+        if (s.needs.tools.length) say(`  Needs        ${[...s.needs.tools, ...s.needs.local].map((t) => `${t.name}${t.version ? ` ${t.version}` : ''}`).join(', ')}`)
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
       return say(`\n${projects.length} ${projects.length === 1 ? 'project' : 'projects'}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
+    }
+
+    case 'check': {
+      const v = await connect()
+      if (!p[1]) {
+        const list = allNeeds(v.data)
+        if (!list.length) return say('No apps yet. Run scan <folder> --save first.')
+        for (const n of list) {
+          say(`${n.app.name.padEnd(28)} ${`${n.ready} of ${n.needs.length}`.padStart(8)}   ${n.missing.map((m) => m.title).join(', ') || 'Nothing is missing'}`)
+        }
+        return say('\nRun check <app> for the details and to check this computer.')
+      }
+      const app = findApp(v.data, p[1]) ?? findApp(v.data, expand(p[1]))
+      if (!app) throw new Error(`No app called "${p[1]}".`)
+      const r = await checkApp(v.data, app)
+      say(`${app.name}: ${r.ready} of ${r.needs.length} in place${r.here ? '' : '. Its folder is not on this computer'}\n`)
+      for (const n of r.missing) say(`  MISSING  ${n.title}\n           ${n.text}${n.url ? `\n           ${n.url}` : ''}`)
+      for (const t of r.tools) say(`  ${t.ok ? 'ok     ' : 'MISSING'}  ${t.name}${t.want ? ` ${t.want}` : ''}${t.ok ? '' : t.have ? `, this computer has ${t.have}` : ', not installed'}`)
+      for (const f of r.envFiles) if (!f.exists) say(`  MISSING  ${f.file}\n           Write it with: env pull ${app.slug} "${f.environment}"`)
+      if (r.scan?.local.length) say(`\n  Runs next to it: ${r.scan.local.map((x) => `${x.name}${x.version ? ` ${x.version}` : ''}`).join(', ')}`)
+      if (r.scan?.commands.length) say(`\n${r.scan.commands.map((c) => `  ${c.name.padEnd(9)} ${c.run}`).join('\n')}`)
+      if (!r.scan) say('\n  Nobody has read the code of this app yet. Run scan <folder> --save.')
+      if (r.missing.length || r.tools.some((t) => !t.ok) || r.envFiles.some((f) => !f.exists)) process.exitCode = 1
+      return
     }
 
     case 'env': {

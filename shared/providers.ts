@@ -36,6 +36,7 @@ export const PROVIDERS: Provider[] = [
   p('openai', 'OpenAI', 'ai', 'https://platform.openai.com', /OPENAI/, /^openai$/),
   p('gemini', 'Google Gemini', 'ai', 'https://aistudio.google.com/apikey', /GEMINI|GOOGLE_(GENERATIVE_)?AI/, /^@google\/(genai|generative-ai)$/),
   p('elevenlabs', 'ElevenLabs', 'ai', 'https://elevenlabs.io/app', /ELEVEN_?LABS|XI_API/, /elevenlabs/),
+  p('fal', 'fal.ai', 'ai', 'https://fal.ai/dashboard', /(^|_)FAL_/, /^@fal-ai\//),
   p('replicate', 'Replicate', 'ai', 'https://replicate.com/account', /REPLICATE/, /^replicate$/),
   p('huggingface', 'Hugging Face', 'ai', 'https://huggingface.co/settings/tokens', /HUGGING_?FACE|(^|_)HF_/, /^@huggingface\//),
   p('mistral', 'Mistral AI', 'ai', 'https://console.mistral.ai', /MISTRAL/, /^@mistralai\//),
@@ -52,7 +53,7 @@ export const PROVIDERS: Provider[] = [
   p('portainer', 'Portainer', 'hosting', undefined, /PORTAINER/),
   p('github-pages', 'GitHub Pages', 'hosting', 'https://github.com'),
   p('aws', 'AWS', 'hosting', 'https://console.aws.amazon.com', /(^|_)(AWS|S3)_/, /^(@aws-sdk\/|aws-sdk)/),
-  p('google-play', 'Google Play', 'store', 'https://play.google.com/console', /GOOGLE_PLAY|PLAY_STORE|(^|_)(KEYSTORE|KEY_ALIAS)/),
+  p('google-play', 'Google Play', 'store', 'https://play.google.com/console', /GOOGLE_PLAY|PLAY_STORE|(^|_)(KEYSTORE|KEY_ALIAS|ANDROID_KEY)|(^|_)PLAY_(SERVICE_ACCOUNT|CONSOLE)/),
   p('apple-developer', 'Apple Developer', 'store', 'https://developer.apple.com/account', /(^|_)(APPLE|ASC|APNS)_/),
   p('expo', 'Expo', 'store', 'https://expo.dev', /(^|_)EXPO_(TOKEN|PROJECT)|(^|_)EAS_/, /^expo$/),
   p('google-maps', 'Google Maps', 'other', 'https://console.cloud.google.com/google/maps-apis', /GOOGLE_MAPS/),
@@ -105,6 +106,17 @@ export const PROVIDERS: Provider[] = [
   p('figma', 'Figma', 'other', 'https://www.figma.com/developers', /FIGMA/),
 ]
 
+/** Where to create a key, when that is not the provider's start page. */
+const KEY_PAGES: Record<string, string> = {
+  stripe: 'https://dashboard.stripe.com/apikeys', resend: 'https://resend.com/api-keys', openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://platform.claude.com/settings/keys', fal: 'https://fal.ai/dashboard/keys', replicate: 'https://replicate.com/account/api-tokens',
+  elevenlabs: 'https://elevenlabs.io/app/settings/api-keys', mistral: 'https://console.mistral.ai/api-keys', vercel: 'https://vercel.com/account/settings/tokens',
+  supabase: 'https://supabase.com/dashboard/project/_/settings/api-keys', sendgrid: 'https://app.sendgrid.com/settings/api_keys',
+  cloudflare: 'https://dash.cloudflare.com/profile/api-tokens', digitalocean: 'https://cloud.digitalocean.com/account/api/tokens',
+  sentry: 'https://sentry.io/settings/account/api/auth-tokens/', github: 'https://github.com/settings/tokens', 'google-cloud': 'https://console.cloud.google.com/apis/credentials',
+}
+export const keyPage = (p?: Provider): string | undefined => p && (KEY_PAGES[p.id] ?? p.dashboard)
+
 export const PROVIDER = new Map(PROVIDERS.map((x) => [x.id, x]))
 
 export const providerForKey = (key: string): Provider | undefined =>
@@ -120,4 +132,4 @@ export function findProvider(name: string): Provider | undefined {
 /** Key names that usually hold a real credential rather than a plain setting. */
 export const looksSensitive = (key: string): boolean =>
   !/PUBLISHABLE|PUBLIC|ANON|SITE_KEY/i.test(key) &&
-  /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|API_?KEY|ACCESS_?KEY|CREDENTIAL|_KEY$|^KEY$|DSN|DATABASE_URL|WEBHOOK/i.test(key)
+  /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|API_?KEY|ACCESS_?KEY|CREDENTIAL|_KEY$|^KEY$|DSN|DATABASE_URL|WEBHOOK|SERVICE_ACCOUNT/i.test(key)
