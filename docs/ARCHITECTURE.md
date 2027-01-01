@@ -83,7 +83,7 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 
 - Changes are sent as a batch that applies completely or not at all.
 - Every change names the version it is based on. If something else changed the record first, the write is refused, so you and an agent cannot silently overwrite each other.
-- The last 20 versions of each record are kept, encrypted, and can be restored from its edit form. Deleted items go to the trash under Activity.
+- The last 20 versions of each record are kept, encrypted, and can be restored from its edit form. Versions that were in use for a day or longer stay for 90 days, and so does the last one the owner saved, so a program that overwrites a key again and again cannot push out the good value. Deleted items go to the trash under Activity.
 - The web app asks for changes every 4 seconds, so what an agent does shows up by itself. On a shared server it asks every 20 seconds while nobody touches the page.
 
 ## API

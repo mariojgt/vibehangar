@@ -11,6 +11,9 @@ export const VERSION = pkg.version
 const MB = 1024 * 1024
 const MAX_FILE = 30 * MB
 const KEEP_REVISIONS = 20
+/** A version that was in use for this long is a good one, and stays longer. */
+const GOOD_AFTER = 24 * 60 * 60 * 1000
+const KEEP_GOOD = 90 * GOOD_AFTER
 const SESSION_IDLE = 60 * 60 * 1000
 /** An open page keeps its session awake, so there is an end that nothing moves. */
 const SESSION_MAX = 12 * 60 * 60 * 1000
@@ -190,8 +193,15 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     )
   const keepRevision = (r: RecordRow) => {
     if (r.deleted || r.live) return
-    db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by) VALUES (?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by)
-    db.run('DELETE FROM revisions WHERE record_id = ? AND rev <= ?', r.id, r.rev - KEEP_REVISIONS)
+    const now = Date.now()
+    db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by, until) VALUES (?, ?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by, now)
+    // A program that writes the same record over and over must not push out the version worth going back to:
+    // the ones that were in use for a day, and the last one the owner saved.
+    db.run(
+      `DELETE FROM revisions WHERE record_id = ? AND rev <= ? AND (until - at < ? OR until < ?)
+        AND rev <> COALESCE((SELECT MAX(rev) FROM revisions WHERE record_id = ? AND by = 'You'), 0)`,
+      r.id, r.rev - KEEP_REVISIONS, GOOD_AFTER, now - KEEP_GOOD, r.id,
+    )
   }
 
   /** On a shared server one vault must not fill the disk. */
@@ -390,6 +400,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const b = await readJson(req)
       const s = obj(b.scopes)
       if (!isId(b.id) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) throw bad('Give the token a name.')
+      // The log and the history use this name for the owner.
+      if (b.name.trim().toLowerCase() === 'you') throw bad('Choose another name. In the log, "You" means yourself.')
       if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
       if (b.expiresAt !== null && !Number.isInteger(b.expiresAt)) throw bad('Invalid expiry date.')
       db.run(
