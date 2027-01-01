@@ -9,6 +9,14 @@ export type Change =
 
 const PAGE = 500
 
+/**
+ * Part of what locks a value. The token of a connected account has its own word, because a program that may edit but
+ * not read values could otherwise dress up a variable as an account, and have the owner's page send it out.
+ */
+const lockFor = (kind: string | undefined) => (kind === 'connection' ? 'connection' : 'secret')
+/** Before version 0.7.17 they had the same word. Those still open when they were last saved before this day. */
+const OLD_TOKENS_UNTIL = Date.UTC(2027, 1, 1)
+
 /** Strips the bookkeeping fields, leaving what gets encrypted. */
 function bare(r: Entity | Rec): Entity {
   const { id: _i, rev: _r, updatedAt: _u, hasSecret: _h, ...rest } = r as Rec
@@ -118,7 +126,7 @@ export class Vault {
         if (c.secret === null) op.secret = null
         else {
           if (data.kind === 'secret') data.fp = c.secret.length >= 12 ? await fingerprint(this.secretKey, c.secret) : undefined
-          op.secret = await this.box.seal(c.secret, `secret/${id}`)
+          op.secret = await this.box.seal(c.secret, `${lockFor(data.kind)}/${id}`)
         }
       }
       op.meta = await this.metaBox.seal(JSON.stringify(data), `meta/${id}`)
@@ -165,12 +173,22 @@ export class Vault {
       const res = await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: ids.slice(i, i + 500) })
       await Promise.all(Object.entries(res).map(async ([id, ct]) => {
         const r = this.records.get(id)
-        out.set(id, await box.open(ct, `secret/${id}`).catch(() => {
+        out.set(id, await box.open(ct, `${lockFor(r?.kind)}/${id}`).catch(() => {
           throw new Error(`The value of ${r?.kind === 'secret' ? r.key : r?.kind === 'connection' ? r.name : 'one item'} is damaged. Open it in Vibehangar and bring back an earlier version.`)
         }))
       }))
     }
     return out
+  }
+
+  /** The token of a connected account. `old` means that it has to be saved again, to get its own lock. */
+  async readToken(id: string): Promise<{ token?: string; old: boolean }> {
+    const sealed = (await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: [id] }))[id]
+    if (!sealed) return { old: false }
+    const token = await this.box.open(sealed, `connection/${id}`).catch(() => null)
+    if (token !== null) return { token, old: false }
+    if ((this.records.get(id)?.updatedAt ?? Infinity) > OLD_TOKENS_UNTIL) return { old: false }
+    return { token: await this.box.open(sealed, `secret/${id}`).catch(() => undefined), old: true }
   }
 
   async uploadFile(entry: Omit<Extract<Entity, { kind: 'file' }>, 'kind' | 'size'>, content: Bytes): Promise<string> {

@@ -29,10 +29,10 @@ flowchart TD
 ```
 
 - Two random 256-bit keys encrypt everything with AES-256-GCM and a fresh nonce each time.
-- The record id and slot are part of the authentication, so the server cannot swap one value for another record's value.
+- The record id and slot are part of the authentication, so the server cannot swap one value for another record's value. Tokens of connected accounts have a slot of their own, so nobody can dress up a variable as an account to have it sent somewhere.
 - The password, recovery key and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
 - **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, the old recovery key and all other sign-ins open nothing.
-- A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check.
+- A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check. If it may edit, it can still rename and move variables, and everything it does is in the log and the history.
 - The client refuses password settings below a safe minimum, so a hostile server cannot ask for an easy-to-guess sign-in value.
 
 ## Connected accounts
@@ -80,6 +80,7 @@ gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/v
 - Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server and the services you can connect
 - An easy master password, which is refused when you choose it
 - Values left on the screen, which hide again after 2 minutes
+- A program that saves nonsense: every item is opened and checked on its own, and Repair brings back the last version that works
 - Mistakes, also by an AI tool: deleted and overwritten items can be restored, and only the owner can empty the trash and the history
 
 ## What it does not protect against
