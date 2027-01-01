@@ -75,7 +75,7 @@ const VAULT = [
   // The main switch for everything that uses a token. No row means on.
   'CREATE TABLE IF NOT EXISTS ai (id INTEGER PRIMARY KEY CHECK (id = 1), allowed INTEGER NOT NULL, until INTEGER) STRICT',
   // Only the hash of a session is stored, so a copy of the database does not sign anyone in.
-  'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, via TEXT NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, via TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0) STRICT',
   `CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
     at INTEGER NOT NULL,
@@ -83,6 +83,7 @@ const VAULT = [
     action TEXT NOT NULL,
     record_ids TEXT NOT NULL
   ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS audit_failed ON audit (id) WHERE action = 'login.failed'",
 ]
 const REGISTRY = [
   ...SHARED,
@@ -96,7 +97,7 @@ const REGISTRY = [
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 4
+export const SCHEMA = 5
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)
@@ -104,6 +105,7 @@ export function prepareVault(db: Db): void {
   const has = (table: string, column: string) => db.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === column)
   if (!has('records', 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
   if (!has('tokens', 'paused')) db.run('ALTER TABLE tokens ADD COLUMN paused INTEGER NOT NULL DEFAULT 0')
+  if (!has('sessions', 'started')) db.run('ALTER TABLE sessions ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
 }
 export function prepareRegistry(db: Db): void {
   for (const sql of REGISTRY) db.run(sql)

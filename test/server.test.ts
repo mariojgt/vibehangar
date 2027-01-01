@@ -222,9 +222,51 @@ test('changing the password needs the old one, except after recovery', async () 
   await changePassword(r, null, PASSWORD)
   await assert.rejects(changePassword(r, null, 'again'), /./)
   await unlock(s.url, PASSWORD)
-  const fresh = await replaceRecoveryKey(r)
+  await assert.rejects(replaceRecoveryKey(r, 'not it'), status(403), 'an open page alone cannot replace the recovery key')
+  await unlockWithRecovery(s.url, recoveryKey)
+  const fresh = await replaceRecoveryKey(r, PASSWORD)
   await assert.rejects(unlockWithRecovery(s.url, recoveryKey), status(401))
   await unlockWithRecovery(s.url, fresh)
+})
+
+test('a sign-in ends after twelve hours even when the page stays open, and can be ended from elsewhere', async () => {
+  const s2 = await startServer()
+  try {
+    await createVault(s2.url, 'test-code', PASSWORD)
+    const [here, there] = [await unlock(s2.url, PASSWORD), await unlock(s2.url, PASSWORD)]
+    assert.deepEqual(await here.api.json('DELETE', '/sessions'), { ended: true })
+    await assert.rejects(there.sync(), status(401))
+    await here.sync()
+    // Eleven hours and 55 minutes later: still in use, and not extended past the end.
+    await s2.db.run('UPDATE sessions SET started = started - ?, expires = ?', (11 * 60 + 55) * 60000, Date.now() + 60000)
+    await here.sync()
+    const [row] = (await s2.db.all('SELECT started, expires FROM sessions')) as { started: number; expires: number }[]
+    assert.ok(row!.expires <= row!.started + 12 * 3600000)
+    await s2.db.run('UPDATE sessions SET started = started - ?, expires = expires - ?', 600000, 600000)
+    await assert.rejects(here.sync(), status(401))
+  } finally {
+    await s2.stop()
+  }
+})
+
+test('the owner hears about wrong passwords, and strangers cannot push the rest out of the log', async () => {
+  const s2 = await startServer()
+  try {
+    await createVault(s2.url, 'test-code', PASSWORD)
+    for (let i = 0; i < 3; i++) await assert.rejects(unlock(s2.url, `wrong ${i}`), status(401))
+    assert.equal((await unlock(s2.url, PASSWORD)).wrongTries, 3)
+    const v = await unlock(s2.url, PASSWORD)
+    assert.equal(v.wrongTries, 0)
+    await s2.db.run("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 700) INSERT INTO audit (at, actor, action, record_ids) SELECT 1, 'Unknown', 'login.failed', '[]' FROM n")
+    await assert.rejects(unlock(s2.url, 'wrong'), status(401))
+    const count = async (where: string) => ((await s2.db.all(`SELECT COUNT(*) AS n FROM audit WHERE ${where}`)) as { n: number }[])[0]!.n
+    assert.equal(await count("action = 'login.failed'"), 500)
+    assert.equal(await count("action = 'vault.created'"), 1)
+    const long = await fetch(`${s2.url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'password', auth: 'A'.repeat(30000) }) })
+    assert.equal(long.status, 413)
+  } finally {
+    await s2.stop()
+  }
 })
 
 test('guessing the password is slowed down', async () => {

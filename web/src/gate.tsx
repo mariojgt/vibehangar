@@ -271,7 +271,11 @@ function Unlock({ name }: { name?: string }) {
   // An account's vault has a made-up name, which says nothing to its owner.
   const called = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : name ? 'your vault' : 'Vibehangar'
   const { busy, error, submit, setError } = useSubmit(async () => {
-    if (mode === 'password') openVault(await unlock(BASE, value))
+    if (mode === 'password') {
+      const v = await unlock(BASE, value)
+      openVault(v)
+      if (v.wrongTries > 2) toast(`Since you last signed in, ${v.wrongTries} wrong passwords were tried. If that was not you, see Activity.`, true)
+    }
     else setRecovered(await unlockWithRecovery(BASE, value))
   })
   if (recovered) return <NewPassword vault={recovered} />

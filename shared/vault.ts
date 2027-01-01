@@ -22,6 +22,8 @@ export class Vault {
   records = new Map<string, Rec>()
   /** The main switch for AI tools. Only the owner gets to see it. */
   ai: AiAccess = { on: true, until: null }
+  /** Wrong passwords somebody tried since the owner last signed in. */
+  wrongTries = 0
   private metaBox: Box
   private secretBox: Box | null
   private seq = 0

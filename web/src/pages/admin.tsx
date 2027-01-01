@@ -1,4 +1,4 @@
-import { Download, RotateCcw } from 'lucide-react'
+import { Download, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { AiCard } from '../ai.tsx'
@@ -214,6 +214,7 @@ export function SettingsPage() {
             <div className="space-y-4">
               <Field label="Theme"><div><Segmented<Theme> label="Theme" value={theme.get()} onChange={theme.set} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></div></Field>
               <Field label="Lock when idle" hint="Reloading the page always locks it."><Select value={minutes} onChange={(e) => (setMinutes(e.target.value), lockMinutes.set(Number(e.target.value)))}><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="60">After 1 hour</option></Select></Field>
+              <div><Button icon={LockKeyhole} onClick={() => void act((v) => v.api.json('DELETE', '/sessions'), 'Locked everywhere else')}>Lock all other devices</Button><p className="mt-2 text-[0.9rem] text-ink2">Every sign-in also ends by itself after 12 hours.</p></div>
             </div>
           </Card>
         </div>
@@ -227,7 +228,7 @@ export function SettingsPage() {
           </Card>
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working.</p>
-            {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <Button onClick={() => void act(async (v) => setRecovery(await replaceRecoveryKey(v)))}>Create new recovery key</Button>}
+            {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <NewRecoveryKey onMade={setRecovery} />}
           </Card>
           <Card title="Trash and history">
             <p className="mb-3 text-ink2">Deleted items and older versions stay, encrypted, so mistakes can be undone. Empty them to remove old values for good.</p>
@@ -240,6 +241,22 @@ export function SettingsPage() {
         </div>
       </div>
     </Page>
+  )
+}
+
+function NewRecoveryKey({ onMade }: { onMade: (key: string) => void }) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const make = async () => {
+    setBusy(true)
+    await act(async (v) => onMade(await replaceRecoveryKey(v, password)))
+    setBusy(false)
+  }
+  return (
+    <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void make())}>
+      <Field label="Your password" hint="So nobody can do this on a computer you left open."><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+      <Button type="submit" busy={busy}>Create new recovery key</Button>
+    </form>
   )
 }
 
