@@ -30,7 +30,7 @@ export interface Status {
   kdf?: KdfParams
   salt?: string
   /** Only on a server that holds many vaults: who may create one, or the name of this vault. */
-  hosted?: { signups: 'open' | 'invite' | 'closed' } | { vault: string }
+  hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: string }
 }
 export interface SessionInfo {
   kind: 'owner' | 'token'
@@ -45,6 +45,14 @@ export interface TokenInfo {
   createdAt: number
   lastUsedAt: number | null
   expiresAt: number | null
+  /** Turned off for now. Unlike a revoked token it can be turned on again. */
+  paused: boolean
+}
+/** The main switch for AI tools and the command line. */
+export interface AiAccess {
+  on: boolean
+  /** When it turns itself off. */
+  until: number | null
 }
 export interface AuditEntry {
   id: number
@@ -77,6 +85,8 @@ export interface BackupHead {
   exportedAt: string
   vault: object
   tokens: object[]
+  /** Missing in backups from before version 0.7. */
+  ai?: AiAccess
   fileIds: string[]
 }
 export interface SetupBody {

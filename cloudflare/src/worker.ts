@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { prepareVault, SCHEMA, type Db, type SqlValue } from '../../server/db.ts'
 import { answer, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
+import { mailer } from '../../server/mail.ts'
 import { createRegistry, inVault, isName, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
 import { createVaultApp } from '../../server/vault.ts'
 
@@ -18,6 +19,10 @@ interface Env {
   MAX_VAULT_MB: string
   /** A secret, for making invitations. Without it nobody can. */
   ADMIN_KEY?: string
+  /** Both together turn on accounts with an email address. */
+  RESEND_API_KEY?: string
+  MAIL_FROM?: string
+  RESEND_URL?: string
 }
 
 const DAY = 86400000
@@ -166,7 +171,7 @@ export class VaultObject extends DurableObject<Env> {
 export class RegistryObject extends DurableObject<Env> {
   private registry = createRegistry(new CloudDb(this.ctx.storage), {
     signups: SIGNUPS.includes(this.env.SIGNUPS as Signups) ? (this.env.SIGNUPS as Signups) : 'closed',
-    adminKey: this.env.ADMIN_KEY,
+    adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), later: (work) => this.ctx.waitUntil(work),
     make: async (name, setupCode) => {
       if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That name is taken. Choose another one.')
       if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY)
@@ -195,7 +200,7 @@ export class RegistryObject extends DurableObject<Env> {
 /** The web app for a vault. Its scripts come from the top of the site, where Cloudflare serves them for free and without this code. */
 async function page(request: Request, env: Env, url: URL, path: string): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
-  const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin), { method: request.method, headers: path === '/' ? {} : request.headers }))
+  const res = await env.ASSETS.fetch(new Request(new URL(path === '/' ? '/login' : path, url.origin), { method: request.method, headers: path === '/' ? {} : request.headers }))
   if (res.status === 404) throw new HttpError(404, 'Not found.')
   if (path !== '/' || request.method === 'HEAD') return res
   const html = (await res.text()).replaceAll('"./assets/', '"/assets/')

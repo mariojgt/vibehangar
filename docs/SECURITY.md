@@ -46,10 +46,13 @@ flowchart TD
 ## AI tools on your computer
 
 - `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.vibehangar/http-key`, readable only by you.
+- The owner can turn off one token, or everything that uses a token. The server checks this on every request, before anything else, and only the owner's own session can change it. A token that is off gets the same answer for every request.
 - `connect` writes the path of the program into the settings of your AI tools. The token stays in `~/.vibehangar/config.json`.
 - The log names the AI tool that made a change. The tool says its own name, so the name of the token is always shown next to it.
 
 ## Several vaults on one server
+
+The live version on Cloudflare has accounts. The server then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).
 
 With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and failed-password limit. A session or token from one vault is refused by every other. Invitations are stored hashed. See [Hosting](HOSTING.md) for what the operator can see.
 

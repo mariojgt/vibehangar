@@ -69,8 +69,11 @@ const VAULT = [
     keys TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     last_used_at INTEGER,
-    expires_at INTEGER
+    expires_at INTEGER,
+    paused INTEGER NOT NULL DEFAULT 0
   ) STRICT`,
+  // The main switch for everything that uses a token. No row means on.
+  'CREATE TABLE IF NOT EXISTS ai (id INTEGER PRIMARY KEY CHECK (id = 1), allowed INTEGER NOT NULL, until INTEGER) STRICT',
   // Only the hash of a session is stored, so a copy of the database does not sign anyone in.
   'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, via TEXT NOT NULL) STRICT',
   `CREATE TABLE IF NOT EXISTS audit (
@@ -85,16 +88,22 @@ const REGISTRY = [
   ...SHARED,
   'CREATE TABLE IF NOT EXISTS vaults (name TEXT PRIMARY KEY, created_at INTEGER NOT NULL, setup_code TEXT) STRICT',
   'CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, uses INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT',
+  // Only used by the live version, where people have an account with their email. Codes and counters hold a hash of the address, never the address of someone without an account.
+  'CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, vault TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS codes (who TEXT PRIMARY KEY, hash TEXT NOT NULL, fresh INTEGER NOT NULL, invite TEXT, tries INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS mails (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT',
   'CREATE TABLE IF NOT EXISTS made (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT',
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 3
+export const SCHEMA = 4
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)
-  // Vaults made by version 0.1 do not have this column yet.
-  if (!db.all<{ name: string }>('PRAGMA table_info(records)').some((c) => c.name === 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
+  // Columns that older vaults do not have yet.
+  const has = (table: string, column: string) => db.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === column)
+  if (!has('records', 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
+  if (!has('tokens', 'paused')) db.run('ALTER TABLE tokens ADD COLUMN paused INTEGER NOT NULL DEFAULT 0')
 }
 export function prepareRegistry(db: Db): void {
   for (const sql of REGISTRY) db.run(sql)

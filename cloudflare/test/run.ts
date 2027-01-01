@@ -14,5 +14,5 @@ const files = (dir: string, skip: string[] = []) => readdirSync(join(root, dir))
 
 run('npx', ['wrangler', 'deploy', '--dry-run', '--outdir', 'dist/worker'], here)
 // hosted.test.ts is about folders and files. cloudflare/test/cloud.test.ts asks the same here.
-const list = process.argv.includes('--ui') ? files('test/ui') : [...files('test', ['hosted.test.ts']), ...files('cloudflare/test')]
+const list = process.argv.includes('--ui') ? [...files('test/ui'), ...files('cloudflare/test/ui')] : [...files('test', ['hosted.test.ts']), ...files('cloudflare/test')]
 run(process.execPath, ['--test', '--test-timeout=90000', '--test-concurrency=4', ...list], root)

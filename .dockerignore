@@ -5,6 +5,7 @@ data-*
 .git
 .github
 docs
+site
 test
 .env*
 cloudflare

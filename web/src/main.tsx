@@ -1,6 +1,7 @@
 import { Activity, Bot, Boxes, CreditCard, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { Component, StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AiSwitch } from './ai.tsx'
 import { edit, Editor } from './editor.tsx'
 import { Gate } from './gate.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
@@ -71,6 +72,7 @@ function Shell() {
             </a>
           ))}
         </nav>
+        <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
       <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto">{view(route)}</main>

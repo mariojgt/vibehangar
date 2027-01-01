@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { ApiError } from '../shared/api.ts'
-import type { BackupHead } from '../shared/api.ts'
+import { Api, ApiError, type BackupHead, type TokenInfo } from '../shared/api.ts'
 import { makeBackup, restoreBackup } from '../shared/backup.ts'
 import { changePassword, createToken, createVault, replaceRecoveryKey, unlock, unlockWithRecovery } from '../shared/auth.ts'
 import { utf8 } from '../shared/crypto.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { Vault } from '../shared/vault.ts'
+import { prepareVault } from '../server/db.ts'
+import { FileDb } from '../server/file-db.ts'
 import { caller } from '../server/http.ts'
 import { startServer } from './helpers.ts'
 
@@ -82,6 +83,68 @@ test('tokens cannot do owner things, and stop working when revoked or expired', 
   await owner.api.json('DELETE', `/tokens/${list.find((x) => x.name === 'agent')!.id}`)
   await assert.rejects(t.sync(), status(401))
   await assert.rejects(Vault.fromToken(s.url, await createToken(owner, 'old', { write: false, secrets: 'none' }, Date.now() - 1)), status(401))
+})
+
+test('the owner can turn all AI access off and on, and a token cannot', async () => {
+  const t = await Vault.fromToken(s.url, await createToken(owner, 'switched', { write: true, secrets: 'use' }, null))
+  await assert.rejects(t.api.json('POST', '/ai', { on: true, until: null }), status(403))
+  await owner.setAi(false)
+  for (const run of [() => t.sync(), () => t.readSecrets([secretId]), () => t.patch<App>(appId, { notes: 'x' }), () => t.api.json('GET', '/session')])
+    await assert.rejects(run(), (e: Error) => status(403)(e) && /AI access is turned off/.test(e.message))
+  await assert.rejects(t.api.json('POST', '/ai', { on: true, until: null }), status(403), 'a token cannot turn itself on')
+  await assert.rejects(new Api(s.url).json('GET', '/session'), status(401), 'a stranger does not learn that it is off')
+  await owner.sync()
+  assert.deepEqual(owner.ai, { on: false, until: null })
+
+  // For a while only.
+  await assert.rejects(owner.setAi(true, Date.now() - 1), status(400))
+  await owner.setAi(true, Date.now() + 1500)
+  await t.sync()
+  await new Promise((r) => setTimeout(r, 1600))
+  await assert.rejects(t.sync(), status(403))
+  assert.equal(await owner.sync(), true, 'the page notices that the time is over')
+  assert.equal(owner.ai.on, false)
+  await owner.setAi(true)
+  await t.sync()
+})
+
+test('one token can be turned off while the others keep working', async () => {
+  const [a, b] = await Promise.all(['one', 'two'].map(async (n) => Vault.fromToken(s.url, await createToken(owner, n, { write: false, secrets: 'use' }, null))))
+  const id = (await owner.api.json<TokenInfo[]>('GET', '/tokens')).find((x) => x.name === 'one')!.id
+  const set = (paused: boolean) => owner.api.json('POST', `/tokens/${id}`, { paused })
+  await set(true)
+  await assert.rejects(a!.sync(), (e: Error) => status(403)(e) && /The token "one" is turned off/.test(e.message))
+  await assert.rejects(b!.api.json('POST', `/tokens/${id}`, { paused: false }), status(403))
+  await b!.sync()
+  assert.equal((await owner.api.json<TokenInfo[]>('GET', '/tokens')).find((x) => x.id === id)!.paused, true)
+  await set(false)
+  await a!.sync()
+  await assert.rejects(owner.api.json('POST', '/tokens/nope', { paused: true }), status(404))
+  const log = await owner.api.json<{ action: string }[]>('GET', '/audit')
+  for (const x of ['ai.off', 'ai.on', 'token.paused', 'token.resumed']) assert.ok(log.some((l) => l.action === x), x)
+})
+
+test('a backup remembers what was turned off, and a vault from an older version gets the switch', async () => {
+  await owner.setAi(false)
+  const text = (await makeBackup(owner.api)).join('')
+  await owner.setAi(true)
+  const other = await startServer()
+  try {
+    await restoreBackup(other.url, 'test-code', text)
+    const v = await unlock(other.url, PASSWORD)
+    await v.sync()
+    assert.equal(v.ai.on, false)
+  } finally {
+    await other.stop()
+  }
+  const db = new FileDb(':memory:')
+  prepareVault(db)
+  db.run("INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at) VALUES ('a', 'old', '{}', '', '{}', 1)")
+  db.run('ALTER TABLE tokens DROP COLUMN paused')
+  db.run('DROP TABLE ai')
+  prepareVault(db)
+  assert.deepEqual(db.all('SELECT name, paused FROM tokens').map((r) => ({ ...(r as object) })), [{ name: 'old', paused: 0 }])
+  assert.equal(db.all('SELECT * FROM ai').length, 0)
 })
 
 test('reading a secret is logged with who did it', async () => {

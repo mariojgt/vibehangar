@@ -46,9 +46,38 @@ npm run invite -- https://vibehangar.your-name.workers.dev
 
 The last command prints an invitation link. Open it to create the first vault. Add two numbers for more: `npm run invite -- https://… 5 30` makes a link for five vaults that works for 30 days.
 
-To use your own domain, add it to your Cloudflare account. Then open the Worker in the dashboard and add a custom domain such as `app.example.com` under **Settings**, **Domains & Routes**.
+To use your own domain, add it to your Cloudflare account. Then open the Worker in the dashboard and add a custom domain such as `example.com` under **Settings**, **Domains & Routes**.
 
 `npm run deploy` again updates it. Vaults stay as they are.
+
+## Accounts with an email address
+
+Without this, people choose a vault name and open their vault by that name. With it, they sign up with their email, and the code that proves the address is sent through [Resend](https://resend.com). Only the Cloudflare version has accounts. A server in Docker never asks for an email address.
+
+1. Create a Resend account and add your domain under **Domains**. The button **Sign in to Cloudflare** adds the DNS records for you.
+2. Set `MAIL_FROM` in `cloudflare/wrangler.jsonc` to an address on that domain, and run `npm run deploy`.
+3. In Resend, create an API key with **Sending access** only. Store it in Cloudflare. The command asks for it, and it goes nowhere else:
+
+   ```sh
+   npx wrangler secret put RESEND_API_KEY
+   ```
+
+From then on the sign-in page asks for an email address. Vaults that were made by name keep working at their own address. To go back, run `npx wrangler secret delete RESEND_API_KEY`.
+
+How it works:
+
+- **The email only says where the vault is.** The master password still opens it, in the browser. Nobody can reset that password by email, and a stolen mailbox does not open a vault.
+- A code has six digits, works once, for 10 minutes and for five tries. An address gets at most five codes an hour.
+- Signing in gives the same answer whether or not an address has an account.
+- A browser that was used before remembers the address and goes straight to the password.
+- Deleting a vault deletes the address with it.
+- `SIGNUPS` still decides who may sign up.
+
+Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-base/account-quotas-and-limits). When that is used up, nobody can sign up or sign in on a new device until the next day.
+
+## The public pages
+
+`site/` holds the front page, **How it works**, the sitemap and the pictures for shared links. They are at the top of the site, and the app is at `/login`. They describe vibehangar.com, so change the texts and addresses for your own service, or leave them out: `SITE=0 npm run deploy` puts the app at the top instead. `node scripts/site-images.ts` draws the pictures again.
 
 ## Publish on every git push
 
@@ -73,6 +102,7 @@ In `cloudflare/wrangler.jsonc`:
 |---|---|---|
 | `SIGNUPS` | `invite` | `invite` needs an invitation, `open` lets anyone create a vault, `closed` takes no new ones |
 | `MAX_VAULT_MB` | `50` | Size limit for each vault, files included |
+| `MAIL_FROM` | `Vibehangar <no-reply@vibehangar.com>` | The sender of sign-in codes, once there is a `RESEND_API_KEY` |
 
 The admin key is in `cloudflare/.admin-key`, which git ignores. It can make invitations and nothing else. To replace it, delete the file and run `npm run admin-key` again.
 
@@ -95,4 +125,4 @@ When a daily limit is reached, requests fail until the next day. The paid plan s
 - Cloudflare encrypts the connection, so there is no certificate to set up.
 - Cloudflare can restore an object's database to an earlier moment for 30 days. A vault or key you delete can exist there, encrypted, for that long.
 - Cloudflare handles every request, so it sees what the operator of any server sees. [Security](SECURITY.md) has the list.
-- There is no email, billing or admin page.
+- There is no billing or admin page.

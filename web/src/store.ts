@@ -6,6 +6,28 @@ import type { Vault } from '../../shared/vault.ts'
 /** Where this vault is served: empty for a private server, /v/<name> on a hosted one. */
 export const BASE = location.pathname.replace(/\/[^/]*$/, '')
 
+/** The top of a hosted server, where people sign in. */
+export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
+
+/** Who used this browser last on a server with accounts: only the email and where the vault is, so next time the password is enough. */
+export const account = {
+  get(): { email: string; path: string } | null {
+    try {
+      const a = JSON.parse(localStorage.getItem('account') ?? 'null') as { email: string; path: string } | null
+      return a && /^\/v\/[a-z0-9-]+\/$/.test(a.path) ? a : null
+    } catch {
+      return null
+    }
+  },
+  set: (email: string, path: string) => localStorage.setItem('account', JSON.stringify({ email, path })),
+  clear: () => localStorage.removeItem('account'),
+}
+/** The account this page belongs to. */
+export const accountHere = () => {
+  const a = account.get()
+  return a && FRONT + a.path === `${BASE}/` ? a : null
+}
+
 /** The decrypted vault lives only in this module's memory. Locking or reloading drops it. */
 let vault: Vault | null = null
 let version = 0

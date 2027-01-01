@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Vibehangar works: your app keys, found and encrypted</title>
+<meta name="description" content="How Vibehangar finds the keys, services and domains of every app you build, encrypts them on your computer, and lets your AI tools use them within limits you set.">
+<link rel="canonical" href="https://vibehangar.com/how-it-works">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vibehangar">
+<meta property="og:title" content="How Vibehangar works: your app keys, found and encrypted">
+<meta property="og:description" content="How Vibehangar finds the keys, services and domains of every app you build, encrypts them on your computer, and lets your AI tools use them within limits you set.">
+<meta property="og:url" content="https://vibehangar.com/how-it-works">
+<meta property="og:image" content="https://vibehangar.com/og/how-it-works.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="How Vibehangar works. Locked on your computer, ready for your AI.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#16181b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/site/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site/site.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Vibehangar", "item": "https://vibehangar.com/"}, {"@type": "ListItem", "position": 2, "name": "How it works", "item": "https://vibehangar.com/how-it-works"}]}</script>
+</head>
+<body>
+<div class="wrap">
+  <header><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="210" height="36"></a><a href="/how-it-works" aria-current="page">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a class="keep" href="/login">Sign in</a><a class="button" href="/login#/new">Create an account</a></header>
+  <main class="top">
+    <h1>How Vibehangar works</h1>
+    <p>You point it at your projects. It finds the keys, services and domains, locks them on your computer, and keeps one record that you and your AI tools can use.</p>
+  </main>
+</div>
+
+<section class="light" id="problem"><div class="wrap">
+  <h2>The problem it solves</h2>
+  <p class="lead">Every app you build adds a repository, a host, a few services and a handful of keys. Each one is easy to remember. Twenty of them are not.</p>
+  <table class="compare">
+    <thead><tr><th scope="col">Without it</th><th scope="col">With Vibehangar</th></tr></thead>
+    <tbody>
+      <tr><td>Keys in .env files, chats and old notes</td><td>One search finds any key of any app</td></tr>
+      <tr><td>A new computer means a day of setup</td><td>Your AI or one command writes the .env file</td></tr>
+      <tr><td>A domain runs out and the site is gone</td><td>Renewal dates of every app in one list</td></tr>
+      <tr><td>Bills for services nobody uses</td><td>The monthly cost of each app and service</td></tr>
+      <tr><td>Your AI asks the same questions every time</td><td>It looks up how the app is set up</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section id="steps"><div class="wrap">
+  <h2>From scattered to sorted</h2>
+  <ol class="steps">
+    <li><span class="sign">1</span><h3>Create your vault</h3><p class="dust">Sign up with your email and choose a master password. You also get a recovery key, in case you forget the password.</p></li>
+    <li><span class="sign">2</span><h3>Let it read your projects</h3><div><p class="dust">A small program on your computer looks through your folders for .env files, services, domains and signing keys. It shows what it found, and saves it only when you say so.</p><pre>node ~/.vibehangar/cli.mjs scan ~/code</pre></div></li>
+    <li><span class="sign">3</span><h3>Connect your AI</h3><div><p class="dust">One command connects the AI tools it finds on your computer. From then on they can look up an app, write its .env file, and record what they add.</p><pre>node ~/.vibehangar/cli.mjs connect --all</pre></div></li>
+    <li><span class="sign">4</span><h3>Keep an eye on everything</h3><p class="dust">Connect GitHub, Vercel, Netlify, AWS or Sentry to see releases, failed builds, errors and real costs next to each app. It only reads from them.</p></li>
+  </ol>
+</div></section>
+
+<section class="apron" id="encryption"><div class="wrap">
+  <h2>Locked before it leaves your computer</h2>
+  <p class="dust lead">Your browser turns your master password into a key, encrypts everything with AES-256, and sends only the result. The password is never sent. To show you a key, the encrypted version comes back and your browser opens it.</p>
+  <div class="lock">
+    <div><h3>What you see</h3><pre>Tidewatch, production
+STRIPE_SECRET_KEY
+sk_live_example_only</pre></div>
+    <svg viewBox="0 0 64 24" aria-hidden="true"><path d="M0 12H56M46 2L58 12L46 22" fill="none" stroke="#ffc61a" stroke-width="5"/></svg>
+    <div><h3>What the server stores</h3><pre class="dust">q9Xk2vB7mZr0LhT4…yWc8
+Zt1uE6nPaf3RjK5d…0sQ=
+H7gVb2xNwM9oCi4l…eY1u</pre></div>
+  </div>
+  <div class="two">
+    <div><h3>Encrypted, so nobody else can read it</h3><ul class="dust"><li>Keys, passwords and .env values</li><li>Files, such as signing keys</li><li>App names, notes, tasks and domains</li><li>Services, accounts and costs</li></ul></div>
+    <div><h3>Visible to the server, because it needs it</h3><ul class="dust"><li>Your email address, if you signed up online</li><li>The names of your AI tokens and which tool used them</li><li>How many items there are, how big they are and when they changed</li></ul></div>
+  </div>
+  <p class="dust note" style="margin-top:2rem">No software is perfectly safe, and Vibehangar has not had an independent security audit yet. The code is open, so <a href="https://github.com/mariojgt/vibehangar/blob/main/docs/SECURITY.md">anyone can check how it works</a>.</p>
+</div></section>
+
+<section class="light" id="ai"><div class="wrap">
+  <div class="split"><div><h2>You decide what AI can do</h2><p>Your AI tools sign in with a token, and you choose what each token may do. The server enforces it, and a log shows what each tool read or changed.</p><p>One switch turns all AI access off at once. You can also turn it on for an hour, and it switches itself off again.</p></div><img src="/site/connect.webp" alt="The Connect AI page, with steps for each AI tool" width="1440" height="1060" loading="lazy"></div>
+  <table class="compare">
+    <thead><tr><th scope="col">Level</th><th scope="col">What the AI gets</th></tr></thead>
+    <tbody>
+      <tr><td>No access to values</td><td>Names, services, costs and dates. It never receives the key that opens the values.</td></tr>
+      <tr><td>Use values without showing them (the default)</td><td>It can also save keys and write .env files. Its tools answer with names only.</td></tr>
+      <tr><td>Show values</td><td>It can read values into the chat, which usually sends them to the company behind the AI.</td></tr>
+    </tbody>
+  </table>
+  <p class="dust note">An AI that can open files on your computer can also open a .env file it wrote there. Use the first level for tools you don't trust with your keys.</p>
+</div></section>
+
+<section class="yellow" id="start"><div class="wrap">
+  <h2>Two ways to use it</h2>
+  <div class="ways">
+    <div><h3>Online</h3><p>Sign up with your email and start. The same app and the same encryption, with nothing to install or update on a server.</p><a class="button" href="/login#/new">Create an account</a></div>
+    <div><h3>On your own server</h3><p>Free and open source under the MIT license. It runs in Docker, on your computer or on a server you rent.</p><a class="button" href="https://github.com/mariojgt/vibehangar">Get it on GitHub</a></div>
+  </div>
+</div></section>
+<div class="wrap"><footer><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="170" height="29"></a><a href="/how-it-works">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a href="/login#/terms">Terms</a><a href="/login">Sign in</a></footer></div>
+</body>
+</html>

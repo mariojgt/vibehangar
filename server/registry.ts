@@ -1,7 +1,8 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import type { Status } from '../shared/api.ts'
 import { prepareRegistry, type Db } from './db.ts'
 import { answer, bad, brake, caller, HttpError, json, readJson, sha, type Reply, type Req } from './http.ts'
+import { codeMail, type SendMail } from './mail.ts'
 import { same, VERSION } from './vault.ts'
 
 /** The list of vaults on a server for many people: who may create one, and which names are taken. It knows nothing about what is in them. */
@@ -16,12 +17,21 @@ export interface RegistryOptions {
   drop: (name: string) => Promise<boolean> | boolean
   /** Lets whoever runs the server make invitations from elsewhere, where there is no command line. */
   adminKey?: string
+  /** With this, people sign up and sign in with their email address. Only the live version has it. Elsewhere a vault has a name that its owner chooses. */
+  mail?: SendMail
+  /** Keeps the server awake until something that nobody waits for is done. */
+  later?: (work: Promise<unknown>) => void
 }
 
 const HOUR = 3600000
 const DAY = 24 * HOUR
 const NAME = /^[a-z0-9](?:[a-z0-9-]{1,28})[a-z0-9]$/
 const RESERVED = new Set(['admin', 'api', 'app', 'assets', 'login', 'new', 'root', 'settings', 'setup', 'signup', 'support', 'www'])
+const EMAIL = /^[^\s@<>"(),:;\\[\]]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250})\.[a-z0-9-]{2,63}$/
+const CODE_MINUTES = 10
+const CODE_TRIES = 5
+/** The address of an account's vault. Nobody can guess it, so a stolen password alone does not say where to use it. */
+const secretName = () => `u-${Array.from(randomBytes(20), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('')}`
 export const isName = (name: string) => NAME.test(name)
 export const noVault = () => new HttpError(404, 'There is no vault with this name.')
 
@@ -42,7 +52,12 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     db.run('INSERT INTO invites (hash, uses, expires_at) VALUES (?, ?, ?)', sha(code), uses, Date.now() + days * DAY)
     return code
   }
-  const forget = (name: string) => void db.run('DELETE FROM vaults WHERE name = ?', name)
+  /** An account goes away together with its vault, and the address with it. */
+  const forget = (name: string) =>
+    db.tx(() => {
+      db.run('DELETE FROM accounts WHERE vault = ?', name)
+      db.run('DELETE FROM vaults WHERE name = ?', name)
+    })
 
   /** Frees names that were taken but never set up. Returns when to look again, if there are any left. */
   async function tidy(now = Date.now()): Promise<number | undefined> {
@@ -54,39 +69,117 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     return next ? next + DAY : undefined
   }
 
-  async function create(req: Req) {
-    if (o.signups === 'closed') throw new HttpError(403, 'This server does not take new vaults.')
-    const body = await readJson(req, 10000)
-    const name = typeof body.name === 'string' ? body.name.trim().toLowerCase() : ''
-    if (!NAME.test(name) || RESERVED.has(name)) throw bad('Choose a name of 3 to 30 letters, numbers or dashes.')
-    const now = Date.now()
-    const who = caller(req.ip)
-    db.run('DELETE FROM made WHERE at < ?', now - HOUR)
-    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM made WHERE who = ?', who)!.n >= 5) throw new HttpError(429, 'Too many new vaults from this address. Try again in an hour.')
-    const hash = sha(typeof body.invite === 'string' ? body.invite.trim() : '')
-    if (o.signups === 'invite') {
-      tries.guard(req.ip)
-      if (!db.get('SELECT 1 FROM invites WHERE hash = ? AND uses > 0 AND expires_at > ?', hash, now)) {
-        tries.failed(req.ip)
-        throw new HttpError(403, 'That invitation is not valid. It may have been used or expired.')
-      }
+  /** Returns the hash of an invitation that still works. */
+  function checkInvite(req: Req, code: unknown): string {
+    const hash = sha(typeof code === 'string' ? code.trim() : '')
+    tries.guard(req.ip)
+    if (!db.get('SELECT 1 FROM invites WHERE hash = ? AND uses > 0 AND expires_at > ?', hash, Date.now())) {
+      tries.failed(req.ip)
+      throw new HttpError(403, 'That invitation is not valid. It may have been used or expired.')
     }
-    if (db.get('SELECT 1 FROM vaults WHERE name = ?', name)) throw new HttpError(409, 'That name is taken. Choose another one.')
+    return hash
+  }
+  function checkPace(req: Req): void {
+    db.run('DELETE FROM made WHERE at < ?', Date.now() - HOUR)
+    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM made WHERE who = ?', caller(req.ip))!.n >= 5) throw new HttpError(429, 'Too many new vaults from this address. Try again in an hour.')
+  }
+  /** Takes the name, uses up the invitation and makes the vault, or none of it. */
+  async function place(req: Req, name: string, invited: string | null, email?: string) {
     const setupCode = randomBytes(12).toString('base64url')
-    const use = (n: number) => o.signups === 'invite' && db.run('UPDATE invites SET uses = uses - ? WHERE hash = ?', n, hash)
+    const now = Date.now()
     db.tx(() => {
       db.run('INSERT INTO vaults (name, created_at, setup_code) VALUES (?, ?, ?)', name, now, setupCode)
-      db.run('INSERT INTO made (who, at) VALUES (?, ?)', who, now)
-      use(1)
+      if (email) db.run('INSERT INTO accounts (email, vault, created_at) VALUES (?, ?, ?)', email, name, now)
+      db.run('INSERT INTO made (who, at) VALUES (?, ?)', caller(req.ip), now)
+      if (invited) db.run('UPDATE invites SET uses = uses - 1 WHERE hash = ?', invited)
     })
     try {
       await o.make?.(name, setupCode)
     } catch (e) {
       forget(name)
-      use(-1)
+      if (invited) db.run('UPDATE invites SET uses = uses + 1 WHERE hash = ?', invited)
       throw e
     }
     return { path: `/v/${name}/`, setupCode }
+  }
+  const full = () => new HttpError(403, 'This server does not take new vaults.')
+
+  async function create(req: Req) {
+    if (o.signups === 'closed') throw full()
+    if (o.mail) throw new HttpError(403, 'Create an account with your email address instead.')
+    const body = await readJson(req, 10000)
+    const name = typeof body.name === 'string' ? body.name.trim().toLowerCase() : ''
+    if (!NAME.test(name) || RESERVED.has(name)) throw bad('Choose a name of 3 to 30 letters, numbers or dashes.')
+    checkPace(req)
+    const invited = o.signups === 'invite' ? checkInvite(req, body.invite) : null
+    if (db.get('SELECT 1 FROM vaults WHERE name = ?', name)) throw new HttpError(409, 'That name is taken. Choose another one.')
+    return place(req, name, invited)
+  }
+
+  // ---- accounts. An email address only says where someone's vault is. Opening it still takes the master password.
+
+  const emailOf = (v: unknown): string => {
+    const email = typeof v === 'string' ? v.trim().toLowerCase() : ''
+    if (email.length > 254 || !EMAIL.test(email)) throw bad('That does not look like an email address.')
+    return email
+  }
+
+  /** Sends a code. Signing in gives the same answer whether or not there is an account, so nobody can find out who has one. */
+  async function sendCode(req: Req) {
+    const body = await readJson(req, 10000)
+    const email = emailOf(body.email)
+    const fresh = body.fresh === true
+    if (fresh && o.signups === 'closed') throw full()
+    const invited = fresh && o.signups === 'invite' ? checkInvite(req, body.invite) : null
+    const now = Date.now()
+    const who = sha(email)
+    db.run('DELETE FROM mails WHERE at < ?', now - HOUR)
+    db.run('DELETE FROM codes WHERE expires_at < ?', now)
+    const sent = (by: string) => db.get<{ n: number; last: number | null }>('SELECT COUNT(*) AS n, MAX(at) AS last FROM mails WHERE who = ?', by)!
+    const mine = sent(who)
+    if (mine.n >= 5 || sent(caller(req.ip)).n >= 20) throw new HttpError(429, 'Too many codes. Try again in an hour.')
+    if (mine.last && mine.last > now - 30000) throw new HttpError(429, 'A code is on its way. Wait half a minute before you ask for another one.')
+    for (const by of [who, caller(req.ip)]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
+
+    if (!fresh && !db.get('SELECT 1 FROM accounts WHERE email = ?', email)) return { ok: true }
+    const code = String(randomInt(1000000)).padStart(6, '0')
+    db.run('INSERT OR REPLACE INTO codes (who, hash, fresh, invite, tries, expires_at) VALUES (?, ?, ?, ?, 0, ?)', who, sha(`${email} ${code}`), fresh ? 1 : 0, invited, now + CODE_MINUTES * 60000)
+    const work = o.mail!(codeMail(email, code, CODE_MINUTES)).then(() => true, (e: unknown) => (console.error('An email was not sent:', e), false))
+    // Waiting for it here would show that there is an account.
+    if (!fresh) o.later?.(work)
+    else if (!(await work)) {
+      db.run('DELETE FROM codes WHERE who = ?', who)
+      db.run('DELETE FROM mails WHERE who = ?', who)
+      throw new HttpError(502, 'The email could not be sent. Try again later.')
+    }
+    return { ok: true }
+  }
+
+  /** Says where the vault of this address is, and makes one for someone new. */
+  async function useCode(req: Req) {
+    const body = await readJson(req, 10000)
+    const email = emailOf(body.email)
+    const who = sha(email)
+    tries.guard(req.ip)
+    const wrong = () => new HttpError(403, `That code is not right, or it is older than ${CODE_MINUTES} minutes.`)
+    const row = db.get<{ hash: string; fresh: number; invite: string | null; tries: number }>('SELECT * FROM codes WHERE who = ? AND expires_at > ?', who, Date.now())
+    if (!row || !same(row.hash, sha(`${email} ${typeof body.code === 'string' ? body.code.replace(/\s/g, '') : ''}`))) {
+      tries.failed(req.ip)
+      // A few tries for each code, from any number of addresses.
+      if (row && row.tries + 1 >= CODE_TRIES) db.run('DELETE FROM codes WHERE who = ?', who)
+      else db.run('UPDATE codes SET tries = tries + 1 WHERE who = ?', who)
+      throw wrong()
+    }
+    const has = db.get<{ vault: string; setup_code: string | null }>('SELECT a.vault, v.setup_code FROM accounts a JOIN vaults v ON v.name = a.vault WHERE a.email = ?', email)
+    if (!has && !row.fresh) throw wrong()
+    if (!has) {
+      checkPace(req)
+      if (row.invite && !db.get('SELECT 1 FROM invites WHERE hash = ? AND uses > 0 AND expires_at > ?', row.invite, Date.now())) throw new HttpError(403, 'That invitation is not valid. It may have been used or expired.')
+    }
+    db.run('DELETE FROM codes WHERE who = ?', who)
+    tries.passed(req.ip)
+    // The setup code is for someone who left before choosing a password. It does nothing in a vault that has one.
+    return has ? { path: `/v/${has.vault}/`, setupCode: has.setup_code ?? undefined } : place(req, secretName(), row.invite, email)
   }
 
   async function admin(req: Req) {
@@ -105,8 +198,10 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     answer(async () => {
       const route = `${req.method} ${req.path.slice(4)}`
       if (route === 'GET /health') return json({ ok: true })
-      if (route === 'GET /status') return json({ app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups: o.signups } } satisfies Status)
+      if (route === 'GET /status') return json({ app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups: o.signups, accounts: !!o.mail } } satisfies Status)
       if (route === 'POST /vaults') return json(await create(req))
+      if (o.mail && route === 'POST /code') return json(await sendCode(req))
+      if (o.mail && route === 'POST /account') return json(await useCode(req))
       if (route === 'POST /invites') return json(await admin(req))
       throw new HttpError(404, 'Not found.')
     })

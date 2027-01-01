@@ -1,6 +1,6 @@
 # Hosting Vibehangar for several people
 
-This page is about your own server with Docker. To run it on Cloudflare instead, see [Cloudflare](CLOUDFLARE.md).
+This page is about your own server with Docker. It needs no email address and no email service: people open their vault by its name and their master password. To run it on Cloudflare instead, with accounts by email if you like, see [Cloudflare](CLOUDFLARE.md).
 
 Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
 

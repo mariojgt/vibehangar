@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -132,6 +132,40 @@ test('mistakes come back as messages the agent can act on', async () => {
   // Arguments that do not fit the schema are refused before anything runs.
   const wrong = await client.callTool({ name: 'save_domain', arguments: { domain: 'a.dev', expiresOn: 'soon' } }).then((r) => JSON.stringify(r), (e: Error) => e.message)
   assert.match(wrong, /expiresOn/)
+})
+
+test('apps can be attached to a chat, and ready-made requests are listed, without any value', async () => {
+  const { client } = await connect({ write: false, secrets: 'use' })
+  const { resources } = await client.listResources()
+  assert.deepEqual(resources.map((r) => r.uri).sort(), ['vibehangar://apps', 'vibehangar://apps/shop'])
+  const read = async (uri: string) => ((await client.readResource({ uri })).contents[0] as { text: string }).text
+  assert.equal(JSON.parse(await read('vibehangar://apps')).apps[0].slug, 'shop')
+  const shop = await read('vibehangar://apps/shop')
+  assert.ok(shop.includes('STRIPE_SECRET_KEY') && !shop.includes(STRIPE), 'names, not values')
+  await assert.rejects(client.readResource({ uri: 'vibehangar://apps/nope' }), /No app called/)
+
+  const { prompts } = await client.listPrompts()
+  assert.deepEqual(prompts.map((p) => p.name).sort(), ['add_projects', 'review_costs', 'review_security', 'start_work', 'whats_missing'])
+  const started = await client.getPrompt({ name: 'start_work', arguments: { app: 'shop' } })
+  assert.match((started.messages[0]!.content as { text: string }).text, /work on shop/)
+  const hint = await client.complete({ ref: { type: 'ref/prompt', name: 'start_work' }, argument: { name: 'app', value: 'sh' } })
+  assert.deepEqual(hint.completion.values, ['shop'])
+  // Every tool a request mentions exists.
+  const names = new Set((await client.listTools()).tools.map((t) => t.name))
+  for (const p of prompts) for (const w of ((await client.getPrompt({ name: p.name, arguments: { app: 'shop', folder: '~/code' } })).messages[0]!.content as { text: string }).text.match(/[a-z]+(_[a-z]+)+/g) ?? []) assert.ok(names.has(w), w)
+})
+
+test('a connected AI tool loses access the moment the owner turns it off', async () => {
+  const { client, ok, fails } = await connect({ write: true, secrets: 'use' })
+  await ok('overview')
+  await owner.setAi(false)
+  await fails('overview', {}, /AI access is turned off/)
+  await fails('write_env_file', { app: 'shop', environment: 'staging', path: join(project.root, 'late.env') }, /AI access is turned off/)
+  assert.equal(existsSync(join(project.root, 'late.env')), false)
+  assert.deepEqual((await client.listResources()).resources.map((r) => r.uri), ['vibehangar://apps'])
+  await assert.rejects(client.readResource({ uri: 'vibehangar://apps' }), /AI access is turned off/)
+  await owner.setAi(true)
+  await ok('overview')
 })
 
 test('read-only and reveal tokens do what they say', async () => {

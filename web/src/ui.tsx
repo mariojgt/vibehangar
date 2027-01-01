@@ -77,13 +77,17 @@ export function PasswordInput(p: InputHTMLAttributes<HTMLInputElement>) {
     </div>
   )
 }
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+/** The moving part of a switch. */
+export const Track = ({ on }: { on: boolean }) => (
+  <span className={cx('flex h-[22px] w-9 shrink-0 items-center rounded-full p-[3px] transition-colors', on ? 'bg-accent' : 'bg-ink/20')}>
+    <span className={cx('size-4 rounded-full bg-white shadow-sm transition-transform duration-200', on && 'translate-x-3.5')} />
+  </span>
+)
+export function Toggle({ checked, onChange, label, labelHidden }: { checked: boolean; onChange: (v: boolean) => void; label: string; labelHidden?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex min-h-10 items-center gap-2.5 text-left font-medium">
-      <span className={cx('flex h-[22px] w-9 items-center rounded-full p-[3px] transition-colors', checked ? 'bg-accent' : 'bg-ink/20')}>
-        <span className={cx('size-4 rounded-full bg-white shadow-sm transition-transform duration-200', checked && 'translate-x-3.5')} />
-      </span>
-      {label}
+      <Track on={checked} />
+      {labelHidden ? <span className="sr-only">{label}</span> : label}
     </button>
   )
 }

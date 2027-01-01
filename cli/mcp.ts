@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { completable } from '@modelcontextprotocol/sdk/server/completable.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { newId, randomBytes } from '../shared/crypto.ts'
@@ -34,7 +35,8 @@ More:
 - write_env_file writes the values to disk and returns only the key names.
 - Created or changed a .env file? Call import_env_file. Need a new random password or key? Call generate_secret.
 - Questions about deploys, builds, errors or real charges: call live_status, cost_report or security_report. They read what was last fetched from the user's GitHub, Vercel, Netlify, AWS and Sentry accounts; sync_accounts fetches it again.
-- Use reveal_secret only when the user asks to see a value.`
+- Use reveal_secret only when the user asks to see a value.
+- If a call says that access is turned off, the user did that on purpose. Say so and stop. Do not look for the same values elsewhere.`
 
 const clean = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 
@@ -112,7 +114,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   const costOf = (c: z.infer<typeof CostIn>, remove?: boolean): Cost | null | undefined => (remove ? null : c && { ...c, currency: c.currency.toUpperCase(), interval: c.interval as Cost['interval'] })
 
   // ---- reading
-  tool('overview', { title: 'Overview of all apps', readOnly: true }, 'Lists every app with its status and monthly cost, plus open problems and upcoming renewals. Start here when the user asks about their apps in general.', {}, async (_, v) => {
+  const allApps = (v: Vault) => {
     const d = v.data
     const r = costReport(d)
     return {
@@ -125,10 +127,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       needsAttention: findIssues(d).map((i) => `[${i.level}] ${i.title}. ${i.detail}`),
       renewals: renewals(d).map((x) => `${x.date} ${x.name}${x.cost ? ` (${money(x.cost.amount, x.cost.currency)})` : ''}`),
     }
-  })
-
-  tool('get_app', { title: 'Everything about one app', readOnly: true }, 'Returns one app in full: setup steps, repositories, environments with their variable names, services and accounts, domains, files, tasks and cost. Variable values are never included.', { app: AppRef }, async ({ app }, v) => {
-    const a = appOf(v, app)
+  }
+  /** Everything about one app but the values. */
+  const aboutApp = (v: Vault, a: Rec<App>) => {
     const d = v.data
     const service = new Map(d.services.map((s) => [s.id, s]))
     const r = costReport(d)
@@ -147,7 +148,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       files: d.files.filter((f) => f.appId === a.id).map((f) => ({ id: f.id, name: f.name, purpose: f.purpose, path: f.path, bytes: f.size })),
       tasks: d.tasks.filter((t) => t.appId === a.id).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority, due: t.due, notes: t.notes })),
     }
-  })
+  }
+
+  tool('overview', { title: 'Overview of all apps', readOnly: true }, 'Lists every app with its status and monthly cost, plus open problems and upcoming renewals. Start here when the user asks about their apps in general.', {}, async (_, v) => allApps(v))
+
+  tool('get_app', { title: 'Everything about one app', readOnly: true }, 'Returns one app in full: setup steps, repositories, environments with their variable names, services and accounts, domains, files, tasks and cost. Variable values are never included.', { app: AppRef }, async ({ app }, v) => aboutApp(v, appOf(v, app)))
 
   tool('check_app', { title: 'What an app still needs', readOnly: true }, 'Compares what an app needs with what is saved: keys the code uses, accounts, signing files, repository, address and setup steps. Says where to get each missing key. With app, it also reads the code again and checks the tools on this computer. Without app, it lists the gaps of every app.', { app: AppRef.optional() }, async ({ app }, v) => {
     const d = v.data
@@ -482,6 +487,38 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     }
     return save ? { saved: await importScan(v, s, { files: includeFiles }), ...report } : report
   })
+
+  // ---- things the user can attach to a chat. Names only, like the tools above.
+  const json = (uri: URL, data: unknown) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }] })
+  /** Tools ask for these lists when they start. An empty one is better than an error there, and opening an entry still says what is wrong. */
+  const slugs = async (start = '') => ready().then((v) => v.data.apps.filter((a) => a.slug.startsWith(start.toLowerCase())), () => [])
+  server.registerResource('apps', 'vibehangar://apps', { title: 'All apps', description: 'Every app with its status, monthly cost and open problems', mimeType: 'application/json' }, async (uri) => json(uri, allApps(await ready())))
+  server.registerResource(
+    'app',
+    new ResourceTemplate('vibehangar://apps/{app}', {
+      list: async () => ({ resources: (await slugs()).map((a) => ({ name: a.slug, title: a.name, uri: `vibehangar://apps/${a.slug}`, description: a.description, mimeType: 'application/json' })) }),
+      complete: { app: async (start) => (await slugs(start)).map((a) => a.slug) },
+    }),
+    { title: 'One app', description: 'Setup, environments with variable names, services, domains, files and tasks of one app. Never the values.', mimeType: 'application/json' },
+    async (uri, { app }) => {
+      const v = await ready()
+      return json(uri, aboutApp(v, appOf(v, String(app))))
+    },
+  )
+
+  // ---- ready-made requests, which many tools show as slash commands
+  const ask = (text: string) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] })
+  const AppArg = completable(z.string().describe('App name'), async (start) => (await slugs(start)).map((a) => a.slug))
+  server.registerPrompt('add_projects', { title: 'Record my projects', description: 'Finds the projects in a folder that are not in Vibehangar yet and saves the ones you choose', argsSchema: { folder: z.string().describe('Folder that holds your projects, e.g. ~/code') } }, ({ folder }) =>
+    ask(`Call find_projects in Vibehangar for the folder ${folder}. Show me the projects that are not recorded yet, then scan each one I choose with scan_project. Show me what you found before you save anything.`))
+  server.registerPrompt('start_work', { title: 'Start work on an app', description: 'Reads how an app is set up and what is missing to run it on this computer', argsSchema: { app: AppArg } }, ({ app }) =>
+    ask(`I want to work on ${app}. Call get_app and check_app in Vibehangar. Tell me in a few lines what it is, where it runs, how to start it, and what is missing on this computer. If its .env file is missing, offer to create it with write_env_file.`))
+  server.registerPrompt('whats_missing', { title: 'What is missing', description: 'Lists the keys, accounts and files your apps still need, and where to get them' }, () =>
+    ask('Call check_app in Vibehangar without an app. List what each app still needs, the most important first, with the link where I can get it.'))
+  server.registerPrompt('review_costs', { title: 'Review my costs', description: 'What you pay each month, what renews soon, and what you could stop paying for' }, () =>
+    ask('Call cost_report and overview in Vibehangar. Tell me what I pay per month, what renews soon, and which services look unused or paid for twice.'))
+  server.registerPrompt('review_security', { title: 'Review my security', description: 'Old keys, vulnerable packages, and certificates or domains about to expire' }, () =>
+    ask('Call security_report and overview in Vibehangar. Tell me which problems to fix first and how. Do not show any secret value.'))
 
   return server
 }

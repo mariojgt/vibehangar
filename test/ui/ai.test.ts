@@ -34,10 +34,31 @@ test('a token made in the page connects the downloaded program, and the open pag
     await open(p, '/apps')
     await client.callTool({ name: 'save_app', arguments: { name: 'Made by AI', description: 'Added over MCP' } })
     await p.getByText('Added over MCP').waitFor()
+
+    // Off and on again from any page, then only this token, then for an hour.
+    const call = async () => ((await client.callTool({ name: 'overview', arguments: {} })) as { content: { text: string }[] }).content[0]!.text
+    const main = p.getByRole('switch', { name: 'AI access' })
+    await main.click()
+    await p.getByText('AI access off').waitFor()
+    assert.match(await call(), /AI access is turned off/)
+    await main.click()
+    await p.getByText('AI access on', { exact: true }).waitFor()
+    assert.match(await call(), /Made by AI/)
+    await open(p, '/connect')
+    const one = p.getByRole('switch', { name: 'My computer can be used' })
+    await one.click()
+    await p.getByText('My computer is off').waitFor()
+    assert.match(await call(), /The token "My computer" is turned off/)
+    await one.click()
+    await p.getByText('My computer is on').waitFor()
+    await p.getByRole('button', { name: '1 hour' }).click()
+    await p.getByText(/^On until /).waitFor()
+    assert.match(await call(), /Made by AI/)
     await client.close()
 
     await open(p, '/activity')
     await p.getByText(/\(My computer\)/).first().waitFor()
+    await p.getByText('turned off AI access').waitFor()
     assert.deepEqual(ui.problems, [])
   } finally {
     rmSync(home, { recursive: true, force: true })

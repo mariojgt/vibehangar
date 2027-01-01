@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { createTestHarness } from 'wrangler'
+import type { Signups } from '../../server/registry.ts'
 
 /** The real thing on this computer: Cloudflare's own runtime with our wrangler.jsonc. Nothing is sent to Cloudflare. */
 
@@ -33,12 +34,17 @@ export async function startVault() {
   return { url: `${cloud.url}/v/${name}`, db: { all, run: all }, stop: cloud.stop }
 }
 
-/** Stands in for startShared in test/helpers.ts. */
-export async function startShared() {
-  const cloud = await startCloud()
+export interface SharedOptions {
+  signups?: Signups
+  /** Address of the stand-in for Resend. Turns on accounts. */
+  mail?: string
+}
+/** Stands in for startShared in test/helpers.ts. `sql` runs in the list of vaults. */
+export async function startShared({ signups = 'invite', mail }: SharedOptions = {}) {
+  const cloud = await startCloud({ SIGNUPS: signups, ...(mail && { RESEND_API_KEY: 're_only_for_tests', MAIL_FROM: 'Vibehangar <hello@hangar.test>', RESEND_URL: mail }) })
   const invite = async () => {
     const res = await fetch(`${cloud.url}/api/invites`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ADMIN_KEY}` }, body: '{}' })
     return ((await res.json()) as { code: string }).code
   }
-  return { url: cloud.url.replace('127.0.0.1', 'localhost'), invite, stop: cloud.stop }
+  return { url: cloud.url.replace('127.0.0.1', 'localhost'), invite, sql: (query: string) => cloud.sql('RegistryObject', 'registry', query), stop: cloud.stop }
 }

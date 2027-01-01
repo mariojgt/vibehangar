@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
-  AuditCount, AuditEntry, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
+  AiAccess, AuditCount, AuditEntry, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
 } from '../shared/api.ts'
 import type { WrappedKeys } from '../shared/crypto.ts'
 import pkg from '../package.json' with { type: 'json' }
@@ -62,6 +62,7 @@ interface TokenRow {
   created_at: number
   last_used_at: number | null
   expires_at: number | null
+  paused: number
 }
 
 export function same(a: string, b: string): boolean {
@@ -106,6 +107,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   const nameInLog = (token: string, says: unknown) =>
     typeof says === 'string' && /^[\w .-]{1,40}$/.test(says) && !token.toLowerCase().includes(says.toLowerCase()) ? `${says} (${token})` : token
 
+  const ai = (): AiAccess => {
+    const row = db.get<{ allowed: number; until: number | null }>('SELECT allowed, until FROM ai WHERE id = 1')
+    const on = !row || (!!row.allowed && (row.until === null || row.until > Date.now()))
+    return { on, until: on ? (row?.until ?? null) : null }
+  }
+  const setAi = (on: boolean, until: number | null) => db.run('INSERT OR REPLACE INTO ai (id, allowed, until) VALUES (1, ?, ?)', on ? 1 : 0, on ? until : null)
+
   function actorOf(req: Req): Actor {
     const m = /^Bearer (s|t)\.(.+)$/.exec(req.header('authorization') ?? '')
     if (m?.[1] === 's') {
@@ -121,6 +129,9 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const t = isId(id) ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', id) : undefined
       if (t && secret && same(sha(secret), t.auth_hash)) {
         if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in Vibehangar under Connect AI.')
+        // Checked here, on the server, so no program can work around it.
+        if (!ai().on) throw new HttpError(403, 'AI access is turned off. Only the owner can turn it on, in Vibehangar. Ask them instead of trying again.')
+        if (t.paused) throw new HttpError(403, `The token "${t.name}" is turned off. Only the owner can turn it on, in Vibehangar under Connect AI. Ask them instead of trying again.`)
         if (!t.last_used_at || Date.now() - t.last_used_at > 60000) db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', Date.now(), t.id)
         return { kind: 'token', name: nameInLog(t.name, req.header('x-client')), scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
       }
@@ -178,7 +189,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   /** What a restore that broke off halfway may have left behind. */
   const empty = () =>
     db.tx(() => {
-      for (const t of ['records', 'blobs', 'tokens']) db.run(`DELETE FROM ${t}`)
+      for (const t of ['records', 'blobs', 'tokens', 'ai']) db.run(`DELETE FROM ${t}`)
     })
 
   /** Long files take several rows where one row cannot hold them. */
@@ -317,7 +328,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         id: r.id, rev: r.rev, seq: r.seq, deleted: !!r.deleted, meta: r.meta, hasSecret: r.secret !== null, updatedAt: r.updated_at,
       }))
       const more = rows.length === limit
-      return { seq: more ? rows.at(-1)!.seq : seq(), records, ...(more && { more }) }
+      return { seq: more ? rows.at(-1)!.seq : seq(), records, ...(more && { more }), ...(a.kind === 'owner' && { ai: ai() }) }
     }
     if (route === 'POST /batch') return applyBatch(a, (await readJson(req)).ops)
 
@@ -357,7 +368,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'GET /tokens')
       return db.all<TokenRow>('SELECT * FROM tokens ORDER BY created_at DESC').map((t): TokenInfo => ({
-        id: t.id, name: t.name, scopes: JSON.parse(t.scopes), createdAt: t.created_at, lastUsedAt: t.last_used_at, expiresAt: t.expires_at,
+        id: t.id, name: t.name, scopes: JSON.parse(t.scopes), createdAt: t.created_at, lastUsedAt: t.last_used_at, expiresAt: t.expires_at, paused: !!t.paused,
       }))
     if (route === 'POST /tokens') {
       const b = await readJson(req)
@@ -371,6 +382,21 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         JSON.stringify(wrapped(b.keys, s.secrets !== 'none')), Date.now(), b.expiresAt as number | null,
       )
       audit('You', 'token.created', [b.id])
+      return { ok: true }
+    }
+    if (route === 'POST /ai') {
+      const { on, until } = await readJson(req)
+      if (typeof on !== 'boolean' || !(until === null || (Number.isInteger(until) && (until as number) > Date.now()))) throw bad('Say on or off, and until when.')
+      setAi(on, until as number | null)
+      audit('You', on ? 'ai.on' : 'ai.off')
+      return ai()
+    }
+    const change = /^POST \/tokens\/([a-z0-9]{1,40})$/.exec(route)
+    if (change) {
+      const { paused } = await readJson(req)
+      if (typeof paused !== 'boolean') throw bad('Say on or off.')
+      if (!db.run('UPDATE tokens SET paused = ? WHERE id = ?', paused ? 1 : 0, change[1]!)) throw new HttpError(404, 'That token does not exist.')
+      audit('You', paused ? 'token.paused' : 'token.resumed', [change[1]!])
       return { ok: true }
     }
     const token = /^DELETE \/tokens\/([a-z0-9]{1,40})$/.exec(route)
@@ -469,7 +495,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'GET /backup') {
       audit('You', 'backup.downloaded')
       const head: BackupHead = {
-        format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'),
+        format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'), ai: ai(),
         fileIds: db.all<{ id: string }>('SELECT b.id FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0').map((f) => f.id),
       }
       return head
@@ -544,11 +570,14 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       for (const raw of b.tokens as unknown[]) {
         const t = obj(raw) as unknown as TokenRow
         db.run(
-          'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, last_used_at, expires_at, paused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           text(t.id), text(t.name), text(t.scopes), text(t.auth_hash), text(t.keys), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
-          t.expires_at === null ? null : num(t.expires_at),
+          t.expires_at === null ? null : num(t.expires_at), t.paused ? 1 : 0,
         )
       }
+      // What was off stays off.
+      const was = b.ai === undefined ? undefined : obj(b.ai)
+      if (was) setAi(was.on === true, was.until === null ? null : num(was.until))
       audit('You', 'backup.restored')
     })
     return { ok: true }

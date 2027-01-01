@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { Api, type Status } from '../../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
@@ -42,7 +44,7 @@ test('two people on one server cannot reach each other', async () => {
 test('invitations need the admin key, and work as often as they say', async () => {
   const c = await startCloud()
   try {
-    assert.deepEqual((await new Api(c.url).json<Status>('GET', '/status')).hosted, { signups: 'invite' })
+    assert.deepEqual((await new Api(c.url).json<Status>('GET', '/status')).hosted, { signups: 'invite', accounts: false })
     await assert.rejects(create(c, 'ana'), /invitation is not valid/)
     assert.equal((await invite(c, 'wrong')).status, 403)
     assert.equal((await invite(c, ADMIN_KEY, { uses: 0 })).status, 400)
@@ -155,12 +157,52 @@ test('asking for a vault that does not exist leaves nothing behind, and odd addr
   }
 })
 
+test('the public pages can be found and shared, and the app itself stays out of search engines', async () => {
+  const c = await startCloud()
+  const get = async (path: string) => {
+    const r = await fetch(c.url + path)
+    assert.equal(r.status, 200, path)
+    return r
+  }
+  try {
+    const titles = new Set<string>()
+    for (const path of ['/', '/how-it-works']) {
+      const html = await (await get(path)).text()
+      const one = (re: RegExp) => {
+        const all = [...html.matchAll(re)]
+        assert.equal(all.length, 1, `${path} ${re}`)
+        return all[0]![1]!
+      }
+      titles.add(one(/<title>([^<]{20,65})<\/title>/g))
+      one(/<meta name="description" content="([^"]{70,165})">/g)
+      one(/<h1>([^<]+)<\/h1>/g)
+      assert.equal(one(/<link rel="canonical" href="([^"]+)">/g), `https://vibehangar.com${path}`)
+      assert.ok(!html.includes('noindex'))
+      JSON.parse(one(/<script type="application\/ld\+json">(.+?)<\/script>/g))
+      const picture = await get(new URL(one(/<meta property="og:image" content="([^"]+)">/g)).pathname)
+      assert.deepEqual([picture.headers.get('content-type'), picture.headers.get('cross-origin-resource-policy')], ['image/png', 'cross-origin'])
+      // Everything the page asks for or links to on this site exists.
+      const css = readFileSync(join(import.meta.dirname, '../../site/site/site.css'), 'utf8')
+      for (const [, to] of (html + css).matchAll(/(?:href=|src=|url\()"?(\/[^"#)]*)/g)) await (await get(to!)).arrayBuffer()
+      for (const [, id] of html.matchAll(/href="\/how-it-works#([a-z]+)"/g)) assert.ok((await (await get('/how-it-works')).text()).includes(`id="${id}"`), id)
+    }
+    assert.equal(titles.size, 2)
+    const map = await (await get('/sitemap.xml')).text()
+    const pages = readdirSync(join(import.meta.dirname, '../../site')).filter((f) => f.endsWith('.html')).length
+    assert.equal(map.match(/<loc>https:\/\/vibehangar\.com\//g)!.length, pages)
+    assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/vibehangar\.com\/sitemap\.xml/)
+    for (const path of ['/login', '/v/ana/']) assert.match(await (await get(path)).text(), /<meta name="robots" content="noindex"/, path)
+  } finally {
+    await c.stop()
+  }
+})
+
 test('every kind of answer carries the safety headers, and scripts come straight from the top of the site', async () => {
   const c = await startCloud()
   try {
     const html = await (await fetch(`${c.url}/v/ana/`)).text()
     const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)![1]!
-    for (const path of ['/', '/v/ana/', script, '/cli.mjs', '/v/ana/cli.mjs', '/v/ana/icon.svg', '/api/status', '/v/nobody/api/status', '/nothing']) {
+    for (const path of ['/', '/how-it-works', '/login', '/v/ana/', script, '/cli.mjs', '/v/ana/cli.mjs', '/v/ana/icon.svg', '/api/status', '/v/nobody/api/status', '/nothing']) {
       const r = await fetch(c.url + path)
       assert.match(r.headers.get('content-security-policy') ?? '', /^default-src 'none'[^,]*$/, path)
       assert.equal(r.headers.get('x-frame-options'), 'DENY', path)

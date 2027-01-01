@@ -4,7 +4,7 @@ Every app you've built, parked in one place.
 
 Keep track of every app you build: where the code is, where it runs, which services it uses, what is in its `.env`, whether the last release worked, when its domain expires and what it really costs. You edit it in a web app. Your AI tools read and update it over MCP.
 
-It runs on your own machine, and everything is encrypted before it reaches the server.
+Run it on your own machine, or use it online at [vibehangar.com](https://vibehangar.com). Either way, everything is encrypted before it reaches the server.
 
 ![A map of one app with its domain, environments, services and prices](docs/map.png)
 
@@ -21,7 +21,8 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
-- **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **AI access has an off switch.** One click stops every AI tool, from any page. Turn it on for an hour and it goes off by itself.
 - **Finds your apps.** Point the scanner at a folder and it reads the stack, repository, `.env` files, services, domains and setup steps of each project.
 
 | | |
@@ -137,6 +138,8 @@ Each token has its own access level:
 | No access | Read names, services, costs, releases and alerts. It never receives the key that decrypts values. |
 | Use, without showing them | Also save values and write `.env` files. The tools return key names only. |
 | Show values | Also read values into the conversation, which usually sends them to the AI provider. |
+
+Turn a single token off under **Connect AI**, or all of them with the **AI access** switch in the side bar. The server refuses every request while it is off, so an AI tool cannot work around it or turn itself on again. What a tool already read, and `.env` files it already wrote, stay where they are.
 
 "Use, without showing them" keeps secrets out of the conversation by default, but it is not a wall. An agent that can read your files can open a `.env` it just wrote, and one that can run commands can read the token from `~/.vibehangar`. Use "No access" for agents you do not trust with your keys.
 

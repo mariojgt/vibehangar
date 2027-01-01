@@ -1,4 +1,4 @@
-import { Api, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
+import { Api, type AiAccess, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
 import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
 import { toData, type Data, type Entity, type Rec } from './model.ts'
 
@@ -20,6 +20,8 @@ export class Vault {
   keys: VaultKeys
   scopes: Scopes
   records = new Map<string, Rec>()
+  /** The main switch for AI tools. Only the owner gets to see it. */
+  ai: AiAccess = { on: true, until: null }
   private metaBox: Box
   private secretBox: Box | null
   private seq = 0
@@ -56,7 +58,7 @@ export class Vault {
     let changed = false
     // In pages, so that opening a large vault stays light for the server.
     for (let more = true; more; ) {
-      const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
+      const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean; ai?: AiAccess }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
       const opened = await Promise.all(
         res.records.map(async (w) => ({ w, data: w.deleted ? null : (JSON.parse(await this.metaBox.open(w.meta, `meta/${w.id}`)) as Entity) })),
       )
@@ -67,6 +69,10 @@ export class Vault {
       this.seq = res.seq
       if (opened.length) this.cached = null
       changed ||= opened.length > 0
+      if (res.ai && (res.ai.on !== this.ai.on || res.ai.until !== this.ai.until)) {
+        this.ai = res.ai
+        changed = true
+      }
       // A server from before version 0.6 sends everything at once.
       more = !!res.more
     }
@@ -103,6 +109,11 @@ export class Vault {
     if (this.syncing) await this.syncing
     await this.sync()
     return ids
+  }
+
+  /** Turns everything that uses a token on or off at once. */
+  async setAi(on: boolean, until: number | null = null): Promise<void> {
+    this.ai = await this.api.json<AiAccess>('POST', '/ai', { on, until })
   }
 
   get<T extends Entity>(id: string): Rec<T> | undefined {

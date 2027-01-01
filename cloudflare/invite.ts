@@ -20,5 +20,5 @@ if (import.meta.main) {
   }).catch(() => stop(`Could not reach ${url.origin}.`))
   const body = (await res.json().catch(() => ({}))) as { code?: string; error?: string }
   if (!res.ok || !body.code) stop(body.error ?? `The server answered with ${res.status}.`)
-  console.log(`${url.origin}/#/new/${body.code}\n\nWorks for ${uses} ${uses === '1' ? 'vault' : 'vaults'}, for ${days} days.`)
+  console.log(`${url.origin}/login#/new/${body.code}\n\nWorks for ${uses} ${uses === '1' ? 'vault' : 'vaults'}, for ${days} days.`)
 }

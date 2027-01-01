@@ -11,7 +11,9 @@
     // "invite" needs an invitation, "open" lets anyone create a vault, "closed" takes no new ones.
     "SIGNUPS": "invite",
     // Size limit for each vault, files included. The free plan has 5 GB for all vaults together.
-    "MAX_VAULT_MB": "50"
+    "MAX_VAULT_MB": "50",
+    // Who the sign-in codes come from. Does nothing until there is a RESEND_API_KEY: see docs/CLOUDFLARE.md
+    "MAIL_FROM": "Vibehangar <no-reply@vibehangar.com>"
   },
 
   // The web app. Only the paths below run our code. Everything else is a file, which is free.

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Page } from 'playwright-core'
 import { createVault } from '../../shared/auth.ts'
 import type { App } from '../../shared/model.ts'
-import { startShared } from '../helpers.ts'
+import { skipOnCloud, startShared } from '../helpers.ts'
 import { open, startUi } from './browser.ts'
 
 const TOKEN = 'github_pat_made_up_for_this_test'
@@ -130,8 +130,8 @@ test('a shared server: an invitation makes a separate vault with its own address
     await open(p, '/connect')
     await p.getByText(`login ${url}/v/ana-apps`).waitFor()
 
-    // Back through the front page, by name.
-    await p.goto(url)
+    // Back through the front page, by name. On Cloudflare the public site is at the top, and this is at /login.
+    await p.goto(skipOnCloud ? `${url}/login` : url)
     await p.getByLabel('Vault name').fill('ana-apps')
     await p.getByRole('button', { name: 'Open', exact: true }).click()
     await p.getByRole('heading', { name: 'Unlock ana-apps' }).waitFor()
@@ -143,7 +143,7 @@ test('a shared server: an invitation makes a separate vault with its own address
     await p.getByRole('button', { name: 'Delete this vault' }).click()
     await p.getByRole('dialog').getByLabel('Master password').fill('a long enough password')
     await p.getByRole('button', { name: 'Delete for good' }).click()
-    await p.getByRole('heading', { name: 'Open your vault' }).waitFor()
+    await p.getByRole('heading', { name: skipOnCloud ? 'Every app you' : 'Open your vault' }).waitFor()
     assert.equal((await fetch(`${url}/v/ana-apps/api/status`)).status, 404)
     assert.deepEqual(ui.problems.filter((x) => !x.includes('404')), [])
   } finally {

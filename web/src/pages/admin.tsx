@@ -1,6 +1,7 @@
 import { Download, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
+import { AiCard } from '../ai.tsx'
 import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import { CLIENTS } from '../../../shared/clients.ts'
@@ -8,9 +9,9 @@ import type { Entity } from '../../../shared/model.ts'
 import { CURRENCIES, MIN_PASSWORD, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
-import { act, BASE, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
+import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
 import { TermsLink } from '../terms.tsx'
-import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag } from '../ui.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle } from '../ui.tsx'
 
 // ------------------------------------------------------------------ connect AI
 
@@ -71,6 +72,7 @@ export function ConnectPage() {
   }
   return (
     <Page title="Connect AI" sub="Your AI tools read and update Vibehangar through a small program on your computer. It decrypts there, so the server still only sees encrypted data.">
+      <AiCard />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="1. Create a token">
           <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void add())}>
@@ -100,8 +102,9 @@ export function ConnectPage() {
           const expired = t.expiresAt !== null && t.expiresAt < Date.now()
           return (
             <li key={t.id} className="flex items-center gap-4 border-b border-line py-2.5 pr-3 pl-5 last:border-0">
-              <div className="min-w-0 flex-1"><p className="flex items-center gap-2 font-medium">{t.name}{expired && <Tag tone="bad">Expired</Tag>}</p><p className="text-[0.9rem] text-ink2">{t.scopes.write ? 'Can edit' : 'Read only'}. Secrets: {SECRETS[t.scopes.secrets].label.toLowerCase()}. {t.lastUsedAt ? `Last used ${ago(t.lastUsedAt)}` : 'Never used'}.{t.expiresAt && !expired ? ` Ends ${new Date(t.expiresAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}.` : ''}</p></div>
-              <ConfirmButton label="Revoke" small question={`${t.name} loses access at once. If you think the token was stolen, also replace the keys it could read.`} onConfirm={() => void act((v) => v.api.json('DELETE', `/tokens/${t.id}`), 'Token revoked').then(reload)} />
+              <div className="min-w-0 flex-1"><p className="flex items-center gap-2 font-medium">{t.name}{expired ? <Tag tone="bad">Expired</Tag> : t.paused && <Tag tone="warn">Off</Tag>}</p><p className="text-[0.9rem] text-ink2">{t.scopes.write ? 'Can edit' : 'Read only'}. Secrets: {SECRETS[t.scopes.secrets].label.toLowerCase()}. {t.lastUsedAt ? `Last used ${ago(t.lastUsedAt)}` : 'Never used'}.{t.expiresAt && !expired ? ` Ends ${new Date(t.expiresAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}.` : ''}</p></div>
+              {!expired && <Toggle labelHidden label={`${t.name} can be used`} checked={!t.paused} onChange={(on) => void act((v) => v.api.json('POST', `/tokens/${t.id}`, { paused: !on }), on ? `${t.name} is on` : `${t.name} is off`).then(reload)} />}
+              <ConfirmButton label="Revoke" small question={`${t.name} loses access for good. If you think the token was stolen, also replace the keys it could read.`} onConfirm={() => void act((v) => v.api.json('DELETE', `/tokens/${t.id}`), 'Token revoked').then(reload)} />
             </li>
           )
         })}</ul> : tokens && <p className="px-5 pb-4 text-ink2">No tokens yet.</p>}
@@ -245,7 +248,10 @@ function DeleteVault() {
   const [password, setPassword] = useState('')
   const [open, setOpen] = useState(false)
   const remove = async () => {
-    if (await act(async (v) => v.api.json('DELETE', '/vault', { currentAuth: await passwordProof(v, password) }))) location.assign(BASE.replace(/\/v\/[^/]+$/, '') + '/')
+    if (await act(async (v) => v.api.json('DELETE', '/vault', { currentAuth: await passwordProof(v, password) }))) {
+      if (accountHere()) account.clear()
+      location.assign(`${FRONT}/`)
+    }
   }
   return (
     <Card title="Delete this vault">

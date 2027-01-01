@@ -7,7 +7,7 @@ export const TERMS_VERSION = '2027-01-01'
 const TERMS: [title: string, body: ReactNode][] = [
   ['What is encrypted', <>
     <p>Your keys, variables, files, app names, domains, costs, notes and tasks are encrypted on your own device before they are saved. The database only holds the encrypted version (AES-256-GCM). Your master password and recovery key are never sent to us, so we cannot read your keys, and we cannot get them back for you.</p>
-    <p>Some details are not encrypted, because the server needs them: the name of the vault, the names of your AI tokens, which AI tool used them, how many items there are and how big they are, the dates in the activity log, and for a short time the network address of a device that entered a wrong password.</p>
+    <p>Some details are not encrypted, because the server needs them: the name of the vault, the names of your AI tokens, which AI tool used them, your email address if you signed up with one, how many items there are and how big they are, the dates in the activity log, and for a short time the network address of a device that entered a wrong password. To send you a code when you sign up or sign in, your email address goes to an email service.</p>
   </>],
   ['What you are responsible for', <ul>
     <li><b>Your password and recovery key.</b> If you lose both, nobody can open the vault.</li>
