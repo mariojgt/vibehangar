@@ -2,7 +2,8 @@
 FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-fund --no-audit
+# No package may run a program of its own while it is installed.
+RUN npm ci --ignore-scripts --no-fund --no-audit
 COPY . .
 RUN npm run build
 
