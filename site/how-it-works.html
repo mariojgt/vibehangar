@@ -50,7 +50,7 @@
 <section id="steps"><div class="wrap">
   <h2>From scattered to sorted</h2>
   <ol class="steps">
-    <li><span class="sign">1</span><h3>Create your vault</h3><p class="dust">Sign up with your email and choose a master password. You also get a recovery key, in case you forget the password.</p></li>
+    <li><span class="sign">1</span><h3>Create your vault</h3><p class="dust">Choose a master password. It encrypts everything, and only you know it. You also get a recovery key, in case you forget the password.</p></li>
     <li><span class="sign">2</span><h3>Let it read your projects</h3><div><p class="dust">A small program on your computer looks through your folders for .env files, services, domains and signing keys. It shows what it found, and saves it only when you say so.</p><pre>node ~/.vibehangar/cli.mjs scan ~/code</pre></div></li>
     <li><span class="sign">3</span><h3>Connect your AI</h3><div><p class="dust">One command connects the AI tools it finds on your computer. From then on they can look up an app, write its .env file, and record what they add.</p><pre>node ~/.vibehangar/cli.mjs connect --all</pre></div></li>
     <li><span class="sign">4</span><h3>Keep an eye on everything</h3><p class="dust">Connect GitHub, Vercel, Netlify, AWS or Sentry to see releases, failed builds, errors and real costs next to each app. It only reads from them.</p></li>
@@ -73,7 +73,7 @@ H7gVb2xNwM9oCi4l…eY1u</pre></div>
     <div><h3>Encrypted, so nobody else can read it</h3><ul class="dust"><li>Keys, passwords and .env values</li><li>Files, such as signing keys</li><li>App names, notes, tasks and domains</li><li>Services, accounts and costs</li></ul></div>
     <div><h3>Visible to the server, because it needs it</h3><ul class="dust"><li>Your email address, if you signed up online</li><li>The names of your AI tokens and which tool used them</li><li>How many items there are, how big they are and when they changed</li></ul></div>
   </div>
-  <p class="dust note" style="margin-top:2rem">No software is perfectly safe, and Vibehangar has not had an independent security audit yet. The code is open, so <a href="https://github.com/mariojgt/vibehangar/blob/main/docs/SECURITY.md">anyone can check how it works</a>.</p>
+  <p class="dust note far">No software is perfectly safe, and Vibehangar has not had an independent security audit yet. The code is open, so <a href="https://github.com/mariojgt/vibehangar/blob/main/docs/SECURITY.md">anyone can check how it works</a>.</p>
 </div></section>
 
 <section class="light" id="ai"><div class="wrap">
@@ -92,10 +92,11 @@ H7gVb2xNwM9oCi4l…eY1u</pre></div>
 <section class="yellow" id="start"><div class="wrap">
   <h2>Two ways to use it</h2>
   <div class="ways">
-    <div><h3>Online</h3><p>Sign up with your email and start. The same app and the same encryption, with nothing to install or update on a server.</p><a class="button" href="/login#/new">Create an account</a></div>
+    <div><h3>Online</h3><p>The same app and the same encryption, with nothing to install or update on a server. <span class="invite">New accounts need an invitation for now.</span></p><a class="button" href="/login#/new">Create an account</a></div>
     <div><h3>On your own server</h3><p>Free and open source under the MIT license. It runs in Docker, on your computer or on a server you rent.</p><a class="button" href="https://github.com/mariojgt/vibehangar">Get it on GitHub</a></div>
   </div>
 </div></section>
-<div class="wrap"><footer><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="170" height="29"></a><a href="/how-it-works">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a href="/login#/terms">Terms</a><a href="/login">Sign in</a></footer></div>
+<div class="wrap"><footer><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="170" height="29"></a><a href="/how-it-works">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="https://github.com/mariojgt/vibehangar/blob/main/docs/SECURITY.md">Security</a><a href="/login">Sign in</a></footer></div>
+<script src="/site/status.js" defer></script>
 </body>
 </html>

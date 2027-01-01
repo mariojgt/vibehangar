@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PASSWORD } from '../../scripts/demo-data.ts'
 import { createVault, unlock as signIn, unlockWithRecovery } from '../../shared/auth.ts'
+import { TERMS_VERSION } from '../../shared/legal.ts'
 import { open, startUi } from './browser.ts'
 
 test('settings: a new recovery key needs the password, other devices can be locked, and wrong passwords are reported', async () => {
@@ -16,6 +17,12 @@ test('settings: a new recovery key needs the password, other devices can be lock
     await p.getByLabel('Master password').fill(PASSWORD)
     await p.keyboard.press('Enter')
     await p.getByText('3 wrong passwords were tried').waitFor()
+
+    // This vault is from before the current terms, so the owner is asked once.
+    await p.getByRole('region', { name: 'New terms' }).getByRole('button', { name: 'I accept the terms' }).click()
+    await p.getByText('Thank you').waitFor()
+    assert.equal(await p.getByRole('region', { name: 'New terms' }).count(), 0)
+    assert.equal((await signIn(url, PASSWORD)).terms, TERMS_VERSION)
 
     await open(p, '/settings')
     const make = p.getByRole('button', { name: 'Create new recovery key' })

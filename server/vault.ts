@@ -51,6 +51,8 @@ interface VaultRow {
   recovery_hash: string
   password_keys: string
   recovery_keys: string
+  terms: string | null
+  terms_at: number | null
 }
 interface RecordRow {
   id: string
@@ -93,6 +95,11 @@ function scopesOf(v: unknown): Scopes {
   const s = obj(v)
   if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
   return { write: s.write, secrets: s.secrets as Scopes['secrets'] }
+}
+/** The version someone accepted is a date. */
+function termsOf(v: unknown): string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw bad('Invalid version of the terms.')
+  return v
 }
 function kdfOf(v: unknown): string {
   const k = obj(v)
@@ -226,7 +233,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     })
 
   /** Removes uploads whose record never arrived, e.g. after a crash halfway. */
-  const tidy = (age = 86400000) => void db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - age)
+  const tidy = (age = 86400000) => {
+    db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - age)
+    db.run('DELETE FROM attempts WHERE at < ?', Date.now() - 3600000)
+  }
 
   /** Long files take several rows where one row cannot hold them. */
   const putFile = (id: string, body: Uint8Array) =>
@@ -311,9 +321,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       if (typeof b.salt !== 'string' || b.salt.length < 20) throw bad('Invalid salt.')
       empty()
       db.run(
-        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys) VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys, terms, terms_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         Date.now(), kdfOf(b.kdf), b.salt, sha(auth(b.passwordAuth)), sha(auth(b.recoveryAuth)),
         JSON.stringify(wrapped(b.passwordKeys, true)), JSON.stringify(wrapped(b.recoveryKeys, true)),
+        b.terms === undefined ? null : termsOf(b.terms), b.terms === undefined ? null : Date.now(),
       )
       audit('You', 'vault.created')
       return { session: startSession('password') }
@@ -333,7 +344,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       passed(ip)
       const wrong = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = 'login.failed' AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery')), 0)")!.n
       audit('You', recovery ? 'login.recovery' : 'login')
-      return { session: startSession(recovery ? 'recovery' : 'password'), wrong, keys: JSON.parse(recovery ? v.recovery_keys : v.password_keys) }
+      return { session: startSession(recovery ? 'recovery' : 'password'), wrong, terms: v.terms, keys: JSON.parse(recovery ? v.recovery_keys : v.password_keys) }
     }
 
     // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
@@ -509,6 +520,12 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       audit('You', 'password.changed')
       return { ok: true }
     }
+    if (route === 'POST /terms') {
+      const { version } = await readJson(req, SMALL)
+      db.run('UPDATE vault SET terms = ?, terms_at = ?', termsOf(version), Date.now())
+      audit('You', 'terms.accepted')
+      return { ok: true }
+    }
     if (route === 'DELETE /sessions') {
       const n = db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
       audit('You', 'sessions.ended')
@@ -605,9 +622,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const v = obj(b.vault) as unknown as VaultRow
     db.tx(() => {
       db.run(
-        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys) VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys, terms, terms_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         num(v.created_at), kdfOf(parsed(v.kdf)), text(v.salt), text(v.password_hash), text(v.recovery_hash),
         JSON.stringify(wrapped(parsed(v.password_keys), true)), JSON.stringify(wrapped(parsed(v.recovery_keys), true)),
+        v.terms ? termsOf(v.terms) : null, v.terms ? num(v.terms_at) : null,
       )
       for (const raw of b.tokens as unknown[]) {
         const t = obj(raw) as unknown as TokenRow

@@ -4,6 +4,7 @@ import { Api, ApiError, type BackupHead, type Revision, type TokenInfo } from '.
 import { makeBackup, restoreBackup } from '../shared/backup.ts'
 import { changePassword, createToken, createVault, replaceRecoveryKey, unlock, unlockWithRecovery } from '../shared/auth.ts'
 import { utf8 } from '../shared/crypto.ts'
+import { TERMS_VERSION } from '../shared/legal.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { Vault } from '../shared/vault.ts'
 import { prepareVault } from '../server/db.ts'
@@ -217,6 +218,24 @@ test('a backup restores on a new server with the same password and tokens', asyn
     assert.equal((await (await Vault.fromToken(s2.url, token)).readSecrets([secretId])).get(secretId), SECRET)
   } finally {
     await s2.stop()
+  }
+})
+
+test('the version of the terms someone accepted is kept with the date, also in a backup', async () => {
+  const [a, b] = await Promise.all([startServer(), startServer()])
+  try {
+    const { vault } = await createVault(a.url, 'test-code', PASSWORD, '2026-01-01')
+    assert.equal((await unlock(a.url, PASSWORD)).terms, '2026-01-01')
+    await assert.rejects(vault.api.json('POST', '/terms', { version: 'soon' }), status(400))
+    await vault.api.json('POST', '/terms', { version: TERMS_VERSION })
+    const ai = await Vault.fromToken(a.url, await createToken(vault, 'agent', { write: true, secrets: 'use' }, null))
+    await assert.rejects(ai.api.json('POST', '/terms', { version: '2030-01-01' }), status(403), 'only the owner can accept')
+    await restoreBackup(b.url, 'test-code', (await makeBackup(vault.api)).join(''))
+    assert.equal((await unlock(b.url, PASSWORD)).terms, TERMS_VERSION)
+    const [row] = (await b.db.all('SELECT terms_at FROM vault')) as { terms_at: number }[]
+    assert.ok(Math.abs(row!.terms_at - Date.now()) < 60000)
+  } finally {
+    await Promise.all([a.stop(), b.stop()])
   }
 })
 

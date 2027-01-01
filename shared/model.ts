@@ -161,7 +161,7 @@ export interface Settings {
   /** How much one unit of each currency is worth in `currency`. */
   rates: Record<string, number>
   lastBackupAt?: number
-  /** Version of the terms that was accepted when the vault was created. */
+  /** Version of the terms that was accepted. Since 0.7.8 the server keeps this. */
   terms?: string
 }
 

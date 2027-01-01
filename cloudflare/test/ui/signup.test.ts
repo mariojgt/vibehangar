@@ -21,6 +21,11 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await p.getByText('not even by email').waitFor()
     await p.getByLabel('Master password').fill('ana has a long password')
     await p.getByLabel('Repeat password').fill('ana has a long password')
+    // What happens to the address can be read before anything is made.
+    const [privacy] = await Promise.all([p.context().waitForEvent('page'), p.getByRole('link', { name: 'privacy policy' }).click()])
+    await privacy.getByRole('heading', { name: 'Privacy policy' }).waitFor()
+    await privacy.getByText('There are no cookies, no analytics, no ads and no trackers').waitFor()
+    await privacy.close()
     await p.getByLabel('I accept the terms').check()
     await p.getByRole('button', { name: 'Create vault' }).click()
     await p.getByLabel('I saved it somewhere safe').check()

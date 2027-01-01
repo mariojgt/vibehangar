@@ -18,7 +18,8 @@ import { SecurityPage } from './pages/security.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { go, lock, theme, useData, useRoute, useVaultOrNull } from './store.ts'
 import './styles.css'
-import { Terms } from './terms.tsx'
+import { PRIVACY, TERMS } from '../../shared/legal.ts'
+import { Legal, NewTerms } from './terms.tsx'
 import { Button, cx, Dialog, IconButton, Page, Toasts } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
@@ -75,7 +76,7 @@ function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto">{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto"><NewTerms />{view(route)}</main>
       <Editor />
       <SearchBox open={search} onClose={() => setSearch(false)} />
     </div>
@@ -98,7 +99,8 @@ function view(r: string[]): ReactNode {
     case 'connect': return <ConnectPage />
     case 'activity': return <ActivityPage />
     case 'settings': return <SettingsPage />
-    case 'terms': return <Page title="Terms and your responsibility"><Terms /></Page>
+    case 'terms': return <Page title={TERMS.title}><Legal doc={TERMS} /></Page>
+    case 'privacy': return <Page title={PRIVACY.title}><Legal doc={PRIVACY} /></Page>
     default: return <DashboardPage />
   }
 }

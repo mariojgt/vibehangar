@@ -11,7 +11,7 @@ import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
-import { TermsLink } from '../terms.tsx'
+import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle } from '../ui.tsx'
 
 // ------------------------------------------------------------------ connect AI
@@ -237,7 +237,7 @@ export function SettingsPage() {
             <ConfirmButton label="Empty trash and history" question="Deleted items, older versions and deleted files are removed for good. This cannot be undone." onConfirm={() => void act((v) => v.api.json('DELETE', '/revisions'), 'Trash and history emptied')} className="-ml-3" />
           </Card>
           <Card title="Terms">
-            <p className="text-ink2">Your keys are encrypted before they are saved. You are responsible for them, and for your password and backups. <TermsLink>Read the terms</TermsLink></p>
+            <p className="text-ink2">Your keys are encrypted before they are saved. You are responsible for them, and for your password and backups. <TermsLink>Read the terms</TermsLink>{isShared() && <> and the <TermsLink to="privacy">privacy policy</TermsLink></>}</p>
           </Card>
           {/\/v\/[^/]+$/.test(BASE) && <DeleteVault />}
         </div>
