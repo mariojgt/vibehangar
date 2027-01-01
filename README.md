@@ -18,13 +18,15 @@ It runs on your own machine, and everything is encrypted before it reaches the s
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in App Tracker. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
-- **Works with AI.** 24 MCP tools. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
+- **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **Finds your apps.** Point the scanner at a folder and it reads the stack, repository, `.env` files, services, domains and setup steps of each project.
 
 | | |
 |---|---|
 | ![Dashboard with monthly cost, a live map and number tiles](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
 | ![What every app needs, and the keys still to get](docs/needs.png) | ![One phone app: Android and iPhone, keys, accounts and tools](docs/needs-app.png) |
+| ![Every .env file, key, signing file and login in one place](docs/keys.png) | ![Sixteen AI tools to choose from, each with its own instructions](docs/connect.png) |
 | ![Two weeks of releases, builds and errors, and the state of each app](docs/releases.png) | ![Vulnerable packages and keys to replace](docs/security.png) |
 | ![Money flow from each service to each app, calendar and log](docs/dashboard-flow.png) | ![Half a year of activity and the full log](docs/activity.png) |
 | ![All apps and the services they share](docs/portfolio.png) | ![Costs by app and service](docs/costs.png) |
@@ -99,8 +101,20 @@ Open **Connect AI** in the web app, create a token and run the commands it shows
 mkdir -p ~/.app-tracker
 curl -fsSL http://localhost:7420/cli.mjs -o ~/.app-tracker/cli.mjs
 node ~/.app-tracker/cli.mjs login http://localhost:7420
-claude mcp add --scope user app-tracker -- node ~/.app-tracker/cli.mjs mcp
+node ~/.app-tracker/cli.mjs connect --all
 ```
+
+The last one connects every AI tool it finds on your computer. It adds App Tracker to their settings, keeps everything else, and leaves a copy of the old file next to it. Use `connect cursor` for one tool, or `connect` to see the list.
+
+| AI tool | How |
+|---|---|
+| Claude Code, Claude Desktop, Codex and the ChatGPT desktop app, Cursor, GitHub Copilot and VS Code, Gemini CLI, Grok Build, OpenCode, Devin Desktop (Windsurf), Kiro, Cline, Zed | `connect <name>` sets it up |
+| JetBrains AI Assistant, LM Studio, Goose, and anything else with MCP settings | `connect <name>` prints what to paste. Use `connect other` for a tool that is not listed |
+| n8n, Open WebUI, tools in a container | `mcp --http` runs the server at a local address, with a key |
+| ChatGPT on the web | OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), with `node /full/path/cli.mjs mcp` as the command |
+| An AI that can only run commands | `tools` lists the same tools, `call <name> '<json>'` uses one |
+
+All of them can share one token. The activity log shows which tool made each change, such as "Cursor (My computer)".
 
 Then ask: *"Scan my projects folder with App Tracker, show me what you found, then save it."*
 

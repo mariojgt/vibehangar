@@ -5,7 +5,7 @@
 | Stored encrypted | Stored readable |
 |---|---|
 | App, service and domain names, costs, notes, links, tasks | Number of records, their size and when they changed |
-| Variable names and values | Token names, access levels and last use |
+| Variable names and values | Token names, access levels, last use, and which AI tool used them, such as "Cursor" |
 | File names and contents | Activity log: which token touched which record id |
 | Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
@@ -41,6 +41,12 @@ flowchart TD
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
 - App Tracker only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
+
+## AI tools on your computer
+
+- `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.app-tracker/http-key`, readable only by you.
+- `connect` writes the path of the program into the settings of your AI tools. The token stays in `~/.app-tracker/config.json`.
+- The log names the AI tool that made a change. The tool says its own name, so the name of the token is always shown next to it.
 
 ## Several vaults on one server
 

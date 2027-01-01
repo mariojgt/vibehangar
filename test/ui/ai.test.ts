@@ -37,7 +37,7 @@ test('a token made in the page connects the downloaded program, and the open pag
     await client.close()
 
     await open(p, '/activity')
-    await p.getByText('Claude Code').first().waitFor()
+    await p.getByText(/\(My computer\)/).first().waitFor()
     assert.deepEqual(ui.problems, [])
   } finally {
     rmSync(home, { recursive: true, force: true })

@@ -16,22 +16,25 @@ import { CONNECTOR_NAME } from '../shared/connectors.ts'
 import { actuals, appLive, liveAlerts, liveEvents, liveRows, type LiveRow } from '../shared/live.ts'
 import { appMonthly, costReport, findIssues, keyReview, money, renewals } from '../shared/report.ts'
 import type { Change, Vault } from '../shared/vault.ts'
+import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
 import { expand, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
-const INSTRUCTIONS = `App Tracker is the user's private record of every app they own: repositories, environments, .env keys, services, accounts, domains, costs, signing files, tasks and setup steps.
+/** Some tools only read the start of this, so the two rules that matter most come first. */
+const INSTRUCTIONS = `App Tracker is the user's private record of every app they own: repositories, .env keys, services, domains, costs, signing files and setup steps.
+Starting work in a project: call get_app with the project folder path or the app name. If the app is unknown, offer to run scan_project.
+Secret values must not appear in chat, code, commits, notes or descriptions. Put them only in variables, and use write_env_file to get a .env file.
 
-Use it like this:
-- Starting work in a project: call get_app with the project folder path or the app name. It tells you how to set the app up and what it depends on. If the app is unknown, offer to run scan_project.
+More:
 - What does an app need, what is missing, or can it run on this computer? Call check_app. Which projects are not recorded yet? Call find_projects, then scan_project for each new one the user wants.
 - When you add or remove a service, environment variable, domain or environment in the code, record the same change here.
-- Need a .env file? Call write_env_file. It writes the values to disk and returns only the key names.
+- write_env_file writes the values to disk and returns only the key names.
 - Created or changed a .env file? Call import_env_file. Need a new random password or key? Call generate_secret.
 - Questions about deploys, builds, errors or real charges: call live_status, cost_report or security_report. They read what was last fetched from the user's GitHub, Vercel, Netlify, AWS and Sentry accounts; sync_accounts fetches it again.
-- Secret values must not appear in chat, code, commits, notes or descriptions. Put them only in variables. Use reveal_secret only when the user asks to see a value.`
+- Use reveal_secret only when the user asks to see a value.`
 
 const clean = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 
@@ -44,6 +47,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       throw e
     })
     const v = await vault
+    v.api.client = clientLabel(server.server.getClientVersion()) ?? v.api.client
     await v.sync()
     return v
   }
@@ -102,10 +106,10 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       currency: z.string().length(3).describe('ISO code, e.g. USD'),
       interval: z.enum(INTERVALS as [string, ...string[]]).describe('"usage" is a monthly estimate for pay-as-you-go; "once" is a one-off payment'),
     })
-    .nullable()
     .optional()
   const DateIn = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD').optional()
-  const costOf = (c: z.infer<typeof CostIn>): Cost | null | undefined => (c ? { ...c, currency: c.currency.toUpperCase(), interval: c.interval as Cost['interval'] } : c)
+  const NoCost = z.boolean().optional().describe('Pass true to delete the saved cost')
+  const costOf = (c: z.infer<typeof CostIn>, remove?: boolean): Cost | null | undefined => (remove ? null : c && { ...c, currency: c.currency.toUpperCase(), interval: c.interval as Cost['interval'] })
 
   // ---- reading
   tool('overview', { title: 'Overview of all apps', readOnly: true }, 'Lists every app with its status and monthly cost, plus open problems and upcoming renewals. Start here when the user asks about their apps in general.', {}, async (_, v) => {
@@ -306,16 +310,17 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     account: z.string().optional().describe('Which login it belongs to, e.g. an email address'),
     plan: z.string().optional(),
     cost: CostIn,
+    removeCost: NoCost,
     renewsOn: DateIn,
     dashboardUrl: z.string().optional(),
     setup: z.string().optional(),
     notes: z.string().optional(),
-  }, async ({ service, provider, addApps, removeApps, cost, ...rest }, v) => {
+  }, async ({ service, provider, addApps, removeApps, cost, removeCost, ...rest }, v) => {
     const cur = service ? serviceOf(v, service) : undefined
     const known = provider ? findProvider(provider) : undefined
     const add = (addApps ?? []).map((x) => appOf(v, x).id)
     const drop = new Set((removeApps ?? []).map((x) => appOf(v, x).id))
-    const fields = clean({ ...rest, cost: costOf(cost), provider: provider ? (known?.id ?? provider) : undefined })
+    const fields = clean({ ...rest, cost: costOf(cost, removeCost), provider: provider ? (known?.id ?? provider) : undefined })
     const appIds = [...new Set([...(cur?.appIds ?? []), ...add])].filter((x) => !drop.has(x))
     if (!cur && !provider) throw new Error('A new service needs a provider.')
     const put: Service = cur
@@ -335,13 +340,14 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     expiresOn: DateIn,
     autoRenew: z.boolean().optional(),
     cost: CostIn,
+    removeCost: NoCost,
     notes: z.string().optional(),
-  }, async ({ domain, apps, environment, cost, ...rest }, v) => {
+  }, async ({ domain, apps, environment, cost, removeCost, ...rest }, v) => {
     const name = domain.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
     const cur = v.data.domains.find((x) => x.name === name)
     const appIds = apps ? apps.map((x) => appOf(v, x).id) : (cur?.appIds ?? [])
     const environmentId = environment && appIds[0] ? envOf(v, v.get<App>(appIds[0])!, environment).id : cur?.environmentId
-    const put: Domain = { kind: 'domain', ...cur, ...clean({ ...rest, cost: costOf(cost) }), name, appIds, environmentId }
+    const put: Domain = { kind: 'domain', ...cur, ...clean({ ...rest, cost: costOf(cost, removeCost) }), name, appIds, environmentId }
     await v.commit([{ id: cur?.id, put }])
     return `${cur ? 'Updated' : 'Added'} ${name}.`
   })
@@ -406,9 +412,12 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   tool('set_variables', { title: 'Save variables' }, 'Stores variables you already have as text. For values in a file use import_env_file, and for a new random value use generate_secret, so that secrets stay out of the conversation.', {
     app: AppRef,
     environment: EnvRef,
-    variables: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/), z.string()),
-  }, async ({ app, environment, variables: vars }, v) =>
-    summary(await setVariables(v, envOf(v, appOf(v, app), environment), Object.entries(vars).map(([key, value]) => ({ key, value })), { newId })))
+    variables: z.object({}).catchall(z.string()).describe('Names and values, e.g. {"LOG_LEVEL": "debug"}'),
+  }, async ({ app, environment, variables: vars }, v) => {
+    const bad = Object.keys(vars).find((k) => !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(k))
+    if (bad !== undefined) throw new Error(`"${bad}" cannot be a variable name. Use letters, digits and _.`)
+    return summary(await setVariables(v, envOf(v, appOf(v, app), environment), Object.entries(vars).map(([key, value]) => ({ key, value })), { newId }))
+  })
 
   tool('generate_secret', { title: 'Create a random secret' }, 'Creates a strong random value and stores it as a variable, without showing it. Use write_env_file afterwards to put it on disk.', {
     app: AppRef,

@@ -1,6 +1,6 @@
 {
   "name": "app-tracker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Self-hosted, end-to-end encrypted tracker for every app you build: repos, environments, .env keys, services, domains, costs. UI for humans, MCP and CLI for AI agents.",
   "type": "module",
   "private": true,

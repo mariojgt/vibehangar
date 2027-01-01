@@ -1,12 +1,14 @@
 import { Download, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
+import { CLIENTS } from '../../../shared/clients.ts'
 import type { Entity } from '../../../shared/model.ts'
 import { CURRENCIES, MIN_PASSWORD, RecoveryKeyBox } from '../gate.tsx'
+import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { act, BASE, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
-import { ago, Button, Card, CodeBlock, ConfirmButton, Dialog, download, Empty, Field, Input, Page, PasswordInput, Segmented, Select, Tag } from '../ui.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag } from '../ui.tsx'
 
 // ------------------------------------------------------------------ connect AI
 
@@ -16,9 +18,46 @@ const SECRETS: Record<SecretsScope, { label: string; text: string }> = {
   reveal: { label: 'Show values', text: 'Values can appear in the AI conversation, which usually means they are sent to the AI provider.' },
 }
 
+const CLI = 'node ~/.app-tracker/cli.mjs'
+/** Ways in for an AI that is not a program with MCP settings on this computer. */
+const WAYS: { id: string; name: string; text: ReactNode; code: string }[] = [
+  { id: 'chatgpt', name: 'ChatGPT on the web', text: <>ChatGPT in the browser cannot start programs here. OpenAI's <Ext href="https://developers.openai.com/api/docs/guides/secure-mcp-tunnels">Secure MCP Tunnel</Ext> connects it without putting App Tracker online. Follow that guide and use this as the MCP command, with the full path to your home folder.</>, code: 'node /Users/you/.app-tracker/cli.mjs mcp' },
+  { id: 'http', name: 'n8n, Open WebUI, Docker', text: 'For tools that connect to an address. It prints the address and a key, answers only programs on this computer, and runs until you stop it.', code: `${CLI} mcp --http` },
+  { id: 'shell', name: 'No MCP support', text: 'Any AI that can run commands has the same tools. Tell it to run the first line to see them.', code: `${CLI} tools\n${CLI} call get_app '{"app": "my-app"}'` },
+]
+function ChooseAi() {
+  const [id, setId] = useState('claude-code')
+  const ai = CLIENTS.find((c) => c.id === id)
+  const way = WAYS.find((w) => w.id === id)
+  const pick = (x: { id: string; name: string }, icon: ReactNode) => (
+    <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} className={cx('flex min-h-12 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left leading-tight font-medium transition-[background-color,box-shadow]', id === x.id ? 'bg-soft shadow-[inset_0_0_0_2px_var(--color-accent)]' : 'shadow-card hover:bg-ink/4')}>
+      {icon}<span className="min-w-0 text-[0.94rem]">{x.name}</span>
+    </button>
+  )
+  return (
+    <Card title="3. Choose your AI">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">{CLIENTS.map((c) => pick(c, <AiIcon id={c.id} name={c.name} size={28} />))}</div>
+          <div className="grid gap-2 sm:grid-cols-3">{WAYS.map((w) => pick(w, null))}</div>
+        </div>
+        <div aria-live="polite">
+          <h3 className="mb-2 font-display text-[1.2rem] font-semibold tracking-[-0.01em]">{(ai ?? way)!.name}</h3>
+          {ai && <>
+            <p className="mb-2 text-ink2">{ai.files || ai.id === 'claude-code' ? 'This adds App Tracker to its settings and keeps everything else in them.' : 'This prints what to paste, with the right paths for your computer.'}</p>
+            <CodeBlock wrap code={`${CLI} connect ${ai.id}`} />
+            <p className="mt-3 text-ink2">{ai.then}</p>
+          </>}
+          {way && <><p className="mb-2 text-ink2">{way.text}</p><CodeBlock wrap code={way.code} /></>}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 export function ConnectPage() {
   const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
-  const [name, setName] = useState('Claude Code')
+  const [name, setName] = useState('My computer')
   const [write, setWrite] = useState(true)
   const [secrets, setSecrets] = useState<SecretsScope>('use')
   const [days, setDays] = useState('90')
@@ -33,7 +72,7 @@ export function ConnectPage() {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="1. Create a token">
           <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void add())}>
-            <Field label="Name" hint="Shown in the activity log."><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
+            <Field label="Name" hint="One token can serve all your AI tools. The activity log shows which one it was."><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Apps, services and costs"><Select value={String(write)} onChange={(e) => setWrite(e.target.value === 'true')}><option value="true">Read and edit</option><option value="false">Read only</option></Select></Field>
               <Field label="Stops working after"><Select value={days} onChange={(e) => setDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="">Never</option></Select></Field>
@@ -42,15 +81,15 @@ export function ConnectPage() {
             <Button type="submit" look="primary">Create token</Button>
           </form>
         </Card>
-        <Card title="2. Set it up on your computer">
-          <div className="space-y-4">
-            <div><p className="mb-1.5 font-medium">Get the program and sign in</p><p className="mb-2 text-ink2">Needs Node 22 or newer. It asks for the token.</p><CodeBlock wrap code={`mkdir -p ~/.app-tracker\ncurl -fsSL ${url}/cli.mjs -o ~/.app-tracker/cli.mjs\nnode ~/.app-tracker/cli.mjs login ${url}`} /></div>
-            <div><p className="mb-1.5 font-medium">Claude Code</p><CodeBlock wrap code="claude mcp add --scope user app-tracker -- node ~/.app-tracker/cli.mjs mcp" /></div>
-            <div><p className="mb-1.5 font-medium">Cursor, Claude Desktop and others</p><p className="mb-2 text-ink2">Use the full path to your home folder.</p><CodeBlock wrap code={JSON.stringify({ mcpServers: { 'app-tracker': { command: 'node', args: ['/Users/you/.app-tracker/cli.mjs', 'mcp'] } } }, null, 2)} /></div>
-          </div>
+        <Card title="2. Sign in on your computer">
+          <p className="mb-3 text-ink2">This gets the program and asks for the token. It needs Node 22 or newer.</p>
+          <CodeBlock wrap code={`mkdir -p ~/.app-tracker\ncurl -fsSL ${url}/cli.mjs -o ~/.app-tracker/cli.mjs\nnode ~/.app-tracker/cli.mjs login ${url}`} />
+          <p className="mt-4 mb-2 text-ink2">Then connect every AI tool it finds on this computer, or choose one below.</p>
+          <CodeBlock wrap code={`${CLI} connect --all`} />
         </Card>
       </div>
-      <Card title="3. Bring in your apps">
+      <ChooseAi />
+      <Card title="4. Bring in your apps">
         <p className="mb-3 max-w-[75ch] text-ink2">Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with App Tracker, show me what you found, then save it."</strong> Or use the command line. The first command only looks, the second one saves.</p>
         <CodeBlock wrap code={'node ~/.app-tracker/cli.mjs scan ~/code\nnode ~/.app-tracker/cli.mjs scan ~/code --save'} />
       </Card>

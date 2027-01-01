@@ -109,6 +109,10 @@ export function createApp(opts: Options) {
   const { guard, failed, passed } = brake()
   const ipOf = (req: IncomingMessage) => clientIp(req, opts.trustProxy)
 
+  /** One token can serve several AI tools. The tool only says who it is, so the token's own name always stays visible. */
+  const nameInLog = (token: string, says: unknown) =>
+    typeof says === 'string' && /^[\w .-]{1,40}$/.test(says) && !token.toLowerCase().includes(says.toLowerCase()) ? `${says} (${token})` : token
+
   function actorOf(req: IncomingMessage): Actor {
     const m = /^Bearer (s|t)\.(.+)$/.exec(req.headers.authorization ?? '')
     if (m?.[1] === 's') {
@@ -125,7 +129,7 @@ export function createApp(opts: Options) {
       if (t && secret && same(sha(secret), t.auth_hash)) {
         if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in App Tracker under Connect AI.')
         if (!t.last_used_at || Date.now() - t.last_used_at > 60000) db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', Date.now(), t.id)
-        return { kind: 'token', name: t.name, scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
+        return { kind: 'token', name: nameInLog(t.name, req.headers['x-client']), scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
       }
       throw new HttpError(401, 'This token is not valid. It may have been revoked.')
     }

@@ -1,4 +1,4 @@
-import { Activity, Bot, Boxes, CreditCard, Globe, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, Bot, Boxes, CreditCard, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { Component, StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { edit, Editor } from './editor.tsx'
@@ -9,6 +9,7 @@ import { ActivityPage, ConnectPage, SettingsPage } from './pages/admin.tsx'
 import { AppPage } from './pages/app.tsx'
 import { AppsPage, DomainsPage, MapPage, ServicesPage } from './pages/lists.tsx'
 import { DashboardPage } from './pages/dashboard.tsx'
+import { KeysPage } from './pages/keys.tsx'
 import { CostsPage } from './pages/money.tsx'
 import { NeedsPage } from './pages/needs.tsx'
 import { ReleasesPage } from './pages/releases.tsx'
@@ -19,7 +20,7 @@ import './styles.css'
 import { Button, cx, Dialog, IconButton, Toasts } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
-  ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
+  ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
 ]
 const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
 
@@ -82,6 +83,7 @@ const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-displ
 function view(r: string[]): ReactNode {
   switch (r[0]) {
     case 'apps': return r[1] ? <AppPage slug={r[1]} tab={r[2]} /> : <AppsPage />
+    case 'keys': return <KeysPage />
     case 'needs': return <NeedsPage />
     case 'map': return <MapPage />
     case 'services': return <ServicesPage />

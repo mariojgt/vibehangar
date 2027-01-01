@@ -91,6 +91,8 @@ export class ApiError extends Error {
 export class Api {
   base: string
   auth: string | null
+  /** Which AI tool is asking, shown in the activity log next to the token's name. */
+  client?: string
   constructor(base: string, auth: string | null = null) {
     this.base = base.replace(/\/+$/, '')
     this.auth = auth
@@ -104,6 +106,7 @@ export class Api {
         headers: {
           ...(type ? { 'Content-Type': type } : {}),
           ...(this.auth ? { Authorization: `Bearer ${this.auth}` } : {}),
+          ...(this.client ? { 'X-Client': this.client } : {}),
         },
       })
     } catch {

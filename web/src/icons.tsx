@@ -4,6 +4,7 @@ import {
   siGooglemaps, siGoogleplay, siHetzner, siHuggingface, siLaravel, siLemonsqueezy, siLinear, siMailchimp, siMailgun, siMapbox, siMeilisearch, siMeta, siMistralai,
   siMongodb, siMysql, siNamecheap, siNeon, siNetlify, siNgrok, siNotion, siOpenrouter, siOvh, siPaddle, siPaypal, siPerplexity, siPlanetscale, siPorkbun, siPortainer,
   siPostgresql, siPosthog, siPusher, siRailway, siRedis, siRender, siReplicate, siResend, siSentry, siSpotify, siSquarespace, siStripe, siSupabase, siTailscale, siTelegram,
+  siClaude, siCline, siCursor, siGithubcopilot, siJetbrains, siLmstudio, siModelcontextprotocol, siOpencode, siWindsurf, siZedindustries,
   siTurso, siUmami, siUpstash, siVercel, siVimeo, siYoutube,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
@@ -65,4 +66,17 @@ export function ProviderIcon({ id, size = 28 }: { id?: string; size?: number }) 
 }
 export function AppIcon({ app, size = 32 }: { app: { name: string; color?: string }; size?: number }) {
   return <Tile size={size} color={appColor(app)}>{[...app.name][0]?.toUpperCase() ?? '?'}</Tile>
+}
+
+const AI: Record<string, { path: string; hex: string }> = {
+  'claude-code': siClaude, 'claude-desktop': siClaude, cline: siCline, copilot: siGithubcopilot, cursor: siCursor, devin: siWindsurf, gemini: siGooglegemini, jetbrains: siJetbrains,
+  'lm-studio': siLmstudio, opencode: siOpencode, other: siModelcontextprotocol, zed: siZedindustries,
+}
+export function AiIcon({ id, name, size = 28 }: { id: string; name: string; size?: number }) {
+  const icon = AI[id]
+  return (
+    <Tile size={size} color={icon ? `#${icon.hex}` : '#3d4742'}>
+      {icon ? <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} fill="currentColor"><path d={icon.path} /></svg> : name[0]}
+    </Tile>
+  )
 }

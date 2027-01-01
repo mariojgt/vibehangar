@@ -5,14 +5,14 @@ flowchart LR
   subgraph you["Your computer: everything is decrypted here"]
     browser["Web app<br/>React, in the browser"]
     cli["cli.mjs<br/>command line and MCP server"]
-    agent["AI tool<br/>Claude Code, Cursor…"]
+    agent["Any AI tool<br/>Claude, Codex, Cursor, Gemini…"]
     files[("Projects<br/>.env, key files")]
   end
   subgraph host["Your server: only ciphertext"]
     api["HTTP API<br/>Node, no dependencies"]
     db[("vault.db<br/>SQLite")]
   end
-  agent -->|MCP over stdio| cli
+  agent -->|"MCP, or plain commands"| cli
   cli <--> files
   providers["GitHub, Vercel, Netlify,<br/>AWS, Sentry"]
   browser & cli -->|your token, read only| providers

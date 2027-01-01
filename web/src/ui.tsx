@@ -100,7 +100,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           className={cx('h-8 rounded-lg px-3 text-[0.9rem] font-medium whitespace-nowrap transition-[background-color,color,box-shadow]', value === o.value ? 'bg-surface text-ink shadow-card' : 'text-ink2 hover:text-ink')}
         >
           {o.label}
-          {o.count !== undefined && <span className="ml-1.5 text-ink3 tabular-nums">{o.count}</span>}
+          {o.count !== undefined && <span className="ml-1.5 font-normal text-ink2 tabular-nums">{o.count}</span>}
         </button>
       ))}
     </div>

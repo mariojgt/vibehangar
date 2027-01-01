@@ -14,14 +14,21 @@ import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { expand, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
+import { callTool, listTools } from './call.ts'
+import { connectable, connectTo, launch, stateOf } from './connect.ts'
+import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
 import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
 import { allNeeds } from '../shared/needs.ts'
+import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
 
-const VERSION = '0.3.0'
+const VERSION = '0.4.0'
 const HELP = `App Tracker ${VERSION}
 
   login [url]                     Connect with a token from the web app (Connect AI)
+  connect                         Show the AI tools on this computer
+  connect <tool>                  Connect one, e.g. connect cursor. --print only shows what to paste
+  connect --all                   Connect every AI tool found here
   status                          Check the connection
   apps                            List apps with their monthly cost
   scan [folder]                   Show what is in your projects. Saves nothing.
@@ -32,7 +39,10 @@ const HELP = `App Tracker ${VERSION}
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
   live                            Releases, builds, alerts and errors of each app
-  mcp                             Start the MCP server for AI tools
+  mcp                             Start the MCP server. AI tools do this themselves
+  mcp --http [--port 7421]        The same over HTTP, for tools that cannot start a program
+  tools [name]                    List the AI tools' functions, or how to call one
+  call <name> '<json>'            Call one, for an AI that can only run commands
 
 Settings are in ${configFile()}. APP_TRACKER_URL and APP_TRACKER_TOKEN override them.
 `
@@ -63,6 +73,7 @@ async function main(argv: string[]): Promise<void> {
     args: split === -1 ? argv : argv.slice(0, split),
     allowPositionals: true,
     options: {
+      http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
       save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' },
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
@@ -72,8 +83,54 @@ async function main(argv: string[]): Promise<void> {
   if (o.help || !p.length) return say(HELP)
 
   switch (p[0]) {
-    case 'mcp':
-      return runMcp(VERSION)
+    case 'mcp': {
+      if (!o.http) return runMcp(VERSION)
+      const port = Number(o.port ?? 7421)
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('The port is a number up to 65535.')
+      const { url } = await serveHttp(connect, VERSION, port).catch((e: NodeJS.ErrnoException) => {
+        throw e.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use. Choose another with --port.`) : e
+      })
+      say(`MCP server running. Press Ctrl+C to stop it.\n\n  Address   ${url}\n  Header    Authorization: Bearer ${httpKey()}\n`)
+      return say('From a Docker container on this computer, use host.docker.internal instead of 127.0.0.1.\nAnyone with this key can do what your token allows, so treat it like a password.')
+    }
+
+    case 'connect': {
+      const l = launch()
+      if (o.all) {
+        const found = connectable().filter((c) => stateOf(c) !== 'missing')
+        if (!found.length) throw new Error('No AI tools were found on this computer. Run connect to see the names, then connect one.')
+        for (const c of found) {
+          try {
+            const r = connectTo(c, l)
+            say(`${r.message}${r.paste ? `\n\n${r.paste}` : ''}\n`)
+          } catch (e) {
+            console.error(`${c.name}: ${e instanceof Error ? e.message : e}\n`)
+            process.exitCode = 1
+          }
+        }
+        return
+      }
+      if (!p[1]) {
+        const word = { connected: 'connected', found: 'found, not connected', missing: '' }
+        for (const c of CLIENTS) say(`  ${c.id.padEnd(15)} ${c.name.padEnd(34)} ${connectable().includes(c) ? word[stateOf(c)] : 'paste it yourself'}`)
+        return say('\nConnect one with connect <name>, or everything found here with connect --all.')
+      }
+      const c = findClient(p[1])
+      if (!c) throw new Error(`No AI tool called "${p[1]}". Run connect to see the names, or connect other for one that is not listed.`)
+      if (o.print) return say(snippet(c, l))
+      const r = connectTo(c, l)
+      return say(`${r.message}${r.paste ? `\n\n${r.paste}` : ''}`)
+    }
+
+    case 'tools':
+      return say(await listTools(VERSION, p[1]))
+
+    case 'call': {
+      if (!p[1]) throw new Error("Say which one, e.g. call get_app '{\"app\": \"my-app\"}'. Run tools to see them all.")
+      const r = await callTool(VERSION, p[1], p[2] === '-' ? readFileSync(0, 'utf8') : (p[2] ?? '{}'))
+      if (r.failed) throw new Error(r.text)
+      return say(r.text)
+    }
 
     case 'login': {
       const url = (p[1] ?? 'http://localhost:7420').replace(/\/+$/, '')
