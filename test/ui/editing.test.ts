@@ -100,7 +100,14 @@ test('variables: paste, reveal, copy, change, bring back, delete and restore', a
 
 test('search finds a service by app and opens it with the keyboard', async () => {
   await p.keyboard.press('ControlOrMeta+k')
-  await p.getByLabel(/Search apps/).fill('stripe tide')
+  const ask = p.getByLabel(/^Find a key/)
+  const first = p.getByRole('dialog', { name: 'Find anything' }).getByRole('listitem').first()
+  await ask.fill('where is my strpie key')
+  await first.getByText('STRIPE_SECRET_KEY').waitFor()
+  assert.match(await first.innerText(), /In Tidewatch: local, production/)
+  await ask.fill('netlify')
+  await first.getByText('Add Netlify').waitFor()
+  await ask.fill('stripe tide')
   await p.keyboard.press('Enter')
   await p.getByRole('dialog', { name: 'Edit service' }).waitFor()
   await p.keyboard.press('Escape')

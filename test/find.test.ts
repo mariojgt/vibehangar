@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { find, findable, findNew, typos, wordsOf } from '../shared/find.ts'
+import type { Data } from '../shared/model.ts'
+
+const rec = (x: object) => ({ rev: 1, updatedAt: 1, hasSecret: true, ...x })
+const d = {
+  apps: [rec({ id: 'a1', kind: 'app', name: 'Tidewatch', slug: 'tidewatch', status: 'live', stack: ['Next.js'], repos: [{ url: 'https://github.com/example/tidewatch' }], localPath: '/code/tidewatch' }), rec({ id: 'a2', kind: 'app', name: 'Invoice Fox', slug: 'invoice-fox', status: 'live', repos: [] })],
+  environments: [rec({ id: 'e1', kind: 'environment', appId: 'a1', name: 'production', type: 'production', url: 'https://tidewatch.example', envFile: '.env.production' }), rec({ id: 'e2', kind: 'environment', appId: 'a1', name: 'local', type: 'local' }), rec({ id: 'e3', kind: 'environment', appId: 'a2', name: 'production', type: 'production' })],
+  services: [rec({ id: 's1', kind: 'service', name: 'Stripe', provider: 'stripe', category: 'payments', appIds: ['a1', 'a2'], account: 'ana@example.com', dashboardUrl: 'https://dashboard.stripe.com' }), rec({ id: 's2', kind: 'service', name: 'Old server', provider: 'hetzner', category: 'hosting', appIds: [] })],
+  secrets: [
+    rec({ id: 'k1', kind: 'secret', appId: 'a1', environmentId: 'e1', key: 'STRIPE_SECRET_KEY', serviceId: 's1', order: 0, changedAt: 1 }), rec({ id: 'k2', kind: 'secret', appId: 'a1', environmentId: 'e2', key: 'STRIPE_SECRET_KEY', serviceId: 's1', order: 0, changedAt: 1 }),
+    rec({ id: 'k3', kind: 'secret', appId: 'a2', environmentId: 'e3', key: 'PAYMENTS_TOKEN', serviceId: 's1', order: 0, changedAt: 1 }), rec({ id: 'k4', kind: 'secret', appId: 'a1', environmentId: 'e1', key: 'DATABASE_URL', order: 1, changedAt: 1 }),
+  ],
+  files: [rec({ id: 'f1', kind: 'file', appId: 'a1', name: 'upload-key.jks', purpose: 'Play Store upload key', path: 'android/app/upload-key.jks', size: 1 })],
+  domains: [rec({ id: 'd1', kind: 'domain', name: 'tidewatch.example', appIds: ['a1'], registrar: 'Porkbun', dnsProvider: 'Cloudflare' })],
+  tasks: [rec({ id: 't1', kind: 'task', appId: 'a1', title: 'Renew the certificate', done: false, createdAt: 1 }), rec({ id: 't2', kind: 'task', appId: 'a1', title: 'Renew old things', done: true, createdAt: 1 })],
+  connections: [rec({ id: 'c1', kind: 'connection', provider: 'github', name: 'My GitHub', projects: {} })],
+  live: [], settings: { kind: 'settings', currency: 'USD' },
+} as unknown as Data
+const all = findable(d)
+const titles = (q: string) => find(all, q).map((f) => f.title)
+
+test('a question is answered with the thing itself first, and says where it is', () => {
+  assert.deepEqual(titles('stripe').slice(0, 2), ['Stripe', 'STRIPE_SECRET_KEY'])
+  const key = find(all, 'where is my stripe key?')
+  assert.deepEqual(key.map((f) => f.title).sort(), ['PAYMENTS_TOKEN', 'STRIPE_SECRET_KEY'], 'one line for all environments, and a key that only the service gives away')
+  const s = key.find((f) => f.title === 'STRIPE_SECRET_KEY')!
+  assert.deepEqual([s.where, s.path, s.environments], ['In Tidewatch: local, production', '/code/tidewatch/.env', ['local', 'production']])
+  const stripe = find(all, 'which apps use Stripe')[0]!
+  assert.deepEqual([stripe.title, stripe.where, stripe.apps.length], ['Stripe', 'Login ana@example.com, used by Tidewatch, Invoice Fox', 2])
+  assert.equal(find(all, '.env tidewatch production')[0]!.path, '/code/tidewatch/.env.production')
+  assert.equal(titles('keystore')[0] ?? titles('upload key')[0], 'upload-key.jks')
+  assert.deepEqual(titles('porkbun'), ['tidewatch.example'])
+  assert.equal(titles('ana@example.com')[0], 'Stripe')
+  assert.deepEqual(titles('renew'), ['Renew the certificate'])
+  assert.equal(titles('github').includes('My GitHub'), true)
+})
+
+test('small typing mistakes are forgiven, when nothing fits exactly', () => {
+  assert.equal(titles('strpie')[0], 'Stripe')
+  assert.equal(titles('tidewach')[0], 'Tidewatch')
+  assert.equal(titles('databse url')[0], 'DATABASE_URL')
+  assert.equal(titles('invocie')[0], 'Invoice Fox')
+  assert.deepEqual(titles('zzzzzz'), [])
+  assert.deepEqual([typos('stripe', 'strpie', 2), typos('abc', 'abc', 1), typos('abc', 'xyz', 1), typos('kitten', 'sitting', 3)], [1, 0, 9, 3])
+  assert.deepEqual(wordsOf('Where is the API key for this?'), ['api', 'key'])
+  assert.deepEqual(wordsOf('where is it'), ['where', 'is', 'it'], 'a question of only such words is taken as it is')
+})
+
+test('a service that is not in the vault is offered', () => {
+  assert.deepEqual(findNew('supabase', d).map((p) => p.id), ['supabase'])
+  assert.deepEqual(findNew('supabsae', d).map((p) => p.id), ['supabase'])
+  assert.deepEqual(findNew('stripe', d), [])
+  assert.deepEqual(findNew('x', d), [])
+})
+
+test('finding is quick in a big vault', () => {
+  const many = { ...d, secrets: Array.from({ length: 5000 }, (_, i) => rec({ id: `m${i}`, kind: 'secret', appId: i % 2 ? 'a1' : 'a2', environmentId: i % 2 ? 'e1' : 'e3', key: `SERVICE_${i}_KEY`, order: i, changedAt: 1 })) } as unknown as Data
+  const list = findable(many)
+  const start = performance.now()
+  for (const q of ['service 42', 'stripe', 'srevice 4999', 'zzzzzz']) find(list, q)
+  assert.ok(performance.now() - start < 1000)
+})

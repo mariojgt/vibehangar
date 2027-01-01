@@ -12,6 +12,7 @@ import {
   type Service, type Task,
 } from '../shared/model.ts'
 import { deleteRecord, findApp, findEnvironment, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
+import { find, findable } from '../shared/find.ts'
 import { findProvider, PROVIDER } from '../shared/providers.ts'
 import { CONNECTOR_NAME } from '../shared/connectors.ts'
 import { actuals, appLive, liveAlerts, liveEvents, liveRows, type LiveRow } from '../shared/live.ts'
@@ -176,18 +177,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     }
   })
 
-  tool('search', { title: 'Search everything', readOnly: true }, 'Finds apps, services, accounts, domains, variable names, files and tasks by text. Use it for questions such as "which apps use Stripe?" or "where is this key used?".', { query: z.string().min(1) }, async ({ query }, v) => {
-    const q = query.toLowerCase()
-    const d = v.data
-    const name = new Map(d.apps.map((a) => [a.id, a.name]))
-    const hits = [...v.records.values()].flatMap((r) => {
-      if (r.kind === 'settings' || r.kind === 'live') return []
-      const { id, layout: _l, connections: _c, fp: _f, appId, appIds, ...rest } = r as unknown as Record<string, unknown> & { id: string; appId?: string; appIds?: string[] }
-      if (!JSON.stringify(rest).toLowerCase().includes(q)) return []
-      const env = r.kind === 'secret' ? d.environments.find((e) => e.id === r.environmentId)?.name : undefined
-      return [{ type: r.kind, id, name: r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.name, environment: env, apps: (appIds ?? (appId ? [appId] : [])).map((x) => name.get(x)) }]
-    })
-    return hits.length ? hits.slice(0, 100) : `Nothing matches "${query}".`
+  tool('search', { title: 'Find anything', readOnly: true }, 'Says where something is: apps, services and their logins, .env files, keys, signing files, domains, repositories and tasks, with the apps they belong to and their path on the computer. Use it for questions such as "where is my Stripe key?", "which apps use Supabase?" or "which login has this domain?". Small typing mistakes are forgiven. Names only, never values.', { query: z.string().min(1) }, async ({ query }, v) => {
+    const hits = find(findable(v.data), query)
+    return hits.length ? hits.map((f) => clean({ type: f.kind, id: f.id, name: f.title, where: f.where, apps: f.apps.map((a) => a.name), environments: f.environments, path: f.path, url: f.url })) : `Nothing matches "${query}".`
   })
 
   tool('get_diagram', { title: 'Architecture diagram', readOnly: true }, 'Returns a Mermaid flowchart. With an app: its domains, environments, services and costs. Without: all apps and the services they share.', { app: AppRef.optional() }, async ({ app }, v) =>
