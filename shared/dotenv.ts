@@ -63,9 +63,12 @@ export function quoteValue(v: string): string {
 }
 
 export function formatDotenv(pairs: EnvPair[], header?: string): string {
-  const lines = header ? header.split('\n').map((l) => `# ${l}`).concat('') : []
+  // Names and notes come from records that other tools can write, so none of them may start a line of its own.
+  const oneLine = (s: string) => s.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ')
+  const lines = header ? [`# ${oneLine(header)}`, ''] : []
   for (const p of pairs) {
-    if (p.note) lines.push(`# ${p.note.replace(/\s*\n\s*/g, ' ')}`)
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(p.key)) continue
+    if (p.note) lines.push(`# ${oneLine(p.note)}`)
     lines.push(`${p.key}=${quoteValue(p.value)}`)
   }
   return lines.join('\n') + '\n'

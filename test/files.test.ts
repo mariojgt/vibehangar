@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { inFolder, startsCode, writeSecretFile } from '../cli/files.ts'
+import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
+
+const HOME = process.env.HOME
+let home: string
+let app: string
+let other: string
+before(() => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'vibehangar-files-')))
+  home = join(root, 'home')
+  app = join(home, 'code/shop')
+  other = join(root, 'other')
+  for (const d of [join(app, 'keys'), join(home, '.ssh'), join(home, 'Library/LaunchAgents'), other]) mkdirSync(d, { recursive: true })
+  process.env.HOME = home
+})
+after(() => {
+  process.env.HOME = HOME
+  rmSync(join(home, '..'), { recursive: true, force: true })
+})
+const mode = (path: string) => statSync(path).mode & 0o777
+
+test('a file that others could read becomes private before the secret is in it', () => {
+  const file = join(app, '.env')
+  writeFileSync(file, 'OLD=1\n')
+  chmodSync(file, 0o644)
+  assert.throws(() => writeSecretFile(file, 'A=1\n'), /already exists/)
+  writeSecretFile(file, 'A=1\n', { overwrite: true })
+  assert.equal(mode(file), 0o600)
+  assert.equal(readFileSync(file, 'utf8'), 'A=1\n')
+  assert.throws(() => writeSecretFile(join(app, 'keys'), 'x', { overwrite: true }), /not a file/)
+})
+
+test('AI tools cannot write where programs start from, or replace files outside the app', () => {
+  const tool = { folder: app }
+  const write = (path: string, overwrite = true, t: { folder?: string } = tool) => writeSecretFile(path, 'x', { overwrite, tool: t })
+  for (const path of ['.zshrc', '.ssh/authorized_keys', '.config/fish/config.fish', 'Library/LaunchAgents/x.plist']) {
+    assert.throws(() => write(join(home, path)), /AI tools cannot write/, path)
+    assert.ok(!existsSync(join(home, path)))
+  }
+  // A link in the project must not get around that.
+  symlinkSync(join(home, '.ssh'), join(app, 'keys/link'))
+  assert.throws(() => write(join(app, 'keys/link/authorized_keys')), /AI tools cannot write/)
+  writeFileSync(join(home, '.profile'), 'mine')
+  symlinkSync(join(home, '.profile'), join(app, '.env.linked'))
+  assert.throws(() => write(join(app, '.env.linked')), /AI tools cannot write/)
+  symlinkSync(join(home, '.bashrc'), join(app, '.env.nowhere'))
+  assert.throws(() => write(join(app, '.env.nowhere')), /link to something that does not exist/)
+  assert.equal(readFileSync(join(home, '.profile'), 'utf8'), 'mine')
+
+  const mine = join(other, 'letter.txt')
+  writeFileSync(mine, 'mine')
+  assert.throws(() => write(mine), /only replace files inside/)
+  // The folder is a saved value, so calling the whole computer the app does not help.
+  for (const folder of ['/', join(home, '..'), home]) assert.throws(() => write(folder === home ? join(home, 'code/notes.txt') : mine, true, (writeFileSync(join(home, 'code/notes.txt'), 'mine'), { folder })), /only replace files inside/)
+  assert.equal(readFileSync(mine, 'utf8'), 'mine')
+
+  // What they are for still works.
+  write(join(app, 'keys/upload.jks'))
+  write(join(app, 'keys/upload.jks'))
+  write(join(other, 'upload.jks'), false)
+  write(join(other, '.env.copy'), false)
+  write(join(other, '.env.copy'))
+  // And the owner can write anywhere.
+  writeSecretFile(mine, 'new', { overwrite: true })
+  assert.equal(readFileSync(mine, 'utf8'), 'new')
+})
+
+test('a saved file name cannot lead out of the app folder', () => {
+  assert.equal(inFolder(app, 'apps/web/.env'), join(app, 'apps/web/.env'))
+  assert.equal(inFolder(app, '..env'), join(app, '..env'))
+  for (const bad of ['../other/.env', '../../.zshrc', 'a/../../x', '..', '.']) assert.throws(() => inFolder(app, bad), /is not inside/, bad)
+})
+
+test('a name or a note cannot add a variable of its own to a .env file', () => {
+  const text = formatDotenv([{ key: 'GOOD', value: 'line 1\nEVIL_1=x', note: 'see\rEVIL_2=1\nEVIL_3=1\u2028EVIL_4=1' }, { key: 'A=1\nEVIL_5', value: 'x' }], 'Shop\rEVIL_6=1\nEVIL_7=1, production')
+  assert.deepEqual(parseDotenv(text).map((p) => p.key), ['GOOD'])
+  assert.equal(parseDotenv(text)[0]!.value, 'line 1\nEVIL_1=x')
+})
+
+test('variables that make programs load code are recognised, normal Node options are not', () => {
+  for (const [k, v] of [['NODE_OPTIONS', '--import=data:text/javascript,x'], ['NODE_OPTIONS', '--max-old-space-size=100 -r ./x.js'], ['DYLD_INSERT_LIBRARIES', '/x'], ['LD_PRELOAD', 'x'], ['BASH_ENV', 'x'], ['GIT_SSH_COMMAND', 'x']] as const) assert.ok(startsCode(k, v), `${k}=${v}`)
+  for (const [k, v] of [['NODE_OPTIONS', '--max-old-space-size=4096'], ['NODE_ENV', 'production'], ['APP_ENV', 'local'], ['PATH_PREFIX', '/x']] as const) assert.ok(!startsCode(k, v), `${k}=${v}`)
+})

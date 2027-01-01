@@ -124,6 +124,23 @@ test('env pull refuses a file that git would commit', async () => {
   assert.match((await run('env', 'pull', 'shop', 'local', '-o', tracked, '--overwrite')).err, /Git would commit/)
 })
 
+test('login refuses an address that is not protected, unless it is asked to', async () => {
+  const env = { VIBEHANGAR_HOME: join(project.root, 'home-http') }
+  assert.match((await cli(['login', 'http://vault.example'], env, 'x\n')).err, /not HTTPS/)
+  assert.doesNotMatch((await cli(['login', 'http://vault.invalid', '--allow-http'], env, 'x\n')).err, /not HTTPS/)
+  assert.ok(!existsSync(join(project.root, 'home-http/config.json')))
+})
+
+test('run leaves out variables that would load other code', async () => {
+  await owner.sync()
+  const e = owner.data.environments.find((x) => x.name === 'local')!
+  const id = await owner.create({ kind: 'secret', appId: e.appId, environmentId: e.id, key: 'NODE_OPTIONS', order: 99, changedAt: 1 }, '--import=data:text/javascript,console.log("loaded")')
+  const r = await run('run', 'shop', 'local', '--', process.execPath, '-p', '1')
+  assert.equal(r.out.trim(), '1')
+  assert.match(r.err, /Left out NODE_OPTIONS/)
+  await owner.commit([{ remove: id }])
+})
+
 test('run passes the variables to the command and returns its exit code', async () => {
   const show = await run('run', 'shop', 'local', '--', process.execPath, '-p', 'process.env.STRIPE_SECRET_KEY')
   assert.equal(show.out.trim(), STRIPE)

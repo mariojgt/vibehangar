@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import pkg from '../package.json' with { type: 'json' }
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
@@ -13,7 +12,7 @@ import { appLive } from '../shared/live.ts'
 import { appMonthly, costReport, money } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { expand, writeSecretFile } from './files.ts'
+import { expand, inFolder, startsCode, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
 import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
@@ -75,7 +74,7 @@ async function main(argv: string[]): Promise<void> {
     allowPositionals: true,
     options: {
       http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
-      save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' },
+      save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
@@ -136,8 +135,8 @@ async function main(argv: string[]): Promise<void> {
     case 'login': {
       const url = (p[1] ?? 'http://localhost:7420').replace(/\/+$/, '')
       const { protocol, hostname } = new URL(url)
-      if (protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname))
-        console.error('Warning: this address is not HTTPS. Your data stays encrypted, but someone on the network could read the sign-in header and download or change the encrypted records.')
+      if (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !o['allow-http'])
+        throw new Error('This address is not HTTPS, so others on the network could read your sign-in. Use the https:// address, or add --allow-http if the connection is protected another way, such as a VPN.')
       const token = await askToken()
       const v = await Vault.fromToken(url, token)
       saveConfig({ url, token })
@@ -220,13 +219,13 @@ async function main(argv: string[]): Promise<void> {
       const v = await connect()
       const { app, env } = need(v, p[2], p[3])
       if (p[1] === 'pull') {
-        const target = o.output ? expand(o.output) : app.localPath ? join(app.localPath, env.envFile ?? '.env') : undefined
+        const target = o.output ? expand(o.output) : app.localPath ? inFolder(app.localPath, env.envFile ?? '.env') : undefined
         if (!target) throw new Error('This app has no folder saved. Say where to write with -o <file>.')
-        writeSecretFile(target, await renderDotenv(v, app, env), o.overwrite)
+        writeSecretFile(target, await renderDotenv(v, app, env), { overwrite: o.overwrite })
         return say(`Wrote ${target}`)
       }
       if (p[1] === 'push') {
-        const source = o.file ? expand(o.file) : app.localPath ? join(app.localPath, env.envFile ?? '.env') : undefined
+        const source = o.file ? expand(o.file) : app.localPath ? inFolder(app.localPath, env.envFile ?? '.env') : undefined
         if (!source || !existsSync(source)) throw new Error('No .env file found. Say which one with -f <file>.')
         const r = await setVariables(v, env, parseDotenv(readFileSync(source, 'utf8')), { replace: o.replace, newId })
         return say(`${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same, ${r.removed.length} removed`)
@@ -238,7 +237,10 @@ async function main(argv: string[]): Promise<void> {
       if (!command.length) throw new Error('Say what to run, e.g. run my-app local -- npm run dev')
       const v = await connect()
       const { env } = need(v, p[1], p[2])
-      const vars = Object.fromEntries((await readVariables(v, env.id)).map((x) => [x.key, x.value]))
+      const all = await readVariables(v, env.id)
+      const left = all.filter((x) => startsCode(x.key, x.value)).map((x) => x.key)
+      if (left.length) console.error(`Left out ${left.join(', ')}, because it can make programs load other code. If you need it, set it yourself before this command.`)
+      const vars = Object.fromEntries(all.filter((x) => !left.includes(x.key)).map((x) => [x.key, x.value]))
       const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', env: { ...process.env, ...vars } })
       for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => child.kill(s))
       process.exitCode = await new Promise<number>((done, fail) => {

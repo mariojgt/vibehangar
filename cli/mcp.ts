@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import { completable } from '@modelcontextprotocol/sdk/server/completable.js'
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -20,7 +20,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { expand, readSmallFile, writeSecretFile } from './files.ts'
+import { expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
@@ -406,11 +406,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   }, async ({ app, environment, path, overwrite }, v) => {
     const a = appOf(v, app)
     const e = envOf(v, a, environment)
-    const target = path ? expand(path) : a.localPath ? join(a.localPath, e.envFile ?? '.env') : undefined
+    const target = path ? expand(path) : a.localPath ? inFolder(a.localPath, e.envFile ?? '.env') : undefined
     if (!target) throw new Error('This app has no folder saved, so pass a path.')
     const keys = variables(v.data, e.id).map((s) => s.key)
     if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
-    writeSecretFile(target, await renderDotenv(v, a, e), overwrite)
+    writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: a.localPath } })
     return { wrote: target, keys }
   })
 
@@ -466,9 +466,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const a = appOf(v, app)
     const f = v.data.files.find((x) => x.appId === a.id && (x.id === file || x.name === file))
     if (!f) throw new Error(`${a.name} has no file called "${file}".`)
-    const target = path ? expand(path) : a.localPath && f.path ? join(a.localPath, f.path) : undefined
+    const target = path ? expand(path) : a.localPath && f.path ? inFolder(a.localPath, f.path) : undefined
     if (!target) throw new Error('This file has no saved location, so pass a path.')
-    writeSecretFile(target, await v.downloadFile(f.id), overwrite)
+    writeSecretFile(target, await v.downloadFile(f.id), { overwrite, tool: { folder: a.localPath } })
     return `Wrote ${target}.`
   })
 

@@ -62,6 +62,8 @@ With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and
 - A curious or compromised host that only reads data
 - An AI tool seeing more than its token allows
 - An agent putting secrets in a conversation by accident, or writing them where git would commit them
+- An agent that was talked into writing where it should not: it cannot touch hidden folders such as `.ssh` or start files such as `.zshrc`, and it cannot replace files outside the app's folder
+- A stolen write token planting code on your computer: saved file names cannot lead out of the project, and `vibehangar run` leaves out variables that make programs load other code
 - Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
 - Mistakes, also by an AI tool: deleted and overwritten items can be restored, and only the owner can empty the trash and the history
