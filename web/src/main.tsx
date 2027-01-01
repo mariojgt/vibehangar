@@ -17,7 +17,8 @@ import { SecurityPage } from './pages/security.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { go, lock, theme, useData, useRoute, useVaultOrNull } from './store.ts'
 import './styles.css'
-import { Button, cx, Dialog, IconButton, Toasts } from './ui.tsx'
+import { Terms } from './terms.tsx'
+import { Button, cx, Dialog, IconButton, Page, Toasts } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
@@ -95,6 +96,7 @@ function view(r: string[]): ReactNode {
     case 'connect': return <ConnectPage />
     case 'activity': return <ActivityPage />
     case 'settings': return <SettingsPage />
+    case 'terms': return <Page title="Terms and your responsibility"><Terms /></Page>
     default: return <DashboardPage />
   }
 }

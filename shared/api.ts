@@ -70,6 +70,15 @@ export interface Revision {
   /** True when the record is currently in the trash. */
   deleted: boolean
 }
+/** A backup without its records and files, which are sent in pieces. The values are as the server stores them. */
+export interface BackupHead {
+  format: string
+  version: number
+  exportedAt: string
+  vault: object
+  tokens: object[]
+  fileIds: string[]
+}
 export interface SetupBody {
   setupCode: string
   kdf: KdfParams
@@ -93,6 +102,8 @@ export class Api {
   auth: string | null
   /** Which AI tool is asking, shown in the activity log next to the token's name. */
   client?: string
+  /** Only while restoring a backup, when there is no password to sign in with yet. */
+  setupCode?: string
   constructor(base: string, auth: string | null = null) {
     this.base = base.replace(/\/+$/, '')
     this.auth = auth
@@ -107,13 +118,14 @@ export class Api {
           ...(type ? { 'Content-Type': type } : {}),
           ...(this.auth ? { Authorization: `Bearer ${this.auth}` } : {}),
           ...(this.client ? { 'X-Client': this.client } : {}),
+          ...(this.setupCode ? { 'X-Setup-Code': this.setupCode } : {}),
         },
       })
     } catch {
       throw new ApiError(0, `Could not reach Vibehangar${this.base ? ` at ${this.base}` : ''}. Is the server running?`)
     }
     if (!res.ok) {
-      const msg = await res.json().then((j: { error?: string }) => j.error, () => undefined)
+      const msg = await res.json().then((j) => (j as { error?: string }).error, () => undefined)
       throw new ApiError(res.status, msg ?? `The server answered with ${res.status}.`)
     }
     return res

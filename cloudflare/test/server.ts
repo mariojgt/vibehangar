@@ -1,0 +1,44 @@
+import { join } from 'node:path'
+import { createTestHarness } from 'wrangler'
+
+/** The real thing on this computer: Cloudflare's own runtime with our wrangler.jsonc. Nothing is sent to Cloudflare. */
+
+export const ADMIN_KEY = 'an-admin-key-only-for-tests'
+const root = join(import.meta.dirname, '..')
+
+export async function startCloud(vars: Record<string, string> = {}) {
+  const server = createTestHarness({ root, workers: [{ configPath: './wrangler.jsonc', prebuiltWorkerDir: './dist/worker', vars, secrets: { ADMIN_KEY } }] })
+  const url = (await server.listen()).url.origin
+  const worker = server.getWorker()
+  const sql = async (object: 'VaultObject' | 'RegistryObject', name: string, query: string, ...args: (string | number)[]) =>
+    (await worker.getDurableObjectStorage(object, { name })).exec(query, ...args)
+  return {
+    url, worker, sql,
+    /** Cloudflare does this by itself ten seconds after the last request. */
+    sleep: (name: string) => worker.evictDurableObject('VaultObject', { name }),
+    stop: () => server.close(),
+  }
+}
+
+let n = 0
+/** Stands in for startServer in test/helpers.ts: one empty vault with the setup code "test-code". */
+export async function startVault() {
+  const cloud = await startCloud({ SIGNUPS: 'open' })
+  const name = `test-${++n}`
+  const res = await fetch(`${cloud.url}/api/vaults`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+  if (!res.ok) throw new Error(await res.text())
+  await cloud.sql('VaultObject', name, "UPDATE about SET setup_code = 'test-code'")
+  const all = async (query: string, ...args: (string | number)[]) =>
+    ((await cloud.sql('VaultObject', name, query, ...args)) as Record<string, unknown>[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof ArrayBuffer ? new Uint8Array(v) : v])))
+  return { url: `${cloud.url}/v/${name}`, db: { all, run: all }, stop: cloud.stop }
+}
+
+/** Stands in for startShared in test/helpers.ts. */
+export async function startShared() {
+  const cloud = await startCloud()
+  const invite = async () => {
+    const res = await fetch(`${cloud.url}/api/invites`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ADMIN_KEY}` }, body: '{}' })
+    return ((await res.json()) as { code: string }).code
+  }
+  return { url: cloud.url.replace('127.0.0.1', 'localhost'), invite, stop: cloud.stop }
+}

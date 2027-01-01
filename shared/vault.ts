@@ -6,6 +6,8 @@ export type Change =
   | { put: Entity; id?: string; secret?: string | null; live?: true }
   | { remove: string }
 
+const PAGE = 500
+
 /** Strips the bookkeeping fields, leaving what gets encrypted. */
 function bare(r: Entity | Rec): Entity {
   const { id: _i, rev: _r, updatedAt: _u, hasSecret: _h, ...rest } = r as Rec
@@ -51,17 +53,24 @@ export class Vault {
     return (this.syncing ??= this.pull().finally(() => (this.syncing = null)))
   }
   private async pull(): Promise<boolean> {
-    const res = await this.api.json<{ seq: number; records: WireRecord[] }>('GET', `/records?since=${this.seq}`)
-    const opened = await Promise.all(
-      res.records.map(async (w) => ({ w, data: w.deleted ? null : (JSON.parse(await this.metaBox.open(w.meta, `meta/${w.id}`)) as Entity) })),
-    )
-    for (const { w, data } of opened) {
-      if (data) this.records.set(w.id, { ...data, id: w.id, rev: w.rev, updatedAt: w.updatedAt, hasSecret: w.hasSecret } as Rec)
-      else this.records.delete(w.id)
+    let changed = false
+    // In pages, so that opening a large vault stays light for the server.
+    for (let more = true; more; ) {
+      const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
+      const opened = await Promise.all(
+        res.records.map(async (w) => ({ w, data: w.deleted ? null : (JSON.parse(await this.metaBox.open(w.meta, `meta/${w.id}`)) as Entity) })),
+      )
+      for (const { w, data } of opened) {
+        if (data) this.records.set(w.id, { ...data, id: w.id, rev: w.rev, updatedAt: w.updatedAt, hasSecret: w.hasSecret } as Rec)
+        else this.records.delete(w.id)
+      }
+      this.seq = res.seq
+      if (opened.length) this.cached = null
+      changed ||= opened.length > 0
+      // A server from before version 0.6 sends everything at once.
+      more = !!res.more
     }
-    this.seq = res.seq
-    if (opened.length) this.cached = null
-    return opened.length > 0
+    return changed
   }
 
   /** Applies all changes or none. Returns the ids in the order given. */

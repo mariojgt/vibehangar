@@ -64,7 +64,7 @@ test('the log can be read page by page and counted over time, by the owner only'
   try {
     const { vault } = await createVault(s.url, 'test-code', 'pw')
     await vault.commit([1, 2, 3].map((n) => ({ put: { kind: 'app', name: `A${n}`, slug: `a${n}`, status: 'live' } }) as const))
-    for (let i = 0; i < 210; i++) s.app.db.run("INSERT INTO audit (at, actor, action, record_ids) VALUES (?, 'Old', 'login', '[]')", 1000)
+    for (let i = 0; i < 210; i++) await s.db.run("INSERT INTO audit (at, actor, action, record_ids) VALUES (?, 'Old', 'login', '[]')", 1000)
     const first = await vault.api.json<AuditEntry[]>('GET', '/audit')
     const rest = await vault.api.json<AuditEntry[]>('GET', `/audit?before=${first.at(-1)!.id}`)
     assert.deepEqual([first.length, rest.length], [200, 12])

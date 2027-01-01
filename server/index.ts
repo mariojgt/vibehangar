@@ -3,7 +3,8 @@ import { createServer as createHttp } from 'node:http'
 import { createServer as createHttps } from 'node:https'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import { createHosted, createInvite, type Signups } from './hosted.ts'
+import { createHosted, createInvite } from './hosted.ts'
+import { SIGNUPS, type Signups } from './registry.ts'
 
 const env = process.env
 const root = join(import.meta.dirname, '..')
@@ -21,7 +22,7 @@ function start() {
   }
   const signups = (env.SIGNUPS || 'invite') as Signups
   const size = Number(env.MAX_VAULT_MB || 200)
-  if (!['open', 'invite', 'closed'].includes(signups)) throw new Error('SIGNUPS must be open, invite or closed.')
+  if (!SIGNUPS.includes(signups)) throw new Error('SIGNUPS must be open, invite or closed.')
   if (!(size > 0)) throw new Error('MAX_VAULT_MB must be a number above 0.')
   const app = createHosted({ ...common, signups, maxBytes: size * 1024 * 1024 })
   return {

@@ -43,7 +43,7 @@ export async function demo(ui: Ui) {
   const { vault } = await createVault(s.url, 'test-code', PASSWORD)
   await addDemoData(vault)
   await addDemoLive(vault)
-  addDemoHistory(s.app.db, vault)
+  await addDemoHistory(s.db, vault)
   return { url: s.url, vault }
 }
 

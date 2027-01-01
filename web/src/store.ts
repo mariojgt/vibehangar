@@ -99,11 +99,15 @@ export const lockMinutes = {
   get: (): number => Number(localStorage.getItem('lock-minutes') ?? 15),
   set: (n: number) => localStorage.setItem('lock-minutes', String(n)),
 }
+let asked = 0
 setInterval(() => {
   if (!vault) return
   const minutes = lockMinutes.get()
   if (minutes && Date.now() - lastActive > minutes * 60000) return lock()
   if (document.visibilityState !== 'visible') return
+  // A shared server answers many people, so a page nobody is using asks it less often.
+  if (BASE && Date.now() - lastActive > 60000 && Date.now() - asked < 19000) return
+  asked = Date.now()
   vault.sync().then(
     (changed) => changed && emit(),
     (e: unknown) => e instanceof ApiError && e.status === 401 && lock(),

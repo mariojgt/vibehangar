@@ -256,8 +256,8 @@ export function ago(t: number): string {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`
   return new Date(t).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 }
-export function download(name: string, data: BlobPart, type = 'application/octet-stream'): void {
-  const url = URL.createObjectURL(new Blob([data], { type }))
+export function download(name: string, data: BlobPart | BlobPart[], type = 'application/octet-stream'): void {
+  const url = URL.createObjectURL(new Blob(Array.isArray(data) ? data : [data], { type }))
   const a = Object.assign(document.createElement('a'), { href: url, download: name })
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10000)

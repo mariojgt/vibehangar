@@ -31,7 +31,7 @@ class Refused extends Error {
 async function call(c: Ctx, url: string, init: RequestInit = {}): Promise<Response> {
   let res: Response
   try {
-    res = await c.fetch(url, { ...init, signal: AbortSignal.timeout(30000), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+    res = await c.fetch(url, { ...init, signal: AbortSignal.timeout(30000), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' } as RequestInit)
   } catch {
     throw new Refused(0, `Could not reach ${c.name}. Check your internet connection and try again.`)
   }

@@ -1,0 +1,570 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import type {
+  AuditCount, AuditEntry, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
+} from '../shared/api.ts'
+import type { WrappedKeys } from '../shared/crypto.ts'
+import pkg from '../package.json' with { type: 'json' }
+import type { Db } from './db.ts'
+import { answer, bad, brake, HttpError, json, obj, readJson, sha, type Reply, type Req } from './http.ts'
+
+export const VERSION = pkg.version
+const MB = 1024 * 1024
+const MAX_FILE = 30 * MB
+const KEEP_REVISIONS = 20
+const SESSION_IDLE = 60 * 60 * 1000
+/** A session is written again only this often, because every write counts on Cloudflare. */
+const SESSION_STEP = 5 * 60 * 1000
+const ID = /^[a-z0-9]{1,40}$/
+
+export interface VaultOptions {
+  /** Made up when missing. */
+  setupCode?: string
+  /** Only on a server that holds many vaults. */
+  vaultName?: string
+  maxBytes?: number
+  onDelete?: () => void
+}
+
+interface Actor {
+  kind: 'owner' | 'token'
+  /** Shown in the activity log. */
+  name: string
+  scopes: Scopes
+  sessionId?: string
+  tokenId?: string
+}
+interface VaultRow {
+  created_at: number
+  kdf: string
+  salt: string
+  password_hash: string
+  recovery_hash: string
+  password_keys: string
+  recovery_keys: string
+}
+interface RecordRow {
+  id: string
+  rev: number
+  seq: number
+  deleted: number
+  meta: string
+  secret: string | null
+  updated_at: number
+  updated_by: string
+  live: number
+}
+interface TokenRow {
+  id: string
+  name: string
+  scopes: string
+  auth_hash: string
+  keys: string
+  created_at: number
+  last_used_at: number | null
+  expires_at: number | null
+}
+
+export function same(a: string, b: string): boolean {
+  const x = Buffer.from(sha(a))
+  return timingSafeEqual(x, Buffer.from(sha(b)))
+}
+
+// ---- input checks: the server cannot read the data, but it can insist on ciphertext-shaped strings
+const isBox = (v: unknown): v is string => typeof v === 'string' && /^v1\.[A-Za-z0-9_-]{38,}$/.test(v)
+const isAuth = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v)
+const isId = (v: unknown): v is string => typeof v === 'string' && ID.test(v)
+function wrapped(v: unknown, needSecret: boolean): WrappedKeys {
+  const k = obj(v)
+  if (!isBox(k.meta) || (needSecret ? !isBox(k.secret) : k.secret !== null)) throw bad('Invalid wrapped keys.')
+  return { meta: k.meta, secret: k.secret as string | null }
+}
+function kdfOf(v: unknown): string {
+  const k = obj(v)
+  if (k.name !== 'argon2id' || ![k.memoryKiB, k.iterations, k.parallelism].every(Number.isInteger)) throw bad('Invalid password settings.')
+  return JSON.stringify({ name: 'argon2id', memoryKiB: k.memoryKiB, iterations: k.iterations, parallelism: k.parallelism })
+}
+const auth = (v: unknown): string => {
+  if (!isAuth(v)) throw bad('Invalid sign-in value.')
+  return v
+}
+
+/** One vault: everything between a request and a prepared database. Runs on Node and on Cloudflare, so it uses neither's own functions. */
+export function createVaultApp(db: Db, opts: VaultOptions = {}) {
+  const setupCode = opts.setupCode || randomBytes(9).toString('base64url')
+
+  const vault = () => db.get<VaultRow>('SELECT * FROM vault WHERE id = 1')
+  const seq = () => db.get<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM records')!.n
+
+  const audit = (actor: string, action: string, ids: string[] = []) => {
+    db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids))
+    db.run('DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 20000')
+  }
+
+  const { guard, failed, passed } = brake(db)
+
+  /** One token can serve several AI tools. The tool only says who it is, so the token's own name always stays visible. */
+  const nameInLog = (token: string, says: unknown) =>
+    typeof says === 'string' && /^[\w .-]{1,40}$/.test(says) && !token.toLowerCase().includes(says.toLowerCase()) ? `${says} (${token})` : token
+
+  function actorOf(req: Req): Actor {
+    const m = /^Bearer (s|t)\.(.+)$/.exec(req.header('authorization') ?? '')
+    if (m?.[1] === 's') {
+      const id = sha(m[2]!)
+      const s = db.get<{ expires: number }>('SELECT expires FROM sessions WHERE id = ?', id)
+      const until = Date.now() + SESSION_IDLE
+      if (s && s.expires > Date.now()) {
+        if (s.expires < until - SESSION_STEP) db.run('UPDATE sessions SET expires = ? WHERE id = ?', until, id)
+        return { kind: 'owner', name: 'You', scopes: { write: true, secrets: 'reveal' }, sessionId: id }
+      }
+    } else if (m) {
+      const [id, secret] = m[2]!.split('.')
+      const t = isId(id) ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', id) : undefined
+      if (t && secret && same(sha(secret), t.auth_hash)) {
+        if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in Vibehangar under Connect AI.')
+        if (!t.last_used_at || Date.now() - t.last_used_at > 60000) db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', Date.now(), t.id)
+        return { kind: 'token', name: nameInLog(t.name, req.header('x-client')), scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
+      }
+      throw new HttpError(401, 'This token is not valid. It may have been revoked.')
+    }
+    throw new HttpError(401, 'Locked. Sign in first.')
+  }
+  const ownerOnly = (a: Actor) => {
+    if (a.kind !== 'owner') throw new HttpError(403, 'Only you can do this, from the web app.')
+  }
+  const canWrite = (a: Actor) => {
+    if (!a.scopes.write) throw new HttpError(403, 'This token is read-only.')
+  }
+  const canSecrets = (a: Actor) => {
+    if (a.scopes.secrets === 'none') throw new HttpError(403, 'This token has no access to secret values.')
+  }
+
+  const startSession = (via: 'password' | 'recovery') => {
+    db.run('DELETE FROM sessions WHERE expires < ?', Date.now())
+    const token = randomBytes(32).toString('base64url')
+    db.run('INSERT INTO sessions (id, expires, via) VALUES (?, ?, ?)', sha(token), Date.now() + SESSION_IDLE, via)
+    return `s.${token}`
+  }
+
+  const checkSetup = (req: Req, code: unknown) => {
+    if (vault()) throw new HttpError(409, 'This Vibehangar is already set up.')
+    const ip = req.ip
+    guard(ip)
+    if (typeof code !== 'string' || !same(code.trim(), setupCode)) {
+      failed(ip)
+      throw new HttpError(403, 'That setup code is not right. It is printed in the server log.')
+    }
+  }
+
+  const putRecord = (r: { id: string; rev: number; deleted: boolean; meta: string; secret: string | null; live?: boolean }, by: string) =>
+    db.run(
+      `INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, seq = excluded.seq, deleted = excluded.deleted, meta = excluded.meta,
+         secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, Date.now(), by, r.live ? 1 : 0,
+    )
+  const keepRevision = (r: RecordRow) => {
+    if (r.deleted || r.live) return
+    db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by) VALUES (?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by)
+    db.run('DELETE FROM revisions WHERE record_id = ? AND rev <= ?', r.id, r.rev - KEEP_REVISIONS)
+  }
+
+  /** On a shared server one vault must not fill the disk. */
+  const checkRoom = (extra = 0) => {
+    if (!opts.maxBytes) return
+    const size = db.size()
+    if (size + extra > opts.maxBytes) throw new HttpError(507, `This vault has reached its limit of ${Math.round(opts.maxBytes / MB)} MB. Delete files you no longer need, then empty the trash in Settings.`)
+  }
+
+  /** What a restore that broke off halfway may have left behind. */
+  const empty = () =>
+    db.tx(() => {
+      for (const t of ['records', 'blobs', 'tokens']) db.run(`DELETE FROM ${t}`)
+    })
+
+  /** Long files take several rows where one row cannot hold them. */
+  const putFile = (id: string, body: Uint8Array) =>
+    db.tx(() => {
+      const first = Math.min(body.length, db.maxValue)
+      db.run('DELETE FROM blobs WHERE id = ?', id)
+      db.run('INSERT INTO blobs (id, data, created_at) VALUES (?, ?, ?)', id, body.subarray(0, first), Date.now())
+      for (let at = first, n = 1; at < body.length; at += db.maxValue, n++) db.run('INSERT INTO blob_parts (id, n, data) VALUES (?, ?, ?)', id, n, body.subarray(at, at + db.maxValue))
+    })
+  const sendFile = (id: string): Reply => {
+    const row = db.get<{ data: Uint8Array }>('SELECT data FROM blobs WHERE id = ?', id)
+    if (!row) throw new HttpError(404, 'That file does not exist.')
+    const more = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM blob_parts WHERE id = ?', id)!.n
+    function* parts() {
+      yield row!.data
+      for (let n = 1; n <= more; n++) {
+        const part = db.get<{ data: Uint8Array }>('SELECT data FROM blob_parts WHERE id = ? AND n = ?', id, n)
+        // A file without its end must not look complete.
+        if (!part) throw new Error('The file was deleted while it was being sent.')
+        yield part.data
+      }
+    }
+    return { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }, body: more ? parts() : row.data }
+  }
+
+  function applyBatch(a: Actor, input: unknown) {
+    canWrite(a)
+    if (!Array.isArray(input) || !input.length || input.length > 5000) throw bad('Send between 1 and 5000 changes.')
+    const ops = input.map((raw): WireOp => {
+      const o = obj(raw)
+      if (!isId(o.id) || !Number.isInteger(o.baseRev)) throw bad('Invalid change.')
+      if (o.op === 'delete') return { op: 'delete', id: o.id, baseRev: o.baseRev as number }
+      if (o.op !== 'put' || !isBox(o.meta) || !(o.secret === undefined || o.secret === null || isBox(o.secret))) throw bad('Invalid change.')
+      if (o.meta.length + (o.secret?.length ?? 0) > db.maxValue) throw new HttpError(413, 'One of these is too long to save. Store long text as a file.')
+      if (o.secret !== undefined) canSecrets(a)
+      return { op: 'put', id: o.id, baseRev: o.baseRev as number, meta: o.meta, ...(o.secret !== undefined ? { secret: o.secret } : {}), ...(o.live === true && { live: true as const }) }
+    })
+    if (ops.some((o) => o.op === 'put')) checkRoom()
+    const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[], refreshed: [] as string[] }
+    db.tx(() => {
+      for (const o of ops) {
+        const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', o.id)
+        if ((cur && !cur.deleted ? cur.rev : 0) !== o.baseRev)
+          throw new HttpError(409, 'Someone or something else changed this at the same time. Reload and try again.')
+        if (cur) keepRevision(cur)
+        const rev = (cur?.rev ?? 0) + 1
+        if (o.op === 'delete') {
+          if (!cur || cur.deleted) continue
+          putRecord({ id: o.id, rev, deleted: true, meta: '', secret: null }, a.name)
+          did[cur.live ? 'refreshed' : 'deleted'].push(o.id)
+        } else {
+          const secret = o.secret === undefined ? (cur && !cur.deleted ? cur.secret : null) : o.secret
+          // Decided once, when the record is made: nobody can later switch off the history of an existing one.
+          const live = cur ? !!cur.live : !!o.live
+          putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name)
+          did[live ? 'refreshed' : cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
+        }
+      }
+      for (const [k, ids] of Object.entries(did)) if (ids.length) audit(a.name, k === 'refreshed' ? 'live.refreshed' : `record.${k}`, ids)
+    })
+    return { ok: true }
+  }
+
+  // ------------------------------------------------------------------ routes
+
+  /** Returns a Reply, or anything else to send as JSON. */
+  async function api(req: Req): Promise<unknown> {
+    const route = `${req.method} ${req.path.slice(4)}`
+    const ip = req.ip
+
+    if (route === 'GET /health') return { ok: true }
+    if (route === 'GET /status') {
+      const v = vault()
+      const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
+      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt })
+      return s
+    }
+
+    if (route === 'POST /setup') {
+      const b = (await readJson(req)) as unknown as SetupBody
+      checkSetup(req, b.setupCode)
+      if (typeof b.salt !== 'string' || b.salt.length < 20) throw bad('Invalid salt.')
+      empty()
+      db.run(
+        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys) VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        Date.now(), kdfOf(b.kdf), b.salt, sha(auth(b.passwordAuth)), sha(auth(b.recoveryAuth)),
+        JSON.stringify(wrapped(b.passwordKeys, true)), JSON.stringify(wrapped(b.recoveryKeys, true)),
+      )
+      audit('You', 'vault.created')
+      return { session: startSession('password') }
+    }
+
+    if (route === 'POST /login') {
+      const b = await readJson(req)
+      const v = vault()
+      if (!v) throw new HttpError(409, 'This Vibehangar is not set up yet.')
+      guard(ip)
+      const recovery = b.method === 'recovery'
+      if (!same(sha(auth(b.auth)), recovery ? v.recovery_hash : v.password_hash)) {
+        failed(ip)
+        audit('Unknown', 'login.failed')
+        throw new HttpError(401, recovery ? 'That recovery key is not right.' : 'Wrong password.')
+      }
+      passed(ip)
+      audit('You', recovery ? 'login.recovery' : 'login')
+      return { session: startSession(recovery ? 'recovery' : 'password'), keys: JSON.parse(recovery ? v.recovery_keys : v.password_keys) }
+    }
+
+    // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
+    // Until that last step there is no password, so nobody can sign in to half a vault.
+    if (route.startsWith('POST /restore/') || route.startsWith('PUT /restore/')) {
+      checkSetup(req, req.header('x-setup-code'))
+      return restore(req, route)
+    }
+
+    const a = actorOf(req)
+
+    if (route === 'GET /session') {
+      const t = a.tokenId ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', a.tokenId) : undefined
+      const info: SessionInfo = { kind: a.kind, name: a.name, scopes: a.scopes, keys: JSON.parse(t ? t.keys : vault()!.password_keys) }
+      return info
+    }
+    if (route === 'POST /logout') {
+      if (a.sessionId) db.run('DELETE FROM sessions WHERE id = ?', a.sessionId)
+      return { ok: true }
+    }
+
+    if (route === 'GET /records') {
+      const since = Number(req.query.get('since') ?? 0)
+      if (!Number.isInteger(since) || since < 0) throw bad('Invalid position.')
+      // Clients from before version 0.6 do not send a limit and expect everything at once.
+      const limit = Number(req.query.get('limit')) || Number.MAX_SAFE_INTEGER
+      const rows = db.all<RecordRow>('SELECT * FROM records WHERE seq > ? AND (? > 0 OR deleted = 0) ORDER BY seq LIMIT CAST(? AS INTEGER)', since, since, limit)
+      const records: WireRecord[] = rows.map((r) => ({
+        id: r.id, rev: r.rev, seq: r.seq, deleted: !!r.deleted, meta: r.meta, hasSecret: r.secret !== null, updatedAt: r.updated_at,
+      }))
+      const more = rows.length === limit
+      return { seq: more ? rows.at(-1)!.seq : seq(), records, ...(more && { more }) }
+    }
+    if (route === 'POST /batch') return applyBatch(a, (await readJson(req)).ops)
+
+    if (route === 'POST /secrets/read') {
+      canSecrets(a)
+      const { ids } = await readJson(req)
+      if (!Array.isArray(ids) || ids.length > 500 || !ids.every(isId)) throw bad('Send up to 500 ids.')
+      const out: Record<string, string> = {}
+      for (const id of ids) {
+        const r = db.get<{ secret: string | null }>('SELECT secret FROM records WHERE id = ? AND deleted = 0', id)
+        if (r?.secret) out[id] = r.secret
+      }
+      if (Object.keys(out).length) audit(a.name, 'secret.read', Object.keys(out))
+      return out
+    }
+
+    const file = /^(GET|PUT) \/files\/([a-z0-9]{1,40})$/.exec(route)
+    if (file) {
+      canSecrets(a)
+      const id = file[2]!
+      if (file[1] === 'PUT') {
+        canWrite(a)
+        const body = await req.body(MAX_FILE)
+        if (body.length < 28) throw bad('Empty file.')
+        checkRoom(body.length)
+        if (db.get('SELECT 1 FROM blobs WHERE id = ?', id)) throw new HttpError(409, 'That file already exists.')
+        putFile(id, body)
+        return { ok: true }
+      }
+      const out = sendFile(id)
+      audit(a.name, 'file.read', [id])
+      return out
+    }
+
+    // ---- owner only from here
+    ownerOnly(a)
+
+    if (route === 'GET /tokens')
+      return db.all<TokenRow>('SELECT * FROM tokens ORDER BY created_at DESC').map((t): TokenInfo => ({
+        id: t.id, name: t.name, scopes: JSON.parse(t.scopes), createdAt: t.created_at, lastUsedAt: t.last_used_at, expiresAt: t.expires_at,
+      }))
+    if (route === 'POST /tokens') {
+      const b = await readJson(req)
+      const s = obj(b.scopes)
+      if (!isId(b.id) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) throw bad('Give the token a name.')
+      if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
+      if (b.expiresAt !== null && !Number.isInteger(b.expiresAt)) throw bad('Invalid expiry date.')
+      db.run(
+        'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        b.id, b.name.trim(), JSON.stringify({ write: s.write, secrets: s.secrets }), sha(auth(b.auth)),
+        JSON.stringify(wrapped(b.keys, s.secrets !== 'none')), Date.now(), b.expiresAt as number | null,
+      )
+      audit('You', 'token.created', [b.id])
+      return { ok: true }
+    }
+    const token = /^DELETE \/tokens\/([a-z0-9]{1,40})$/.exec(route)
+    if (token) {
+      if (!db.run('DELETE FROM tokens WHERE id = ?', token[1]!)) throw new HttpError(404, 'That token does not exist.')
+      audit('You', 'token.revoked', [token[1]!])
+      return { ok: true }
+    }
+
+    if (route === 'GET /audit')
+      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
+        .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids) }))
+
+    // Quarter-hour buckets, so the browser can group them by day in any time zone.
+    if (route === 'GET /audit/counts')
+      return db.all<{ at: number; actor: string; action: string; n: number }>(
+        'SELECT at / 900000 * 900000 AS at, actor, action, SUM(MAX(1, json_array_length(record_ids))) AS n FROM audit WHERE at >= ? GROUP BY 1, actor, action ORDER BY 1', Number(req.query.get('since')) || 0,
+      ).map((r): AuditCount => ({ ...r }))
+
+    if (route === 'GET /revisions') {
+      const id = req.query.get('id')
+      const base = `SELECT v.record_id, v.rev, v.meta, v.secret IS NOT NULL AS has_secret, v.at, v.by, r.deleted
+        FROM revisions v JOIN records r ON r.id = v.record_id`
+      type Row = { record_id: string; rev: number; meta: string; has_secret: number; at: number; by: string; deleted: number }
+      const rows = id
+        ? db.all<Row>(`${base} WHERE v.record_id = ? ORDER BY v.rev DESC`, id)
+        : db.all<Row>(`${base} WHERE r.deleted = 1 AND v.rev = r.rev - 1 ORDER BY r.seq DESC LIMIT 300`)
+      return rows.map((r): Revision => ({
+        recordId: r.record_id, rev: r.rev, meta: r.meta, hasSecret: !!r.has_secret, at: r.at, by: r.by, deleted: !!r.deleted,
+      }))
+    }
+    if (route === 'POST /revisions/restore') {
+      const { items } = await readJson(req)
+      if (!Array.isArray(items) || !items.length || items.length > 5000) throw bad('Nothing to restore.')
+      db.tx(() => {
+        for (const raw of items) {
+          const { id, rev } = obj(raw)
+          if (!isId(id) || !Number.isInteger(rev)) throw bad('Invalid version.')
+          const old = db.get<{ meta: string; secret: string | null }>('SELECT meta, secret FROM revisions WHERE record_id = ? AND rev = ?', id, rev as number)
+          const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', id)
+          if (!old || !cur) throw new HttpError(404, 'That version is no longer kept.')
+          keepRevision(cur)
+          putRecord({ id, rev: cur.rev + 1, deleted: false, meta: old.meta, secret: old.secret }, a.name)
+        }
+        audit('You', 'record.restored', items.map((i) => i.id))
+      })
+      return { ok: true }
+    }
+    if (route === 'DELETE /revisions') {
+      db.tx(() => {
+        db.run('DELETE FROM revisions')
+        db.run('DELETE FROM blobs WHERE id NOT IN (SELECT id FROM records WHERE deleted = 0)')
+        audit('You', 'history.cleared')
+      })
+      db.scrub()
+      return { ok: true }
+    }
+
+    if (route === 'POST /password') {
+      const b = await readJson(req)
+      const v = vault()!
+      // After signing in with the recovery key the old password is unknown, so it is not asked for.
+      if (db.get<{ via: string }>('SELECT via FROM sessions WHERE id = ?', a.sessionId!)?.via !== 'recovery') {
+        guard(ip)
+        if (!same(sha(auth(b.currentAuth)), v.password_hash)) {
+          failed(ip)
+          throw new HttpError(403, 'The current password is not right.')
+        }
+      }
+      if (typeof b.salt !== 'string' || b.salt.length < 20) throw bad('Invalid salt.')
+      db.run('UPDATE vault SET kdf = ?, salt = ?, password_hash = ?, password_keys = ?', kdfOf(b.kdf), b.salt, sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
+      db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
+      db.run("UPDATE sessions SET via = 'password' WHERE id = ?", a.sessionId!)
+      audit('You', 'password.changed')
+      return { ok: true }
+    }
+    if (route === 'POST /recovery') {
+      const b = await readJson(req)
+      db.run('UPDATE vault SET recovery_hash = ?, recovery_keys = ?', sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
+      audit('You', 'recovery.changed')
+      return { ok: true }
+    }
+
+    if (route === 'DELETE /vault') {
+      if (!opts.onDelete) throw new HttpError(404, 'Not found.')
+      guard(ip)
+      if (!same(sha(auth((await readJson(req)).currentAuth)), vault()!.password_hash)) {
+        failed(ip)
+        throw new HttpError(403, 'The password is not right.')
+      }
+      opts.onDelete()
+      return { ok: true }
+    }
+
+    // The browser puts the backup file together, and asks for each stored file on its own.
+    if (route === 'GET /backup') {
+      audit('You', 'backup.downloaded')
+      const head: BackupHead = {
+        format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'),
+        fileIds: db.all<{ id: string }>('SELECT b.id FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0').map((f) => f.id),
+      }
+      return head
+    }
+    if (route === 'GET /backup/records')
+      return db.all('SELECT seq, id, rev, meta, secret, updated_at, updated_by, live FROM records WHERE deleted = 0 AND seq > ? ORDER BY seq LIMIT 500', Number(req.query.get('after')) || 0)
+    const saved = /^GET \/backup\/files\/([a-z0-9]{1,40})$/.exec(route)
+    if (saved) return sendFile(saved[1]!)
+
+    throw new HttpError(404, 'Not found.')
+  }
+
+  async function restore(req: Req, route: string): Promise<unknown> {
+    const broken = () => bad('The backup is damaged.')
+    const text = (x: unknown): string => {
+      if (typeof x !== 'string') throw broken()
+      return x
+    }
+    const num = (x: unknown): number => {
+      if (!Number.isInteger(x)) throw broken()
+      return x as number
+    }
+    const parsed = (x: unknown): unknown => {
+      try {
+        return JSON.parse(text(x))
+      } catch {
+        throw broken()
+      }
+    }
+    const file = /^PUT \/restore\/files\/([a-z0-9]{1,40})$/.exec(route)
+    if (file) {
+      const body = await req.body(MAX_FILE)
+      checkRoom(body.length)
+      putFile(file[1]!, body)
+      return { ok: true }
+    }
+    const b = await readJson(req)
+    // Someone may have finished setting up while this was being read.
+    if (vault()) throw new HttpError(409, 'This Vibehangar is already set up.')
+    if (route === 'POST /restore/start') {
+      empty()
+      return { ok: true }
+    }
+    if (route === 'POST /restore/records') {
+      if (!Array.isArray(b.records)) throw broken()
+      checkRoom()
+      let at = seq()
+      db.tx(() => {
+        for (const raw of b.records as unknown[]) {
+          const r = obj(raw) as unknown as RecordRow
+          if (!isId(r.id) || !isBox(r.meta) || !(r.secret === null || isBox(r.secret)) || db.get('SELECT 1 FROM records WHERE id = ?', r.id)) throw broken()
+          db.run(
+            'INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)',
+            r.id, num(r.rev), ++at, r.meta, r.secret, num(r.updated_at), text(r.updated_by), r.live ? 1 : 0,
+          )
+        }
+      })
+      return { ok: true }
+    }
+    if (route !== 'POST /restore/finish') throw new HttpError(404, 'Not found.')
+    // The second name is from before the app was renamed.
+    if (!['vibehangar-backup', 'app-tracker-backup'].includes(b.format as string) || b.version !== 1 || !Array.isArray(b.tokens)) throw bad('That is not a Vibehangar backup.')
+    const count = (t: string) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`)!.n
+    if (count('records') !== b.recordCount || count('blobs') !== b.fileCount) throw bad('Part of the backup did not arrive. Try again.')
+    const v = obj(b.vault) as unknown as VaultRow
+    db.tx(() => {
+      db.run(
+        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys) VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        num(v.created_at), kdfOf(parsed(v.kdf)), text(v.salt), text(v.password_hash), text(v.recovery_hash),
+        JSON.stringify(wrapped(parsed(v.password_keys), true)), JSON.stringify(wrapped(parsed(v.recovery_keys), true)),
+      )
+      for (const raw of b.tokens as unknown[]) {
+        const t = obj(raw) as unknown as TokenRow
+        db.run(
+          'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          text(t.id), text(t.name), text(t.scopes), text(t.auth_hash), text(t.keys), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
+          t.expires_at === null ? null : num(t.expires_at),
+        )
+      }
+      audit('You', 'backup.restored')
+    })
+    return { ok: true }
+  }
+
+  const isReply = (x: unknown): x is Reply => typeof x === 'object' && x !== null && 'status' in x && 'headers' in x
+  const handle = (req: Req): Promise<Reply> =>
+    answer(async () => {
+      const out = await api(req)
+      return isReply(out) ? out : json(out)
+    })
+
+  return {
+    handle, setupCode,
+    initialized: () => !!vault(),
+    /** Uploads whose record never arrived, e.g. after a crash halfway. */
+    tidy: () => void db.run('DELETE FROM blobs WHERE created_at < ? AND id NOT IN (SELECT id FROM records)', Date.now() - 86400000),
+  }
+}

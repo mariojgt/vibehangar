@@ -202,14 +202,14 @@ test('connecting, refreshing, importing and real costs, end to end', async () =>
     assert.equal(vault.data.live.find((x) => x.connectionId === vc)!.error, undefined)
 
     // Refreshes are logged as such, keep no old versions, and the server never stores anything readable.
-    assert.equal(s.app.db.all("SELECT 1 FROM audit WHERE action = 'live.refreshed'").length, 4)
-    assert.equal(s.app.db.all("SELECT 1 FROM revisions WHERE record_id LIKE 'live%'").length, 0)
-    const stored = JSON.stringify(s.app.db.all('SELECT * FROM records'))
+    assert.equal((await s.db.all("SELECT 1 FROM audit WHERE action = 'live.refreshed'")).length, 4)
+    assert.equal((await s.db.all("SELECT 1 FROM revisions WHERE record_id LIKE 'live%'")).length, 0)
+    const stored = JSON.stringify(await s.db.all('SELECT * FROM records'))
     for (const word of ['gh-token-value-1', 'left-pad', 'shop.dev', 'ana/blog']) assert.ok(!stored.includes(word))
     // An ordinary record cannot be turned into one without history.
     const app = vault.get<App>(shop)!
     await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
-    assert.equal(s.app.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop).length, 1)
+    assert.equal((await s.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop)).length, 1)
   } finally {
     await s.stop()
   }

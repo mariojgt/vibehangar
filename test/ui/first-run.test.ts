@@ -14,6 +14,14 @@ test('first run, forgotten password, and moving to another server with a backup'
     const create = p.getByRole('button', { name: 'Create vault' })
     await p.getByLabel('Master password').fill('short')
     await p.getByLabel('Repeat password').fill('short')
+    // Without accepting the terms nothing happens. Reading them does not empty the form.
+    await create.click()
+    assert.equal(await p.getByLabel('I accept the terms').evaluate((x: HTMLInputElement) => x.validity.valueMissing), true)
+    const [terms] = await Promise.all([p.context().waitForEvent('page'), p.getByRole('link', { name: 'Read the terms' }).click()])
+    await terms.getByRole('heading', { name: 'Terms and your responsibility' }).waitFor()
+    await terms.getByText('we are not liable for any loss').waitFor()
+    await terms.close()
+    await p.getByLabel('I accept the terms').check()
     await create.click()
     await p.getByText(/Use at least 12/).waitFor()
     await p.getByLabel('Master password').fill('first password here')
@@ -66,8 +74,9 @@ test('first run, forgotten password, and moving to another server with a backup'
 
     // The backup was made before that, so it opens with the first password.
     await p.goto(`${b.url}/#/setup/test-code`)
+    await p.getByLabel('I accept the terms').check()
     await p.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: readFileSync(file) })
-    await p.getByRole('heading', { name: 'Unlock Vibehangar' }).waitFor()
+    await p.getByRole('heading', { name: /^Unlock / }).waitFor()
     await p.getByLabel('Master password').fill('first password here')
     await p.keyboard.press('Enter')
     await p.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor()

@@ -9,6 +9,7 @@
 | File names and contents | Activity log: which token touched which record id |
 | Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
+| | Sessions, stored hashed, and for about an hour the address of a device that entered a wrong password |
 
 Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
 

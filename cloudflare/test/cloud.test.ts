@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Api, type Status } from '../../shared/api.ts'
+import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
+import { makeBackup, restoreBackup } from '../../shared/backup.ts'
+import { utf8 } from '../../shared/crypto.ts'
+import type { App } from '../../shared/model.ts'
+import { Vault } from '../../shared/vault.ts'
+import { ADMIN_KEY, startCloud } from './server.ts'
+
+type Cloud = Awaited<ReturnType<typeof startCloud>>
+const create = (c: Cloud, name: string, invite?: string) => new Api(c.url).json<{ path: string; setupCode: string }>('POST', '/vaults', { name, invite })
+const open = async (c: Cloud, name: string, password: string, invite?: string) => {
+  const made = await create(c, name, invite)
+  return (await createVault(`${c.url}${made.path.replace(/\/$/, '')}`, made.setupCode, password)).vault
+}
+const app = (name: string): App => ({ kind: 'app', name, slug: name.toLowerCase(), status: 'live' })
+const invite = (c: Cloud, key: string, body: object = {}) =>
+  fetch(`${c.url}/api/invites`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) })
+const DAY = 86400000
+
+test('two people on one server cannot reach each other', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  try {
+    const ana = await open(c, 'ana', 'ana has a long password')
+    const ben = await open(c, 'ben-2', 'ben has a long password')
+    await ana.create(app('Secret plan'))
+    await ben.create(app('Shop'))
+    assert.deepEqual(ben.data.apps.map((a) => a.name), ['Shop'])
+    await assert.rejects(new Api(`${c.url}/v/ana`, ben.api.auth).json('GET', '/records?since=0'), /Locked/)
+    await assert.rejects(unlock(`${c.url}/v/ana`, 'ben has a long password'), /Wrong password/)
+    const token = await createToken(ben, 'CLI', { write: true, secrets: 'use' }, null)
+    assert.equal((await Vault.fromToken(`${c.url}/v/ben-2`, token)).data.apps.length, 1)
+    await assert.rejects(Vault.fromToken(`${c.url}/v/ana`, token), /not valid/)
+    const s = await new Api(`${c.url}/v/ana`).json<Status>('GET', '/status')
+    assert.deepEqual([s.initialized, s.hosted], [true, { vault: 'ana' }])
+  } finally {
+    await c.stop()
+  }
+})
+
+test('invitations need the admin key, and work as often as they say', async () => {
+  const c = await startCloud()
+  try {
+    assert.deepEqual((await new Api(c.url).json<Status>('GET', '/status')).hosted, { signups: 'invite' })
+    await assert.rejects(create(c, 'ana'), /invitation is not valid/)
+    assert.equal((await invite(c, 'wrong')).status, 403)
+    assert.equal((await invite(c, ADMIN_KEY, { uses: 0 })).status, 400)
+    const { code } = (await (await invite(c, ADMIN_KEY)).json()) as { code: string }
+    for (const bad of ['a', 'Ana!', '../etc', '-ana', 'admin', 'x'.repeat(31)]) await assert.rejects(create(c, bad, code), /Choose a name/)
+    await create(c, 'ana', code)
+    await assert.rejects(create(c, 'ben', code), /invitation is not valid/, 'an invitation is used up')
+    const more = ((await (await invite(c, ADMIN_KEY)).json()) as { code: string }).code
+    await assert.rejects(create(c, 'ana', more), /taken/)
+    await create(c, 'ben', more)
+    assert.ok(!JSON.stringify(await c.sql('RegistryObject', 'registry', 'SELECT * FROM invites')).includes(code), 'only a hash of the code is kept')
+  } finally {
+    await c.stop()
+  }
+})
+
+test('a vault keeps working after it slept: sessions, tokens, guesses and the setup code', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  try {
+    const made = await create(c, 'ana')
+    await c.sleep('ana')
+    const { vault } = await createVault(`${c.url}/v/ana`, made.setupCode, 'ana has a long password')
+    await vault.create(app('Shop'))
+    await c.sleep('ana')
+    await vault.create(app('Blog'))
+    assert.equal(vault.data.apps.length, 2)
+    const guess = () => fetch(`${c.url}/v/ana/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'password', auth: 'A'.repeat(43) }) })
+    for (let i = 0; i < 5; i++) assert.equal((await guess()).status, 401)
+    await c.sleep('ana')
+    assert.equal((await guess()).status, 429, 'waiting for it to sleep does not give new tries')
+  } finally {
+    await c.stop()
+  }
+})
+
+test('files longer than one row arrive complete, and a backup moves them to another vault', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  try {
+    const ana = await open(c, 'ana', 'ana has a long password')
+    const appId = await ana.create(app('Shop'))
+    const big = new Uint8Array(21 * 1024 * 1024).map((_, i) => (i * 7919) >> 5)
+    const id = await ana.uploadFile({ appId, name: 'video.bin' }, big)
+    await ana.uploadFile({ appId, name: 'small.txt' }, utf8('fits'))
+    assert.equal(((await c.sql('VaultObject', 'ana', 'SELECT COUNT(*) AS n FROM blob_parts'))[0] as { n: number }).n, 5)
+    assert.ok(Buffer.from(await ana.downloadFile(id)).equals(big))
+
+    const file = (await makeBackup(ana.api)).join('')
+    const made = await create(c, 'ana-2')
+    await restoreBackup(`${c.url}/v/ana-2`, made.setupCode, file)
+    const again = await unlock(`${c.url}/v/ana-2`, 'ana has a long password')
+    assert.ok(Buffer.from(await again.downloadFile(id)).equals(big))
+
+    await ana.commit([{ remove: id }])
+    await ana.api.json('DELETE', '/revisions')
+    assert.deepEqual(await c.sql('VaultObject', 'ana', 'SELECT id FROM blob_parts'), [], 'no part of a deleted file stays')
+  } finally {
+    await c.stop()
+  }
+})
+
+test('a vault has a size limit, can be deleted by its owner, and its name is free again', async () => {
+  const c = await startCloud({ SIGNUPS: 'open', MAX_VAULT_MB: '1' })
+  try {
+    const ana = await open(c, 'ana', 'ana has a long password')
+    const appId = await ana.create(app('Shop'))
+    const big = new Uint8Array(600 * 1024)
+    await ana.uploadFile({ appId, name: 'one.bin' }, big)
+    await assert.rejects(ana.uploadFile({ appId, name: 'two.bin' }, big), /limit of 1 MB/)
+    await assert.rejects(ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, 'wrong password here') }), /not right/)
+    await ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, 'ana has a long password') })
+    await new Promise((r) => setTimeout(r, 300))
+    await assert.rejects(new Api(`${c.url}/v/ana`).json('GET', '/status'), /no vault/)
+    assert.deepEqual(await c.sql('VaultObject', 'ana', "SELECT name FROM sqlite_master WHERE name IN ('vault', 'records', 'blobs', 'about')"), [], 'nothing of it is left')
+    assert.equal((await open(c, 'ana', 'someone else entirely')).data.apps.length, 0)
+  } finally {
+    await c.stop()
+  }
+})
+
+test('names that were never set up are freed after a day, and set up ones stay', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  try {
+    await open(c, 'ben', 'ben has a long password')
+    await create(c, 'never-used')
+    await create(c, 'from-today')
+    await c.sql('RegistryObject', 'registry', "UPDATE vaults SET created_at = created_at - ? WHERE name <> 'from-today'", 2 * DAY)
+    await c.sql('VaultObject', 'ben', 'UPDATE about SET tidied_at = 0')
+    const registry = (await c.worker.getEnv()).REGISTRY.getByName('registry') as { tidy(): Promise<number> }
+    assert.ok((await registry.tidy()) > Date.now() + DAY / 2, 'looks again when the next one is due')
+    assert.deepEqual((await c.sql('RegistryObject', 'registry', 'SELECT name FROM vaults ORDER BY name')).map((r) => (r as { name: string }).name), ['ben', 'from-today'])
+    await assert.rejects(new Api(`${c.url}/v/never-used`).json('GET', '/status'), /no vault/)
+    assert.equal((await unlock(`${c.url}/v/ben`, 'ben has a long password')).data.apps.length, 0)
+  } finally {
+    await c.stop()
+  }
+})
+
+test('asking for a vault that does not exist leaves nothing behind, and odd addresses lead nowhere', async () => {
+  const c = await startCloud({ SIGNUPS: 'closed' })
+  try {
+    await assert.rejects(create(c, 'ana'), /does not take new vaults/)
+    await assert.rejects(new Api(`${c.url}/v/nobody`).json('GET', '/status'), /no vault with this name/)
+    await assert.rejects(new Api(`${c.url}/v/..%2f..%2fana`).json('GET', '/status'), /no vault/)
+    assert.deepEqual(await c.sql('VaultObject', 'nobody', "SELECT name FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\'"), [])
+    const r = await fetch(`${c.url}/v/ana`, { redirect: 'manual' })
+    assert.deepEqual([r.status, r.headers.get('location')], [308, '/v/ana/'])
+    for (const path of ['/wrangler.jsonc', '/v/ana/_headers', '/_headers', '/v/ana/nothing.js']) assert.equal((await fetch(c.url + path)).status, 404, path)
+  } finally {
+    await c.stop()
+  }
+})
+
+test('every kind of answer carries the safety headers, and scripts come straight from the top of the site', async () => {
+  const c = await startCloud()
+  try {
+    const html = await (await fetch(`${c.url}/v/ana/`)).text()
+    const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)![1]!
+    for (const path of ['/', '/v/ana/', script, '/cli.mjs', '/v/ana/cli.mjs', '/v/ana/icon.svg', '/api/status', '/v/nobody/api/status', '/nothing']) {
+      const r = await fetch(c.url + path)
+      assert.match(r.headers.get('content-security-policy') ?? '', /^default-src 'none'[^,]*$/, path)
+      assert.equal(r.headers.get('x-frame-options'), 'DENY', path)
+      await r.arrayBuffer()
+    }
+    assert.match((await fetch(c.url + script)).headers.get('cache-control')!, /immutable/)
+    assert.equal((await fetch(`${c.url}/v/ana/`, { method: 'POST' })).status, 405)
+  } finally {
+    await c.stop()
+  }
+})

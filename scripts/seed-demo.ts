@@ -22,7 +22,7 @@ await addDemoData(vault)
 await addDemoLive(vault)
 
 const token = await createToken(vault, 'Claude Code', { write: true, secrets: 'use' }, Date.now() + 24 * 86400000)
-addDemoHistory(app.db, vault)
+await addDemoHistory(app.db, vault)
 console.log(`Demo running at ${url}\nPassword: ${PASSWORD}`)
 if (process.env.SHOW_TOKEN) console.log(`Token: ${token}`)
 

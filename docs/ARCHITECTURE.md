@@ -9,8 +9,8 @@ flowchart LR
     files[("Projects<br/>.env, key files")]
   end
   subgraph host["Your server: only ciphertext"]
-    api["HTTP API<br/>Node, no dependencies"]
-    db[("vault.db<br/>SQLite")]
+    api["HTTP API<br/>Node in Docker, or Cloudflare"]
+    db[("One SQLite database<br/>per vault")]
   end
   agent -->|"MCP, or plain commands"| cli
   cli <--> files
@@ -29,10 +29,21 @@ The server is a small store for encrypted records. It knows that a record exists
 |---|---|---|
 | `shared/` | Encryption, data model, `.env` parser, provider list, connectors, cost report, diagrams | Browser, CLI and tests |
 | `server/` | HTTP API and database | Server |
+| `cloudflare/` | The thin layer that runs `server/` on Cloudflare | Cloudflare |
 | `cli/` | Scanner, command line, MCP tools | Your computer |
 | `web/` | The web app | Browser |
 
 `shared/vault.ts` is the one client all three front ends use, so a rule added there holds everywhere.
+
+The server is split the same way. `server/vault.ts` and `server/registry.ts` hold every rule and know neither Node nor Cloudflare. They talk to the `Db` interface in `server/db.ts` and to the plain requests in `server/http.ts`.
+
+| | Docker or Node | Cloudflare |
+|---|---|---|
+| Requests and files of the web app | `server/node.ts` | `cloudflare/src/worker.ts` |
+| Database | `server/file-db.ts`, a file | A Durable Object's own SQLite |
+| One vault, or many | `server/app.ts`, `server/hosted.ts` | Always many |
+
+The same tests run against both, so a change that only works on one of them fails on GitHub.
 
 ## Data
 
@@ -73,7 +84,7 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 - Changes are sent as a batch that applies completely or not at all.
 - Every change names the version it is based on. If something else changed the record first, the write is refused, so you and an agent cannot silently overwrite each other.
 - The last 20 versions of each record are kept, encrypted, and can be restored from its edit form. Deleted items go to the trash under Activity.
-- The web app asks for changes every 4 seconds, so what an agent does shows up by itself.
+- The web app asks for changes every 4 seconds, so what an agent does shows up by itself. On a shared server it asks every 20 seconds while nobody touches the page.
 
 ## API
 
@@ -87,16 +98,16 @@ console.log(vault.data.apps.map((app) => app.name))
 | Route | Who | |
 |---|---|---|
 | `GET /status`, `GET /health` | anyone | Version, whether a vault exists, password settings |
-| `POST /setup`, `POST /restore-backup` | setup code | Works once, while there is no vault |
+| `POST /setup`, `/restore/…` | setup code | Works once, while there is no vault. A backup comes back in pieces: `start`, `records`, `files/:id`, `finish`. |
 | `POST /login` | password or recovery key | Starts a session |
 | `GET /session` | signed in | Access level and wrapped keys |
-| `GET /records?since=n` | signed in | Records changed after position `n`, without secret slots |
+| `GET /records?since=n&limit=500` | signed in | Records changed after position `n`, without secret slots. `more` means there is another page. |
 | `POST /batch` | can edit | Create, change and delete |
 | `POST /secrets/read` | secrets access | Secret slots by id. Logged. |
 | `GET`, `PUT /files/:id` | secrets access | Encrypted file contents. Reads are logged. |
 | `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/backup` | owner | |
 
-A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. Each vault has the same API under `/v/<name>/api`.
+A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. On Cloudflare there is also `POST /invites` for the operator. Each vault has the same API under `/v/<name>/api`.
 
 ## MCP tools
 

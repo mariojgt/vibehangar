@@ -1,24 +1,53 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Sql } from '../scripts/demo-history.ts'
 import { createApp, type Options } from '../server/app.ts'
+import { createHosted, createInvite } from '../server/hosted.ts'
 
-export async function startServer(opts: Partial<Options> = {}) {
+/** Set by cloudflare/test/run.ts, which runs these same tests against the Cloudflare version. */
+const cloud = process.env.TEST_ON === 'cloudflare'
+/** For the few tests about files on a normal server. */
+export const skipOnCloud = cloud && 'only on a normal server'
+
+/** One empty vault with the setup code "test-code". */
+export async function startServer(opts: Partial<Options> = {}): Promise<{ url: string; db: Sql; server?: Server; stop: () => Promise<void> }> {
+  if (cloud) return ((await import('../cloudflare/test/server.ts' as string)) as { startVault: () => ReturnType<typeof startServer> }).startVault()
   const app = createApp({ dataDir: ':memory:', setupCode: 'test-code', ...opts })
   const server = createServer(app.handler)
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   return {
     url,
-    app,
+    db: app.db,
     server,
     stop: async () => {
       server.closeAllConnections()
       await new Promise((r) => server.close(r))
       app.close()
+    },
+  }
+}
+
+/** A server for many people that needs invitations, with the built web app. */
+export async function startShared(): Promise<{ url: string; invite: () => Promise<string>; stop: () => Promise<void> }> {
+  if (cloud) return ((await import('../cloudflare/test/server.ts' as string)) as { startShared: typeof startShared }).startShared()
+  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-hosted-ui-'))
+  const dist = join(import.meta.dirname, '../dist')
+  const app = createHosted({ dataDir, signups: 'invite', maxBytes: 50e6, webDir: join(dist, 'web'), cliFile: join(dist, 'cli.mjs') })
+  const server = createServer(app.handler)
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    invite: () => Promise.resolve(createInvite(dataDir)),
+    stop: async () => {
+      server.closeAllConnections()
+      await new Promise((r) => server.close(r))
+      app.close()
+      rmSync(dataDir, { recursive: true, force: true })
     },
   }
 }

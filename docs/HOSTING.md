@@ -1,5 +1,7 @@
 # Hosting Vibehangar for several people
 
+This page is about your own server with Docker. To run it on Cloudflare instead, see [Cloudflare](CLOUDFLARE.md).
+
 Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
 
 ```mermaid
@@ -54,6 +56,7 @@ The settings from the README work too. `SETUP_CODE` is ignored, because each vau
 - **People have to trust the code you serve.** You cannot read a stored vault, but whoever controls the server could change the web app so that it leaks the next password typed into it. Keep the server patched and limit who has access.
 - **You can see some things:** vault names, IP addresses in your proxy's log, when a vault is used, how big it is, and the names of AI tokens. See [Security](SECURITY.md).
 - **Back up the whole data folder.** Stop the container first or use a snapshot, so the database files are complete.
+- **Everyone accepts the same terms.** People see them when they create a vault. The text is in [`web/src/terms.tsx`](../web/src/terms.tsx). Have someone qualified check it before you charge money.
 - **There is no billing, email or admin page.** For a public service you also need terms, a privacy policy and a way to reach you.
 - It has not had an independent security audit.
 

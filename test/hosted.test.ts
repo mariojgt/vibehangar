@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { createHosted, createInvite, type Signups } from '../server/hosted.ts'
+import { createHosted, createInvite } from '../server/hosted.ts'
+import type { Signups } from '../server/registry.ts'
 import type { Status } from '../shared/api.ts'
 import { Api } from '../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../shared/auth.ts'
@@ -112,7 +113,7 @@ test('a vault has a size limit, can be deleted by its owner, and unused names ar
     const ben = await open(h, 'ben', 'ben has a long password')
     await h.create('never-used')
     await new Api(`${h.url}/v/never-used`).json('GET', '/status')
-    h.app.tidy(Date.now() + 25 * 3600000)
+    await h.app.tidy(Date.now() + 25 * 3600000)
     assert.deepEqual(readdirSync(join(h.dataDir, 'vaults')), ['ben'])
     assert.equal(h.app.openCount(), 0, 'databases nobody uses are closed')
     assert.equal((await unlock(`${h.url}/v/ben`, 'ben has a long password')).data.apps.length, 0)
@@ -135,7 +136,7 @@ test('a private Vibehangar has no way to delete the vault, and opens one made by
   const up = await startServer({ dataDir })
   const v = (await createVault(up.url, 'test-code', 'correct horse battery')).vault
   await v.create(app('Shop'))
-  assert.equal(up.app.db.get<{ live: number }>('SELECT live FROM records')!.live, 0)
+  assert.equal((await up.db.all<{ live: number }>('SELECT live FROM records'))[0]!.live, 0)
   await up.stop()
   rmSync(dataDir, { recursive: true, force: true })
 })

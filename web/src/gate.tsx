@@ -2,10 +2,12 @@ import { Download, KeyRound, LockKeyhole } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
+import { restoreBackup } from '../../shared/backup.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { brandHex, brandVar, ProviderIcon } from './icons.tsx'
 import { BASE, go, message, openVault, toast, useRoute } from './store.ts'
+import { Terms, TERMS_VERSION, TermsLink } from './terms.tsx'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
@@ -20,6 +22,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
+        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab /></p>
       </div>
       </div>
       <PatchArt />
@@ -57,6 +60,15 @@ export function Gate() {
   const load = () => getStatus(BASE).then((s) => (setStatus(s), setError('')), (e: unknown) => setError(message(e)))
   useEffect(() => void load(), [])
 
+  if (route[0] === 'terms')
+    return (
+      <main className="mx-auto min-h-dvh max-w-[760px] px-5 py-10 md:py-16">
+        <img src="./app-icon.svg" alt="" width={48} height={48} className="mb-6" />
+        <h1 className="mb-6 font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">Terms and your responsibility</h1>
+        <Terms />
+        <Button className="mt-8" onClick={() => (history.length > 1 ? history.back() : go(''))}>Back</Button>
+      </main>
+    )
   if (!window.isSecureContext)
     return <Frame title="This address needs HTTPS" intro="Browsers only allow encryption on HTTPS or localhost. Put Vibehangar behind HTTPS (the README shows how, with Caddy or your own certificate), or open it as http://localhost on the machine it runs on."><></></Frame>
   if (error) return <Frame title="Cannot reach the server" intro={error}><Button look="primary" onClick={() => void load()}>Try again</Button></Frame>
@@ -83,21 +95,30 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [currency, setCurrency] = useState('USD')
+  const [accepted, setAccepted] = useState(false)
   const [created, setCreated] = useState<{ vault: Vault; recoveryKey: string } | null>(null)
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters. A few random words work well.`)
     if (password !== repeat) throw new Error('The two passwords are not the same.')
     const r = await createVault(BASE, code, password)
-    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }])
+    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency, terms: TERMS_VERSION } }])
     setCreated(r)
   })
+  const [restoring, setRestoring] = useState(false)
   const restore = async (file?: File) => {
     if (!file) return
+    if (!accepted) return setError('Accept the terms first.')
     setError(null)
-    const res = await fetch(`${BASE}/api/restore-backup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': code }, body: await file.text() })
-    if (!res.ok) return setError(((await res.json()) as { error: string }).error)
-    toast('Backup restored. Sign in with its password.')
-    onRestored()
+    setRestoring(true)
+    try {
+      await restoreBackup(BASE, code, await file.text())
+      toast('Backup restored. Sign in with its password.')
+      onRestored()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setRestoring(false)
+    }
   }
 
   if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => (go(''), openVault(created.vault))} />
@@ -108,12 +129,16 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
         <Field label="Master password" hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
         <Field label="Repeat password"><PasswordInput value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" required /></Field>
         <Field label="Main currency" hint="Costs are added up in this currency."><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
+        <div className="flex items-start gap-2.5">
+          <input id="accept" type="checkbox" required checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-[3px] size-[18px] shrink-0 cursor-pointer accent-(--c-accent)" />
+          <p><label htmlFor="accept" className="cursor-pointer">I am responsible for my keys and backups, and I accept the terms.</label> <TermsLink newTab>Read the terms</TermsLink></p>
+        </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
         <Button type="submit" look="primary" busy={busy} className="w-full">Create vault</Button>
       </form>
       <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent-ink hover:text-ink">
-        Restore from a backup file instead
-        <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
+        {restoring ? 'Restoring your backup. Keep this page open.' : 'Restore from a backup file instead'}
+        <input type="file" disabled={restoring} accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
       </label>
     </Frame>
   )

@@ -1,107 +1,101 @@
-import { chmodSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+/** The database as the rest of the server sees it. It knows neither files nor Cloudflare, so the same code runs on both. */
+export type SqlValue = string | number | null | Uint8Array
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS vault (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  created_at INTEGER NOT NULL,
-  kdf TEXT NOT NULL,
-  salt TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  recovery_hash TEXT NOT NULL,
-  password_keys TEXT NOT NULL,
-  recovery_keys TEXT NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS records (
-  id TEXT PRIMARY KEY,
-  rev INTEGER NOT NULL,
-  seq INTEGER NOT NULL,
-  deleted INTEGER NOT NULL,
-  meta TEXT NOT NULL,
-  secret TEXT,
-  updated_at INTEGER NOT NULL,
-  updated_by TEXT NOT NULL,
-  live INTEGER NOT NULL DEFAULT 0
-) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS records_seq ON records (seq);
-CREATE TABLE IF NOT EXISTS revisions (
-  record_id TEXT NOT NULL,
-  rev INTEGER NOT NULL,
-  meta TEXT NOT NULL,
-  secret TEXT,
-  at INTEGER NOT NULL,
-  by TEXT NOT NULL,
-  PRIMARY KEY (record_id, rev)
-) STRICT;
-CREATE TABLE IF NOT EXISTS blobs (
-  id TEXT PRIMARY KEY,
-  data BLOB NOT NULL,
-  created_at INTEGER NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS tokens (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  scopes TEXT NOT NULL,
-  auth_hash TEXT NOT NULL,
-  keys TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  last_used_at INTEGER,
-  expires_at INTEGER
-) STRICT;
-CREATE TABLE IF NOT EXISTS audit (
-  id INTEGER PRIMARY KEY,
-  at INTEGER NOT NULL,
-  actor TEXT NOT NULL,
-  action TEXT NOT NULL,
-  record_ids TEXT NOT NULL
-) STRICT;
-PRAGMA user_version = 2;
-`
+export interface Db {
+  get<T>(sql: string, ...args: SqlValue[]): T | undefined
+  all<T>(sql: string, ...args: SqlValue[]): T[]
+  /** Above 0 when something changed. */
+  run(sql: string, ...args: SqlValue[]): number
+  /** All or nothing. The function must not wait for anything. */
+  tx<T>(fn: () => T): T
+  /** Bytes in use. */
+  size(): number
+  /** Largest value one row can hold. Longer files are kept in parts. */
+  maxValue: number
+  /** Makes sure deleted data is gone from disk, where the server can do that. */
+  scrub(): void
+  close(): void
+}
 
-export class Db {
-  raw: DatabaseSync
-  private cache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
+/** What a vault and the list of vaults both need: who guessed wrong lately. Cleared by the next sign-in an hour later. */
+const SHARED = ['CREATE TABLE IF NOT EXISTS attempts (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL, at INTEGER NOT NULL) STRICT']
 
-  constructor(dataDir: string) {
-    if (dataDir === ':memory:') this.raw = new DatabaseSync(':memory:')
-    else {
-      mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-      const file = join(dataDir, 'vault.db')
-      this.raw = new DatabaseSync(file)
-      chmodSync(file, 0o600)
-    }
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;')
-    this.raw.exec(SCHEMA)
-    // Vaults made by version 0.1 do not have this column yet.
-    if (!this.raw.prepare('PRAGMA table_info(records)').all().some((c) => c.name === 'live')) this.raw.exec('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
-  }
-  private stmt(sql: string) {
-    let s = this.cache.get(sql)
-    if (!s) this.cache.set(sql, (s = this.raw.prepare(sql)))
-    return s
-  }
-  get<T>(sql: string, ...args: SQLInputValue[]): T | undefined {
-    return this.stmt(sql).get(...args) as T | undefined
-  }
-  all<T>(sql: string, ...args: SQLInputValue[]): T[] {
-    return this.stmt(sql).all(...args) as T[]
-  }
-  run(sql: string, ...args: SQLInputValue[]): number {
-    return Number(this.stmt(sql).run(...args).changes)
-  }
-  tx<T>(fn: () => T): T {
-    this.raw.exec('BEGIN IMMEDIATE')
-    try {
-      const out = fn()
-      this.raw.exec('COMMIT')
-      return out
-    } catch (e) {
-      this.raw.exec('ROLLBACK')
-      throw e
-    }
-  }
-  close(): void {
-    this.raw.close()
-  }
+const VAULT = [
+  ...SHARED,
+  `CREATE TABLE IF NOT EXISTS vault (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    created_at INTEGER NOT NULL,
+    kdf TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    recovery_hash TEXT NOT NULL,
+    password_keys TEXT NOT NULL,
+    recovery_keys TEXT NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS records (
+    id TEXT PRIMARY KEY,
+    rev INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    deleted INTEGER NOT NULL,
+    meta TEXT NOT NULL,
+    secret TEXT,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT NOT NULL,
+    live INTEGER NOT NULL DEFAULT 0
+  ) STRICT`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS records_seq ON records (seq)',
+  `CREATE TABLE IF NOT EXISTS revisions (
+    record_id TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    meta TEXT NOT NULL,
+    secret TEXT,
+    at INTEGER NOT NULL,
+    by TEXT NOT NULL,
+    PRIMARY KEY (record_id, rev)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS blobs (
+    id TEXT PRIMARY KEY,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT`,
+  // The rest of a file that is too long for one row. Goes away together with its first part.
+  'CREATE TABLE IF NOT EXISTS blob_parts (id TEXT NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (id, n)) STRICT',
+  'CREATE TRIGGER IF NOT EXISTS blob_parts_follow AFTER DELETE ON blobs BEGIN DELETE FROM blob_parts WHERE id = OLD.id; END',
+  `CREATE TABLE IF NOT EXISTS tokens (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    scopes TEXT NOT NULL,
+    auth_hash TEXT NOT NULL,
+    keys TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    expires_at INTEGER
+  ) STRICT`,
+  // Only the hash of a session is stored, so a copy of the database does not sign anyone in.
+  'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, via TEXT NOT NULL) STRICT',
+  `CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    record_ids TEXT NOT NULL
+  ) STRICT`,
+]
+const REGISTRY = [
+  ...SHARED,
+  'CREATE TABLE IF NOT EXISTS vaults (name TEXT PRIMARY KEY, created_at INTEGER NOT NULL, setup_code TEXT) STRICT',
+  'CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, uses INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS made (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT',
+]
+
+/** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
+export const SCHEMA = 3
+
+export function prepareVault(db: Db): void {
+  for (const sql of VAULT) db.run(sql)
+  // Vaults made by version 0.1 do not have this column yet.
+  if (!db.all<{ name: string }>('PRAGMA table_info(records)').some((c) => c.name === 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
+}
+export function prepareRegistry(db: Db): void {
+  for (const sql of REGISTRY) db.run(sql)
 }

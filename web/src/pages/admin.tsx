@@ -1,6 +1,7 @@
 import { Download, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
+import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import { CLIENTS } from '../../../shared/clients.ts'
 import type { Entity } from '../../../shared/model.ts'
@@ -8,6 +9,7 @@ import { CURRENCIES, MIN_PASSWORD, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { act, BASE, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
+import { TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag } from '../ui.tsx'
 
 // ------------------------------------------------------------------ connect AI
@@ -186,7 +188,7 @@ export function SettingsPage() {
     setBusy(false)
   }
   const backup = () => act(async (v) => {
-    download(`vibehangar-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await v.api.json('GET', '/backup')), 'application/json')
+    download(`vibehangar-backup-${new Date().toISOString().slice(0, 10)}.json`, await makeBackup(v.api), 'application/json')
     await v.commit([{ id: 'settings', put: { ...v.data.settings, lastBackupAt: Date.now() } }])
   }, 'Backup downloaded')
 
@@ -227,6 +229,9 @@ export function SettingsPage() {
           <Card title="Trash and history">
             <p className="mb-3 text-ink2">Deleted items and older versions stay, encrypted, so mistakes can be undone. Empty them to remove old values for good.</p>
             <ConfirmButton label="Empty trash and history" question="Deleted items, older versions and deleted files are removed for good. This cannot be undone." onConfirm={() => void act((v) => v.api.json('DELETE', '/revisions'), 'Trash and history emptied')} className="-ml-3" />
+          </Card>
+          <Card title="Terms">
+            <p className="text-ink2">Your keys are encrypted before they are saved. You are responsible for them, and for your password and backups. <TermsLink>Read the terms</TermsLink></p>
           </Card>
           {/\/v\/[^/]+$/.test(BASE) && <DeleteVault />}
         </div>

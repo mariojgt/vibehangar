@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Page } from 'playwright-core'
-import { createHosted, createInvite } from '../../server/hosted.ts'
 import { createVault } from '../../shared/auth.ts'
 import type { App } from '../../shared/model.ts'
+import { startShared } from '../helpers.ts'
 import { open, startUi } from './browser.ts'
 
-const dist = join(import.meta.dirname, '../../dist')
 const TOKEN = 'github_pat_made_up_for_this_test'
 const repo = (name: string, state: string, alert?: string) => ({
   nameWithOwner: `ana/${name}`, url: `https://github.com/ana/${name}`, isPrivate: true, isFork: false, pushedAt: new Date(Date.now() - 7200000).toISOString(), description: `About ${name}`, homepageUrl: null,
@@ -118,20 +112,17 @@ test('the page may only talk to the providers it knows', async () => {
 
 test('a shared server: an invitation makes a separate vault with its own address, and its owner can delete it', async () => {
   const ui = await startUi()
-  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-hosted-ui-'))
-  const app = createHosted({ dataDir, signups: 'invite', maxBytes: 50e6, webDir: join(dist, 'web'), cliFile: join(dist, 'cli.mjs') })
-  const server = createServer(app.handler)
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  const url = `http://localhost:${(server.address() as AddressInfo).port}`
+  const { url, invite, stop } = await startShared()
   try {
     const p = await ui.page()
-    await p.goto(`${url}/#/new/${createInvite(dataDir)}`)
+    await p.goto(`${url}/#/new/${await invite()}`)
     await p.getByLabel('Vault name').fill('Ana-Apps')
     await p.getByText(`/v/ana-apps/`).waitFor()
     await p.getByRole('button', { name: 'Create vault' }).click()
     await p.getByRole('heading', { name: 'Create your vault' }).waitFor()
     await p.getByLabel('Master password').fill('a long enough password')
     await p.getByLabel('Repeat password').fill('a long enough password')
+    await p.getByLabel('I accept the terms').check()
     await p.getByRole('button', { name: 'Create vault' }).click()
     await p.getByLabel('I saved it somewhere safe').check()
     await p.getByRole('button', { name: 'Open Vibehangar' }).click()
@@ -153,13 +144,10 @@ test('a shared server: an invitation makes a separate vault with its own address
     await p.getByRole('dialog').getByLabel('Master password').fill('a long enough password')
     await p.getByRole('button', { name: 'Delete for good' }).click()
     await p.getByRole('heading', { name: 'Open your vault' }).waitFor()
-    assert.equal(app.count(), 0)
+    assert.equal((await fetch(`${url}/v/ana-apps/api/status`)).status, 404)
     assert.deepEqual(ui.problems.filter((x) => !x.includes('404')), [])
   } finally {
     await ui.stop()
-    server.closeAllConnections()
-    await new Promise((r) => server.close(r))
-    app.close()
-    rmSync(dataDir, { recursive: true, force: true })
+    await stop()
   }
 })

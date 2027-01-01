@@ -1,0 +1,34 @@
+// Vibehangar on Cloudflare. How to use it: docs/CLOUDFLARE.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vibehangar",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
+
+  "vars": {
+    // "invite" needs an invitation, "open" lets anyone create a vault, "closed" takes no new ones.
+    "SIGNUPS": "invite",
+    // Size limit for each vault, files included. The free plan has 5 GB for all vaults together.
+    "MAX_VAULT_MB": "50"
+  },
+
+  // The web app. Only the paths below run our code. Everything else is a file, which is free.
+  "assets": {
+    "directory": "dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/v/*"]
+  },
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "VAULTS", "class_name": "VaultObject" },
+      { "name": "REGISTRY", "class_name": "RegistryObject" }
+    ]
+  },
+  "exports": {
+    "VaultObject": { "type": "durable-object", "storage": "sqlite" },
+    "RegistryObject": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

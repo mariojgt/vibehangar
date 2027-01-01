@@ -1,0 +1,23 @@
+{
+  "name": "vibehangar-cloudflare",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "npm run build --prefix .. && node build.ts",
+    "dev": "npm run build && wrangler dev --var SIGNUPS:open",
+    "deploy": "npm run build && wrangler deploy",
+    "admin-key": "node admin-key.ts",
+    "invite": "node invite.ts",
+    "typecheck": "../node_modules/.bin/tsc --noEmit -p .",
+    "test": "node build.ts && node test/run.ts",
+    "test:ui": "node build.ts && node test/run.ts --ui"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
+  }
+}

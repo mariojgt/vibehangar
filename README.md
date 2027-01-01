@@ -81,6 +81,8 @@ It also explains how to do this on a home network without a public domain. Alrea
 
 `HOSTED=1` turns one server into many separate vaults, each with its own address and password. See [Hosting](docs/HOSTING.md).
 
+To put it online without a server of your own, run the same code on [Cloudflare](docs/CLOUDFLARE.md). Its free plan is enough to start.
+
 ## Connect your accounts
 
 Open **Accounts** in the web app and choose a provider. It links to the page where you create a token and says what to allow.
@@ -188,15 +190,22 @@ Vibehangar was called App Tracker until version 0.4. Your vault, password, recov
 - Vibehangar contacts other services only for accounts you connect, and only from your browser or computer. Other prices and all exchange rates are typed in by you.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
+## Your responsibility
+
+Everything you save is encrypted on your device first, and the server only stores the encrypted version. Nobody but you can open it, so nobody else can rescue it either. You are responsible for your password, recovery key, backups and the keys you store.
+
+Vibehangar is provided as is, without warranty, and its makers are not liable for lost, leaked or misused keys, as far as the law allows. The app shows the [full terms](web/src/terms.tsx) when you create a vault and under **Settings**. The [license](LICENSE) applies to the code.
+
 ## Tests
 
 ```sh
 npm test          # encryption, server, connectors, command line and all 24 MCP tools, each run as a real process
 npm run build && npm run test:ui   # the web app in your installed Chrome, with an accessibility check of every page
+cd cloudflare && npm install && npm test && npm run test:ui   # all of it again on Cloudflare's runtime
 ```
 
 ## More
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Hosting](docs/HOSTING.md) · `npm run dev` for development
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Hosting](docs/HOSTING.md) · [Cloudflare](docs/CLOUDFLARE.md) · `npm run dev` for development
 
 MIT license. Provider logos come from [Simple Icons](https://simpleicons.org) and belong to their owners.

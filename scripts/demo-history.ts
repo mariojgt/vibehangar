@@ -1,8 +1,13 @@
-import type { Db } from '../server/db.ts'
 import type { Vault } from '../shared/vault.ts'
 
+/** A database here, or one on Cloudflare that answers later. */
+export interface Sql {
+  all<T>(sql: string, ...args: (string | number)[]): T[] | Promise<T[]>
+  run(sql: string, ...args: (string | number)[]): unknown
+}
+
 /** Half a year of made-up activity, so the demo dashboard has something to show. Always the same for the same day. */
-export function addDemoHistory(db: Db, vault: Vault, now = Date.now()): void {
+export async function addDemoHistory(db: Sql, vault: Vault, now = Date.now()): Promise<void> {
   let seed = 7
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const pick = <T>(list: T[]): T => list[Math.floor(random() * list.length)]!
@@ -23,11 +28,9 @@ export function addDemoHistory(db: Db, vault: Vault, now = Date.now()): void {
     }
   }
   rows.sort((a, b) => a[0] - b[0])
-  db.tx(() => {
-    // The log is read newest first by id, so what is in it now has to come after the made-up part.
-    const own = db.all<{ at: number; actor: string; action: string; record_ids: string }>('SELECT at, actor, action, record_ids FROM audit ORDER BY id')
-    db.run('DELETE FROM audit')
-    for (const [at, actor, action, list] of rows) db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', at, actor, action, JSON.stringify([...new Set(list)]))
-    for (const r of own) db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', r.at, r.actor, r.action, r.record_ids)
-  })
+  // The log is read newest first by id, so what is in it now has to come after the made-up part.
+  const own = await db.all<{ at: number; actor: string; action: string; record_ids: string }>('SELECT at, actor, action, record_ids FROM audit ORDER BY id')
+  const log = [...rows.map(([at, actor, action, list]) => [at, actor, action, JSON.stringify([...new Set(list)])]), ...own.map((r) => [r.at, r.actor, r.action, r.record_ids])]
+  await db.run('DELETE FROM audit')
+  await db.run('INSERT INTO audit (at, actor, action, record_ids) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?) ORDER BY key', JSON.stringify(log))
 }

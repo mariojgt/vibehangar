@@ -1,12 +1,27 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
-import { extname, join, relative, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 import { CONNECTOR_HOSTS } from '../shared/connectors.ts'
+import type { Db } from './db.ts'
 
-/** What a server for one vault and a server for many have in common. */
+/** Requests and answers without a web server, so one set of code serves Node and Cloudflare. */
 
 const MB = 1024 * 1024
 export const MAX_JSON = 20 * MB
+
+export interface Req {
+  method: string
+  /** Starts with a slash, without the query. */
+  path: string
+  query: URLSearchParams
+  ip: string
+  header(name: string): string | undefined
+  /** Stops reading when there is more than this. */
+  body(max: number): Promise<Uint8Array>
+}
+export interface Reply {
+  status: number
+  headers: Record<string, string>
+  body?: string | Uint8Array | Iterable<Uint8Array>
+}
 
 export class HttpError extends Error {
   status: number
@@ -16,18 +31,15 @@ export class HttpError extends Error {
   }
 }
 export const bad = (msg: string) => new HttpError(400, msg)
+export const tooBig = (max: number) => new HttpError(413, `That is larger than the ${Math.round(max / MB)} MB limit.`)
 
 export const obj = (v: unknown): Record<string, unknown> => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw bad('Expected a JSON object.')
   return v as Record<string, unknown>
 }
+export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
-  '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-}
-const SECURITY_HEADERS: Record<string, string> = {
+export const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy':
     `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${CONNECTOR_HOSTS.join(' ')}; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'X-Content-Type-Options': 'nosniff',
@@ -38,89 +50,52 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 }
 
-export async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  const tooBig = () => new HttpError(413, `That is larger than the ${Math.round(max / MB)} MB limit.`)
-  if (Number(req.headers['content-length'] ?? 0) > max) throw tooBig()
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const c of req as AsyncIterable<Buffer>) {
-    size += c.length
-    if (size > max) throw tooBig()
-    chunks.push(c)
-  }
-  return Buffer.concat(chunks)
-}
-export async function readJson(req: IncomingMessage, max = MAX_JSON): Promise<Record<string, unknown>> {
-  if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'Send JSON.')
-  const body = await readBody(req, max)
+export async function readJson(req: Req, max = MAX_JSON): Promise<Record<string, unknown>> {
+  if (!req.header('content-type')?.startsWith('application/json')) throw new HttpError(415, 'Send JSON.')
+  const body = await req.body(max)
   try {
-    return obj(JSON.parse(body.toString('utf8')))
+    return obj(JSON.parse(new TextDecoder().decode(body)))
   } catch (e) {
     throw e instanceof HttpError ? e : bad('That is not valid JSON.')
   }
 }
+export const json = (body: unknown, status = 200): Reply => ({ status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) })
 
-/** Slows down guessing: after five wrong tries from one address, each further one has to wait longer. */
-export function brake() {
-  const failures = new Map<string, { count: number; until: number }>()
+/** Turns errors into answers. What went wrong inside stays in the server's log. */
+export async function answer(run: () => Promise<Reply> | Reply): Promise<Reply> {
+  try {
+    return await run()
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status)
+    console.error('Request failed:', e)
+    return json({ error: 'Something went wrong on the server. Check its log.' }, 500)
+  }
+}
+
+/** Who is asking, as a hash. One IPv6 connection has billions of addresses, so there the first half counts. */
+export function caller(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return sha(ip)
+  const [left = '', right] = ip.split('::')
+  const start = left ? left.split(':') : []
+  const end = right ? right.split(':') : []
+  const all = right === undefined ? start : [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end]
+  return sha(all.slice(0, 4).map((x) => parseInt(x, 16) || 0).join(':'))
+}
+
+/** Slows down guessing: after five wrong tries from one address, each further one has to wait longer. Kept in the database, so a restart does not start it over. */
+export function brake(db: Db) {
+  const HOUR = 3600000
   return {
     guard(ip: string): void {
-      const f = failures.get(ip)
+      const f = db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', caller(ip))
       if (f && f.until > Date.now()) throw new HttpError(429, `Too many attempts. Try again in ${Math.ceil((f.until - Date.now()) / 1000)} seconds.`)
     },
     failed(ip: string): void {
-      if (failures.size > 10000) failures.clear()
-      const count = (failures.get(ip)?.count ?? 0) + 1
-      failures.set(ip, { count, until: count < 5 ? 0 : Date.now() + Math.min(60, 2 ** (count - 5)) * 1000 })
+      const now = Date.now()
+      db.run('DELETE FROM attempts WHERE at < ?', now - HOUR)
+      const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', caller(ip))?.count ?? 0) + 1
+      db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', caller(ip), count, count < 5 ? 0 : now + Math.min(60, 2 ** (count - 5)) * 1000, now)
     },
-    passed: (ip: string): void => void failures.delete(ip),
-  }
-}
-export function clientIp(req: IncomingMessage, trustProxy?: boolean): string {
-  const fwd = trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() : ''
-  return fwd || req.socket.remoteAddress || '?'
-}
-
-export type Statics = Map<string, { body: Buffer; type: string }>
-export function loadStatic(dir?: string): Statics {
-  const out: Statics = new Map()
-  if (!dir || !existsSync(dir)) return out
-  for (const name of readdirSync(dir, { recursive: true }) as string[]) {
-    const path = join(dir, name)
-    if (!statSync(path).isFile()) continue
-    out.set('/' + relative(dir, path).split(sep).join('/'), { body: readFileSync(path), type: MIME[extname(path)] ?? 'application/octet-stream' })
-  }
-  return out
-}
-
-export function sendStatic(req: IncomingMessage, res: ServerResponse, path: string, statics: Statics, cliFile?: string): void {
-  if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
-  if (path === '/cli.mjs' && cliFile && existsSync(cliFile)) {
-    res.writeHead(200, { 'Content-Type': MIME['.mjs'], 'Cache-Control': 'no-cache' })
-    res.end(readFileSync(cliFile))
-    return
-  }
-  const f = statics.get(path === '/' ? '/index.html' : path)
-  if (!f) throw new HttpError(404, statics.size ? 'Not found.' : 'The web app is not built yet. Run: npm run build')
-  res.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
-  res.end(f.body)
-}
-export function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-  res.end(JSON.stringify(body))
-}
-
-/** Adds the security headers and turns errors into answers. */
-export const answer = (run: (req: IncomingMessage, res: ServerResponse) => Promise<void>) => async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
-  try {
-    await run(req, res)
-  } catch (e) {
-    const known = e instanceof HttpError
-    if (!known) console.error('Request failed:', e)
-    if (res.headersSent) return void res.destroy()
-    // Close after refusing an upload, so the rest of it is not read.
-    if (!req.complete) res.setHeader('Connection', 'close')
-    sendJson(res, known ? e.status : 500, { error: known ? e.message : 'Something went wrong on the server. Check its log.' })
+    passed: (ip: string): void => void db.run('DELETE FROM attempts WHERE who = ? OR at < ?', caller(ip), Date.now() - HOUR),
   }
 }

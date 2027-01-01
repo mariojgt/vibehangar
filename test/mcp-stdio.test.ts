@@ -7,7 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { Scopes } from '../shared/api.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Vault } from '../shared/vault.ts'
-import { CLI, fakeProject, startServer, STRIPE } from './helpers.ts'
+import { CLI, fakeProject, skipOnCloud, startServer, STRIPE } from './helpers.ts'
 
 /** The MCP server as AI tools start it: its own process, spoken to over stdin and stdout. */
 
@@ -143,17 +143,18 @@ test('read-only and reveal tokens do what they say', async () => {
   await full.fails('delete_item', { id: owner.data.apps[0]?.id ?? 'x' }, /read-only|No item/)
 })
 
-test('the MCP server starts without the tracker and recovers when it comes back', async () => {
+test('the MCP server starts without the tracker and recovers when it comes back', { skip: skipOnCloud }, async () => {
   const other = await startServer()
   const { url } = other
+  const server = other.server!
   const port = Number(new URL(url).port)
   const mine = owner
   owner = (await createVault(url, 'test-code', 'pw')).vault
   const { ok, fails } = await connect({ write: true, secrets: 'use' }, url)
   owner = mine
-  await new Promise<void>((done) => other.server.close(() => done()) && other.server.closeAllConnections())
+  await new Promise<void>((done) => server.close(() => done()) && server.closeAllConnections())
   await fails('overview', {}, /Is the server running\?/)
-  await new Promise<void>((done) => other.server.listen(port, '127.0.0.1', done))
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done))
   await ok('overview')
   await other.stop()
 })

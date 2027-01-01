@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { ApiError } from '../shared/api.ts'
+import type { BackupHead } from '../shared/api.ts'
+import { makeBackup, restoreBackup } from '../shared/backup.ts'
 import { changePassword, createToken, createVault, replaceRecoveryKey, unlock, unlockWithRecovery } from '../shared/auth.ts'
 import { utf8 } from '../shared/crypto.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { Vault } from '../shared/vault.ts'
+import { caller } from '../server/http.ts'
 import { startServer } from './helpers.ts'
 
 let s: Awaited<ReturnType<typeof startServer>>
@@ -37,8 +40,9 @@ test('the password and the recovery key open the same vault', async () => {
 
 test('nothing readable reaches the database', async () => {
   await owner.uploadFile({ appId, name: 'upload.jks', purpose: 'signing' }, utf8('KEYSTORE-CONTENT'))
-  const dump = JSON.stringify(['vault', 'records', 'revisions', 'blobs', 'tokens', 'audit'].map((t) =>
-    s.app.db.all<Record<string, unknown>>(`SELECT * FROM ${t}`).map((r) => Object.values(r).map((x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x)))))
+  const rows = await Promise.all(['vault', 'records', 'revisions', 'blobs', 'blob_parts', 'tokens', 'sessions', 'attempts', 'audit'].map((t) => s.db.all<Record<string, unknown>>(`SELECT * FROM ${t}`)))
+  const dump = JSON.stringify(rows.flat().map((r) => Object.values(r).map((x) => (x instanceof Uint8Array ? Buffer.from(x).toString('latin1') : x))))
+  assert.ok(dump.includes('"login"'), 'the dump has the log in it')
   for (const word of ['Secret Project', 'secret-project', 'STRIPE_SECRET', SECRET, 'upload.jks', 'KEYSTORE-CONTENT', PASSWORD, recoveryKey]) assert.ok(!dump.includes(word), `${word} leaked`)
 })
 
@@ -64,7 +68,7 @@ test('a read-only token without secrets cannot write, read values, or even hold 
 test('a token that can edit but not use secrets cannot replace a value', async () => {
   const t = await Vault.fromToken(s.url, await createToken(owner, 'editor', { write: true, secrets: 'none' }, null))
   await t.patch<App>(appId, { description: 'edited by token' })
-  const row = s.app.db.get<{ secret: string; meta: string }>('SELECT secret, meta FROM records WHERE id = ?', secretId)!
+  const row = (await s.db.all<{ secret: string; meta: string }>('SELECT secret, meta FROM records WHERE id = ?', secretId))[0]!
   await assert.rejects(t.api.json('POST', '/batch', { ops: [{ op: 'put', id: secretId, baseRev: 1, meta: row.meta, secret: row.secret }] }), status(403))
 })
 
@@ -122,16 +126,22 @@ test('a deleted value can be restored, and clearing history removes it for good'
 test('a backup restores on a new server with the same password and tokens', async () => {
   const envId = await owner.create({ kind: 'environment', appId, name: 'production', type: 'production' } as Environment)
   const token = await createToken(owner, 'moves along', { write: false, secrets: 'use' }, null)
-  const backup = await owner.api.json<object>('GET', '/backup')
+  const backup = JSON.parse((await makeBackup(owner.api)).join('')) as BackupHead & { records: { id: string }[] }
   const s2 = await startServer()
   try {
-    const post = (code: string, body: object) => fetch(`${s2.url}/api/restore-backup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': code }, body: JSON.stringify(body) })
-    assert.equal((await post('wrong', backup)).status, 403)
-    assert.equal((await post('test-code', { format: 'nope' })).status, 400)
-    assert.equal((await post('test-code', { ...backup, format: 'other' })).status, 400)
-    assert.equal((backup as { format: string }).format, 'vibehangar-backup')
-    assert.equal((await post('test-code', { ...backup, format: 'app-tracker-backup' })).status, 200, 'a backup from before the rename')
-    assert.equal((await post('test-code', backup)).status, 409)
+    const put = (file: object, code = 'test-code') => restoreBackup(s2.url, code, JSON.stringify(file))
+    await assert.rejects(put(backup, 'wrong'), status(403))
+    await assert.rejects(put({ format: 'nope' }), /not a Vibehangar backup/)
+    await assert.rejects(put({ ...backup, format: 'other' }), status(400))
+    await assert.rejects(put({ ...backup, records: [...backup.records, { ...backup.records[0], id: '../x' }] }), /damaged/)
+    await assert.rejects(unlock(s2.url, PASSWORD), /not set up yet/, 'a restore that broke off opens nothing')
+    // A piece that got lost on the way is noticed.
+    const head = { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Setup-Code': 'test-code' } }
+    const lost = await fetch(`${s2.url}/api/restore/finish`, { ...head, body: JSON.stringify({ ...backup, recordCount: backup.records.length + 1, fileCount: 1 }) })
+    assert.match(await lost.text(), /did not arrive/)
+    assert.equal(backup.format, 'vibehangar-backup')
+    await put({ ...backup, format: 'app-tracker-backup' })
+    await assert.rejects(put(backup), status(409))
     const v = await unlock(s2.url, PASSWORD)
     assert.ok(v.get(envId))
     assert.equal(new TextDecoder().decode(await v.downloadFile(v.data.files[0]!.id)), 'KEYSTORE-CONTENT')
@@ -172,4 +182,12 @@ test('pages are served with a strict content policy, and paths cannot escape', a
   assert.match(r.headers.get('content-security-policy')!, /default-src 'none'/)
   assert.equal(r.headers.get('x-frame-options'), 'DENY')
   assert.equal((await fetch(`${s.url}/..%2f..%2fpackage.json`)).status, 404)
+})
+
+test('guesses are counted per connection, also with IPv6', () => {
+  assert.equal(caller('2001:db8:1:2:aaaa::1'), caller('2001:db8:1:2:ffff:1:2:3'))
+  assert.equal(caller('2001:db8::1'), caller('2001:0db8:0:0:9::'))
+  assert.notEqual(caller('2001:db8:1:2::1'), caller('2001:db8:1:3::1'))
+  assert.notEqual(caller('::ffff:10.0.0.1'), caller('::ffff:10.0.0.2'))
+  assert.notEqual(caller('10.0.0.1'), caller('10.0.0.2'))
 })

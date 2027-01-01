@@ -152,6 +152,6 @@ test('the log can be filtered and read further back', async () => {
 test('nothing was logged as an error, and locking hides everything', async () => {
   assert.deepEqual(ui.problems, [])
   await p.getByRole('button', { name: 'Lock' }).click()
-  await p.getByRole('heading', { name: 'Unlock Vibehangar' }).waitFor()
+  await p.getByRole('heading', { name: /^Unlock / }).waitFor()
   assert.ok(!(await p.content()).includes('Tidewatch'))
 })
