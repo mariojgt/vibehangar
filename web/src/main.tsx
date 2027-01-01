@@ -18,6 +18,7 @@ const NAV: [path: string, label: string, icon: LucideIcon][] = [
 const NAV2: typeof NAV = [['connect', 'Connect AI', Plug], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
 
 function Shell() {
+  const d = useData()
   const route = useRoute()
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
@@ -35,25 +36,33 @@ function Shell() {
   }, [])
 
   const item = ([path, label, Icon]: (typeof NAV)[number]) => (
-    <a key={path} href={`#/${path}`} aria-current={page === path ? 'page' : undefined} className={cx('flex h-10 items-center gap-3 rounded-lg px-3 font-medium transition-colors', page === path ? 'bg-surface text-ink shadow-card' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
+    <a key={path} href={`#/${path}`} aria-current={page === path ? 'page' : undefined} className={cx('flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium transition-colors', page === path ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
       <Icon size={18} strokeWidth={page === path ? 2.25 : 1.9} className={page === path ? 'text-accent' : ''} />{label}
     </a>
   )
+  const apps = d.apps.filter((a) => a.status !== 'archived')
   return (
     <div className="flex h-dvh flex-col md:flex-row">
-      <header className="flex h-14 items-center justify-between border-b border-line px-4 md:hidden">
+      <header data-theme="dark" className="rail flex h-14 shrink-0 items-center justify-between px-4 md:hidden">
         <Brand />
         <div className="flex gap-1"><IconButton icon={Search} label="Search" size={18} onClick={() => setSearch(true)} /><IconButton icon={menu ? X : Menu} label="Menu" size={20} onClick={() => setMenu(!menu)} /></div>
       </header>
-      <aside className={cx('w-full shrink-0 flex-col gap-0.5 border-line p-3 md:flex md:w-[228px] md:border-r', menu ? 'flex' : 'hidden')}>
+      <aside data-theme="dark" className={cx('rail w-full shrink-0 flex-col gap-0.5 p-3 max-md:max-h-[calc(100dvh-3.5rem)] max-md:overflow-y-auto md:flex md:w-[236px]', menu ? 'flex' : 'hidden')}>
         <div className="mb-3 hidden px-2 pt-2 md:block"><Brand /></div>
-        <button type="button" onClick={() => setSearch(true)} className="mb-3 hidden h-10 items-center gap-2.5 rounded-lg bg-surface px-3 text-ink3 shadow-card transition-shadow hover:shadow-card-hover md:flex"><Search size={16} />Search<kbd className="ml-auto font-sans text-[0.82rem]">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
+        <button type="button" onClick={() => setSearch(true)} className="mb-3 hidden h-10 items-center gap-2.5 shrink-0 rounded-lg bg-surface px-3 text-ink2 transition-colors hover:text-ink md:flex"><Search size={16} />Search<kbd className="ml-auto font-sans text-[0.82rem]">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <nav aria-label="Main" className="contents">
           {NAV.map(item)}
           <div className="my-2 border-t border-line" />
           {NAV2.map(item)}
         </nav>
-        <button type="button" onClick={lock} className="flex h-10 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink md:mt-auto"><Lock size={18} strokeWidth={1.9} />Lock</button>
+        <nav aria-label="Your apps" className="mt-2 hidden min-h-0 flex-1 overflow-y-auto border-t border-line pt-3 md:block">
+          {apps.map((a) => (
+            <a key={a.id} href={`#/apps/${a.slug}`} aria-current={page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'page' : undefined} className={cx('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.95rem] transition-colors', page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
+              <AppIcon app={a} size={22} /><span className="truncate">{a.name}</span>
+            </a>
+          ))}
+        </nav>
+        <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
       <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto">{view(route)}</main>
       <Editor />
@@ -61,7 +70,7 @@ function Shell() {
     </div>
   )
 }
-const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-semibold"><img src="/icon.svg" alt="" width={26} height={26} />App Tracker</a>
+const Brand = () => <a href="#/" className="flex items-center gap-2.5 font-display text-[1.15rem] font-semibold tracking-[-0.01em]"><img src="/icon.svg" alt="" width={26} height={26} />App Tracker</a>
 
 function view(r: string[]): ReactNode {
   switch (r[0]) {
@@ -118,7 +127,8 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') (e.preventDefault(), setAt(Math.min(at + 1, hits.length - 1)))
           else if (e.key === 'ArrowUp') (e.preventDefault(), setAt(Math.max(at - 1, 0)))
-          else if (e.key === 'Enter') pick(hits[at])
+          // Without preventDefault the same key press would submit the form that opens.
+          else if (e.key === 'Enter') (e.preventDefault(), pick(hits[at]))
         }}
         className="h-11 w-full rounded-lg bg-sunken px-3.5 shadow-card outline-accent focus:outline-2"
       />
@@ -146,7 +156,7 @@ class Crash extends Component<{ children: ReactNode }, { error: Error | null }> 
     if (!this.state.error) return this.props.children
     return (
       <main className="mx-auto max-w-[460px] px-5 pt-[20vh]">
-        <h1 className="text-[1.7rem] leading-tight font-semibold">This page stopped working</h1>
+        <h1 className="font-display text-[2.2rem] leading-[1.1] font-semibold tracking-[-0.025em]">This page stopped working</h1>
         <p className="mt-2 mb-5 text-ink2">Your data is safe on the server. Reload and unlock again to continue. The browser reported: {this.state.error.message}</p>
         <Button look="primary" onClick={() => location.reload()}>Reload</Button>
       </main>

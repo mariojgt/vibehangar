@@ -6,6 +6,7 @@ import {
   siPostgresql, siPosthog, siPusher, siRailway, siRedis, siRender, siReplicate, siResend, siSentry, siSpotify, siSquarespace, siStripe, siSupabase, siTailscale, siTelegram,
   siTurso, siUmami, siUpstash, siVercel, siVimeo, siYoutube,
 } from 'simple-icons'
+import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
 import { cx } from './ui.tsx'
 
@@ -22,6 +23,12 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   resend: siResend, sentry: siSentry, spotify: siSpotify, squarespace: siSquarespace, stripe: siStripe, supabase: siSupabase, tailscale: siTailscale,
   telegram: siTelegram, turso: siTurso, umami: siUmami, upstash: siUpstash, vercel: siVercel, vimeo: siVimeo, youtube: siYoutube,
 }
+
+/** The provider's own color, for cables. */
+export const brandHex = (id?: string): string => `#${(id && ICONS[id]?.hex) || '7d8a84'}`
+
+/** Feeds a color to the .brand class, which makes it readable on the current surface. */
+export const brandVar = (hex: string) => ({ '--b': hex }) as CSSProperties
 
 export const APP_COLORS = ['#0b6e4f', '#2f5fc4', '#8b3fb0', '#b3402e', '#a86400', '#1c7c8c', '#b0336e', '#55606b']
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7)

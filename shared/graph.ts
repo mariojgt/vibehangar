@@ -28,12 +28,16 @@ export interface GraphEdge {
 export interface Graph {
   nodes: GraphNode[]
   edges: GraphEdge[]
+  /** Column headings, left out once boxes were moved by hand. */
+  columns?: { x: number; label: string }[]
+  /** Box size when it is not the normal one. Small boxes show only an icon and a name. */
+  size?: { w: number; h: number }
 }
 
 export const NODE_W = 228
 export const NODE_H = 84
-const GAP_X = 132
-const GAP_Y = 26
+const GAP_X = 110
+const GAP_Y = 18
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const host = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
@@ -50,6 +54,9 @@ function place(columns: Omit<GraphNode, 'x' | 'y'>[][], saved?: App['layout'], g
     }))
   })
 }
+
+const headings = (columns: [label: string, count: number][], gapX = GAP_X) =>
+  columns.filter(([, n]) => n).map(([label], i) => ({ label, x: i * (NODE_W + gapX) }))
 
 /** One app: what points at it, where it runs, and what it depends on. */
 export function appGraph(d: Data, app: Rec<App>): Graph {
@@ -117,26 +124,34 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
   const ids = new Set(nodes.map((n) => n.id))
   for (const c of app.connections ?? [])
     if (ids.has(c.from) && ids.has(c.to)) link(c.from, c.to, { label: c.label, custom: true })
-  return { nodes, edges }
+  const columns = app.layout ? undefined : headings([['Domains and code', left.length], ['Environments', middle.length], ['Services', right.length]])
+  return { nodes, edges, columns }
 }
 
 /** Apps in the middle, services only one app uses on the left, shared services on the right. */
-export function portfolioGraph(d: Data): Graph {
+export function portfolioGraph(d: Data, max = Infinity): Graph {
   const report = costReport(d)
-  const apps = d.apps.filter((a) => a.status !== 'archived')
+  const active = d.apps.filter((a) => a.status !== 'archived')
+  const links = (a: Rec<App>) => d.services.filter((s) => s.appIds.includes(a.id)).length
+  const top = new Set([...active].sort((a, b) => links(b) - links(a)).slice(0, max))
+  const apps = active.filter((a) => top.has(a))
   const ids = new Set(apps.map((a) => a.id))
   const rank = new Map(apps.map((a, i) => [a.id, i]))
   const users = (s: Rec<Service>) => s.appIds.filter((id) => ids.has(id))
   // Each service sits near the average height of its apps, which keeps crossing lines down.
   const height = (s: Rec<Service>) => users(s).reduce((n, id) => n + rank.get(id)!, 0) / users(s).length
-  const services = d.services.filter((s) => users(s).length).sort((a, b) => height(a) - height(b) || a.name.localeCompare(b.name))
+  const services = d.services
+    .filter((s) => users(s).length)
+    .sort((a, b) => height(a) - height(b) || a.name.localeCompare(b.name))
   const edges: GraphEdge[] = services.flatMap((s) => users(s).map((id) => ({ id: `${id}>${s.id}`, from: id, to: s.id })))
   const card = (s: Rec<Service>) => ({
     id: s.id, recordId: s.id, type: 'service' as const, title: s.name, provider: s.provider,
     subtitle: CATEGORY_LABEL[s.category], badges: [plural(users(s).length, 'app')],
   })
+  const own = services.filter((s) => users(s).length === 1).map(card)
+  const shared = services.filter((s) => users(s).length > 1).map(card)
   const nodes = place([
-    services.filter((s) => users(s).length === 1).map(card),
+    own,
     apps.map((a) => {
       const m = report.byApp.find((x) => x.id === a.id)?.monthly ?? 0
       return {
@@ -144,9 +159,27 @@ export function portfolioGraph(d: Data): Graph {
         badges: [m ? `${money(Math.round(m * 100) / 100, report.currency)}/mo` : ''].filter(Boolean),
       }
     }),
-    services.filter((s) => users(s).length > 1).map(card),
+    shared,
   ], undefined, 190)
-  return { nodes, edges }
+  return { nodes, edges, columns: headings([['Used by one app', own.length], ['Apps', apps.length], ['Shared', shared.length]], 190) }
+}
+
+/** The busiest apps and what they run on, small enough for the overview. */
+export function miniGraph(d: Data, gapX: number, apps = 5, services = 8): Graph {
+  const size = { w: 166, h: 46 }
+  const g = portfolioGraph(d, apps)
+  const column = (type: NodeType, x: number, max: number) => {
+    const list = g.nodes.filter((n) => n.type === type)
+    const keep = new Set([...list].sort((a, b) => links(b) - links(a)).slice(0, max))
+    return list.filter((n) => keep.has(n)).sort((a, b) => level(a) - level(b)).map((n, i, all) => ({ ...n, x, y: (i - (all.length - 1) / 2) * (size.h + 12) }))
+  }
+  const links = (n: GraphNode) => g.edges.filter((e) => e.from === n.id || e.to === n.id).length
+  const order = new Map(g.nodes.filter((n) => n.type === 'app').map((n, i) => [n.id, i]))
+  // Services sit near the average height of their apps; apps keep their order.
+  const level = (n: GraphNode) => order.get(n.id) ?? g.edges.filter((e) => e.to === n.id).reduce((sum, e, _, all) => sum + order.get(e.from)! / all.length, 0)
+  const nodes = [...column('app', 0, apps), ...column('service', size.w + gapX, services)]
+  const ids = new Set(nodes.map((n) => n.id))
+  return { nodes, edges: g.edges.filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => ({ ...e })), size }
 }
 
 /** Mermaid text, so the same diagram can go in a README or be read by an AI agent. */

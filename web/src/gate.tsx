@@ -4,6 +4,7 @@ import type { Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
+import { brandHex, brandVar, ProviderIcon } from './icons.tsx'
 import { go, message, openVault, toast, useRoute } from './store.ts'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
@@ -12,14 +13,40 @@ export const MIN_PASSWORD = 12
 
 function Frame({ title, children, intro }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
-    <main className="grid min-h-dvh place-items-center px-5 py-10">
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(460px,5fr)_6fr]">
+      <div className="grid place-items-center px-5 py-10">
       <div className="rise w-full max-w-[420px]">
         <img src="/icon.svg" alt="" width={48} height={48} className="mb-6" />
-        <h1 className="text-[1.7rem] leading-tight font-semibold tracking-[-0.015em]">{title}</h1>
+        <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
       </div>
+      </div>
+      <PatchArt />
     </main>
+  )
+}
+
+const ART: [provider: string, x: number, y: number][] = [
+  ['github', 300, 20], ['cloudflare', 500, 88], ['vercel', 350, 160], ['supabase', 540, 236], ['anthropic', 380, 308],
+  ['stripe', 540, 380], ['google-play', 350, 452], ['firebase', 500, 524], ['hetzner', 300, 596],
+]
+const HUB = { x: 90, y: 360 }
+/** Decoration for the locked screens: every service on one board, wired to one lock. Shows nothing from the vault. */
+function PatchArt() {
+  return (
+    <div aria-hidden data-theme="dark" className="board dots relative hidden overflow-hidden lg:block">
+      <div className="absolute top-1/2 left-1/2 h-[720px] w-[640px] -translate-x-1/2 -translate-y-1/2">
+        <svg className="absolute inset-0 overflow-visible" width="640" height="720" fill="none" strokeLinecap="round">
+          {ART.map(([id, x, y], i) => {
+            const s = { x: HUB.x + 46, y: HUB.y - 32 + (64 * i) / (ART.length - 1) }
+            return <path key={id} d={`M${s.x} ${s.y}C${s.x + 100} ${s.y} ${x > 450 ? x - 270 : x - 130} ${y + 28} ${x} ${y + 28}`} className="brand cable" style={{ ...brandVar(brandHex(id)), animationDelay: `${200 + i * 60}ms` }} stroke="var(--brand)" strokeWidth={3} pathLength={1} />
+          })}
+        </svg>
+        {ART.map(([id, x, y], i) => <span key={id} className="appear absolute" style={{ left: x, top: y, animationDelay: `${i * 60}ms` }}><ProviderIcon id={id} size={56} /></span>)}
+        <span className="absolute grid size-[92px] place-items-center rounded-3xl bg-accent text-on-accent" style={{ left: HUB.x - 46, top: HUB.y - 46 }}><LockKeyhole size={42} strokeWidth={1.9} /></span>
+      </div>
+    </div>
   )
 }
 

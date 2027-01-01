@@ -10,7 +10,7 @@ import { appMonthly, costReport, money } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
-import { AppIcon, ProviderIcon } from '../icons.tsx'
+import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea } from '../ui.tsx'
@@ -35,27 +35,32 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
   }
   const site = d.environments.find((e) => e.appId === app.id && e.type === 'production' && e.url)?.url
   return (
-    <div className="mx-auto max-w-[1320px] px-5 pt-7 pb-16 sm:px-8">
-      <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <AppIcon app={app} size={52} />
+    <div className="brand" style={brandVar(appColor(app))}>
+    <div className="band">
+    <div className="mx-auto max-w-[1380px] px-5 pt-8 sm:px-8">
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-4">
+        <AppIcon app={app} size={68} />
         <div className="min-w-0 flex-1 basis-60">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[1.7rem] leading-tight font-semibold tracking-[-0.015em]">{app.name}<StatusTag status={app.status} /></h1>
+          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[2.4rem] leading-[1.05] font-semibold tracking-[-0.03em]">{app.name}<StatusTag status={app.status} /></h1>
           <p className="mt-1 text-ink2">{[app.description, app.stack?.join(', ')].filter(Boolean).join('. ') || 'No description yet.'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <p className="mr-2 text-right leading-tight"><span className="text-[1.15rem] font-semibold tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2"> a month</span></p>
+          <p className="mr-2 text-right leading-tight"><span className="font-display text-[1.5rem] font-semibold tracking-[-0.02em] tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2"> a month</span></p>
           {site && <LinkButton href={site} icon={ExternalLink}>Open site</LinkButton>}
           {app.repos?.[0] && <LinkButton href={app.repos[0].url} icon={FolderGit2}>Code</LinkButton>}
           <Button icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>
         </div>
       </header>
-      <nav aria-label="App sections" className="mt-5 mb-5 flex gap-1 overflow-x-auto border-b border-line">
+      <nav aria-label="App sections" className="-mx-3 mt-6 flex gap-1 overflow-x-auto">
         {(Object.keys(TABS) as Tab[]).map((t) => (
-          <a key={t} href={`#/apps/${app.slug}/${t}`} aria-current={t === current ? 'page' : undefined} className={cx('-mb-px flex h-11 items-center gap-1.5 border-b-2 px-3 font-medium whitespace-nowrap transition-colors', t === current ? 'border-accent text-ink' : 'border-transparent text-ink2 hover:text-ink')}>
+          <a key={t} href={`#/apps/${app.slug}/${t}`} aria-current={t === current ? 'page' : undefined} className={cx('flex h-11 items-center gap-1.5 rounded-t-xl px-3.5 font-medium whitespace-nowrap transition-colors', t === current ? 'bg-bg text-ink' : 'text-ink2 hover:text-ink')}>
             {TABS[t]}{counts[t] ? <span className="text-ink3 tabular-nums">{counts[t]}</span> : null}
           </a>
         ))}
       </nav>
+    </div>
+    </div>
+    <div className="mx-auto max-w-[1380px] px-5 pt-6 pb-16 sm:px-8">
       {current === 'map' && <MapTab app={app} d={d} />}
       {current === 'setup' && <SetupTab app={app} d={d} />}
       {current === 'variables' && <VariablesTab app={app} d={d} />}
@@ -63,6 +68,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
       {current === 'domains' && <DomainsTab app={app} d={d} />}
       {current === 'files' && <FilesTab app={app} d={d} />}
       {current === 'tasks' && <TasksTab app={app} d={d} />}
+    </div>
     </div>
   )
 }
@@ -96,7 +102,7 @@ function MapTab({ app, d }: TabProps) {
       <div className="min-w-0">
         <Canvas
           graph={graph}
-          height="h-[62vh] min-h-[440px]"
+          height="h-[70vh] min-h-[440px]"
           onOpen={open}
           onMove={(layout) => void act((v) => v.patch<App>(app.id, { layout }))}
           onConnect={connect}
@@ -120,7 +126,7 @@ function Palette({ app, d }: TabProps) {
   const catalog = PROVIDERS.filter((p) => match(`${p.name} ${CATEGORY_LABEL[p.category]}`))
   const row = 'flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left font-medium transition-[background-color,scale] hover:bg-ink/6 active:scale-[0.98]'
   return (
-    <aside className="flex max-h-[62vh] min-h-[440px] flex-col rounded-2xl bg-surface shadow-card">
+    <aside className="flex max-h-[70vh] min-h-[440px] flex-col rounded-2xl bg-surface shadow-card">
       <div className="p-3 pb-2">
         <h2 className="mb-2 px-1 font-semibold">Add to this app</h2>
         <div className="relative">
@@ -452,9 +458,8 @@ export function TaskRows({ list, apps }: { list: Rec<Task>[]; apps?: Map<string,
     <ul>{list.map((t) => (
       <li key={t.id} className="flex items-center border-b border-line pr-5 pl-3 last:border-0">
         <label className="grid size-10 shrink-0 cursor-pointer place-items-center"><input type="checkbox" aria-label={`Done: ${t.title}`} checked={t.done} onChange={(e) => void act((v) => v.patch<Task>(t.id, { done: e.target.checked }))} className="size-[17px] accent-(--c-accent)" /></label>
-        <button type="button" onClick={() => edit(t.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
-          <span className={cx('min-w-0 flex-1 truncate', t.done && 'text-ink3 line-through')}>{t.title}</span>
-          {apps && <span className="text-[0.9rem] text-ink2">{apps.get(t.appId)}</span>}
+        <button type="button" onClick={() => edit(t.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 text-left">
+          <span className="min-w-0 flex-1"><span className={cx('block', t.done && 'text-ink3 line-through')}>{t.title}</span>{apps && <span className="block text-[0.9rem] text-ink2">{apps.get(t.appId)}</span>}</span>
           {t.priority === 'high' && !t.done && <Tag tone="warn">High</Tag>}
           {t.due && !t.done && <span className="text-[0.9rem] text-ink2 tabular-nums">{t.due}</span>}
         </button>

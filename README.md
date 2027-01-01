@@ -130,8 +130,15 @@ It refuses to write secrets where git would commit them.
 - You type in prices and exchange rates yourself. App Tracker never contacts your providers or any other service.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
+## Tests
+
+```sh
+npm test          # encryption, server, command line and all 19 MCP tools, each run as a real process
+npm run build && npm run test:ui   # the web app in your installed Chrome, with an accessibility check of every page
+```
+
 ## More
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · `npm run dev` for development, `npm test` for the tests
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · `npm run dev` for development
 
 MIT license. Provider logos come from [Simple Icons](https://simpleicons.org) and belong to their owners.

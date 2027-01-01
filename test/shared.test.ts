@@ -5,7 +5,7 @@ import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
-import { costReport, findIssues } from '../shared/report.ts'
+import { costReport, findIssues, yearAhead } from '../shared/report.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
 const rec = (r: object) => ({ ...base, ...r }) as Rec
@@ -135,4 +135,21 @@ test('the diagram links domains, environments and services', () => {
   const m = toMermaid(g)
   assert.match(m, /^flowchart LR/)
   assert.match(m, /Say #quot;hi#quot;/)
+})
+
+test('the year ahead puts yearly prices in the month they renew', () => {
+  const now = Date.parse('2027-11-15T12:00:00Z')
+  const service = (id: string, cost: object, renewsOn?: string) => rec({ id, kind: 'service', name: id, provider: 'x', category: 'other', appIds: [], cost, renewsOn })
+  const { months, undated } = yearAhead(toData([
+    service('monthly', { amount: 10, currency: 'USD', interval: 'month' }),
+    service('soon', { amount: 99, currency: 'USD', interval: 'year' }, '2028-02-03'),
+    service('past', { amount: 50, currency: 'USD', interval: 'year' }, '2026-10-20'),
+    service('nodate', { amount: 30, currency: 'USD', interval: 'year' }),
+    service('once', { amount: 25, currency: 'USD', interval: 'once' }, '2027-12-01'),
+  ]), now)
+  assert.deepEqual([months.length, months[0]!.month, months[11]!.month], [12, '2027-11', '2028-10'])
+  assert.equal(months.find((m) => m.month === '2028-02')!.total, 109)
+  assert.equal(months.find((m) => m.month === '2028-10')!.total, 60)
+  assert.equal(months.reduce((n, m) => n + m.total, 0), 269)
+  assert.deepEqual(undated, ['nodate'])
 })

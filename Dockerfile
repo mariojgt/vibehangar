@@ -1,4 +1,5 @@
-FROM node:26-alpine AS build
+# The output is the same for every platform, so build it once on the native one.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-fund --no-audit

@@ -183,4 +183,32 @@ export function renewals(d: Data, within = 90, now = Date.now()): Renewal[] {
   return out.sort((a, b) => a.days - b.days)
 }
 
+export interface MonthPlan {
+  /** YYYY-MM */
+  month: string
+  recurring: number
+  renewals: { id: string; name: string; amount: number }[]
+  total: number
+}
+/** What the next 12 months will charge: yearly prices land in the month they renew. */
+export function yearAhead(d: Data, now = Date.now()): { months: MonthPlan[]; undated: string[] } {
+  const start = new Date(now)
+  const key = (i: number) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7)
+  const { lines } = costReport(d)
+  const recurring = lines.reduce((n, l) => n + (l.cost.interval === 'month' || l.cost.interval === 'usage' ? (l.monthly ?? 0) : 0), 0)
+  const months: MonthPlan[] = Array.from({ length: 12 }, (_, i) => ({ month: key(i), recurring, renewals: [], total: recurring }))
+  const undated: string[] = []
+  for (const l of lines) {
+    if (l.cost.interval !== 'year' || l.monthly === null) continue
+    const m = months.find((x) => x.month.slice(5) === l.renewsOn?.slice(5, 7))
+    if (!m) {
+      undated.push(l.name)
+      continue
+    }
+    m.renewals.push({ id: l.id, name: l.name, amount: l.monthly * 12 })
+    m.total += l.monthly * 12
+  }
+  return { months, undated }
+}
+
 export const appsOf = (d: Data, ids: string[]): Rec<App>[] => d.apps.filter((a) => ids.includes(a.id))

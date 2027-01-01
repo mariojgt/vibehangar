@@ -73,7 +73,7 @@ export function PasswordInput(p: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div className="relative">
       <Input {...p} type={show ? 'text' : 'password'} className="pr-11" />
-      <IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} className="absolute top-1 right-1" onClick={() => setShow(!show)} />
+      <span className="absolute top-1 right-1"><IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} /></span>
     </div>
   )
 }
@@ -127,7 +127,7 @@ export function Dialog({ kind, open, onClose, title, children, footer, className
       {open && (
         <div className={cx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
           <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
-            <h2 className="text-[1.1rem] font-semibold">{title}</h2>
+            <h2 className="font-display text-[1.3rem] font-semibold tracking-[-0.01em]">{title}</h2>
             <IconButton icon={X} label="Close" onClick={onClose} />
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
@@ -195,7 +195,7 @@ export function Card({ title, action, children, className, flush }: { title?: st
     <section className={cx('min-w-0 rounded-2xl bg-surface shadow-card', className)}>
       {title && (
         <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5">
-          <h2 className="font-semibold">{title}</h2>
+          <h2 className="font-display text-[1.15rem] font-semibold tracking-[-0.005em]">{title}</h2>
           {action}
         </header>
       )}
@@ -206,7 +206,7 @@ export function Card({ title, action, children, className, flush }: { title?: st
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
-      <p className="font-semibold">{title}</p>
+      <p className="font-display text-[1.25rem] font-semibold">{title}</p>
       {children && <p className="mt-1 max-w-[46ch] text-ink2">{children}</p>}
       {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
@@ -214,10 +214,10 @@ export function Empty({ title, children, action }: { title: string; children?: R
 }
 export function Page({ title, sub, actions, children }: { title: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-[1180px] px-5 pt-7 pb-16 sm:px-8">
+    <div className="mx-auto max-w-[1240px] px-5 pt-8 pb-16 sm:px-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-[1.7rem] leading-tight font-semibold tracking-[-0.015em]">{title}</h1>
+          <h1 className="font-display text-[2.2rem] leading-[1.1] font-semibold tracking-[-0.025em]">{title}</h1>
           {sub && <p className="mt-1 max-w-[70ch] text-ink2">{sub}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -228,7 +228,7 @@ export function Page({ title, sub, actions, children }: { title: string; sub?: R
 }
 export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'good' | 'warn' | 'bad' }) {
   const tones = { plain: 'bg-ink/6 text-ink2', good: 'bg-soft text-accent', warn: 'bg-warn-soft text-warn', bad: 'bg-danger-soft text-danger' }
-  return <span className={cx('inline-flex h-6 items-center rounded-md px-2 text-[0.83rem] font-medium whitespace-nowrap', tones[tone])}>{children}</span>
+  return <span className={cx('inline-flex h-6 items-center rounded-md px-2 font-sans text-[0.83rem] font-medium tracking-normal whitespace-nowrap', tones[tone])}>{children}</span>
 }
 export function Ext({ href, children, className }: { href?: string; children: ReactNode; className?: string }) {
   const url = safeUrl(href)

@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/instrument-sans';
 @import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/bricolage-grotesque';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
@@ -22,6 +23,7 @@
   --c-warn: #8a5800;
   --c-warn-soft: #fbf0d9;
   --c-series: #257de0;
+  --c-series2: #f47230;
   --c-track: #e3e7e1;
   --shadow-card: 0 0 0 1px rgb(20 32 26 / 0.07), 0 1px 2px -1px rgb(20 32 26 / 0.08), 0 2px 4px rgb(20 32 26 / 0.04);
   --shadow-card-hover: 0 0 0 1px rgb(20 32 26 / 0.12), 0 2px 4px -1px rgb(20 32 26 / 0.1), 0 6px 14px rgb(20 32 26 / 0.07);
@@ -29,9 +31,9 @@
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --c-bg: #0f1311;
-  --c-surface: #181d1a;
-  --c-sunken: #111613;
+  --c-bg: #0c110f;
+  --c-surface: #161c19;
+  --c-sunken: #0f1512;
   --c-ink: #e8edea;
   --c-ink2: #a9b4ae;
   --c-ink3: #87928c;
@@ -45,6 +47,7 @@
   --c-warn: #f0bd5e;
   --c-warn-soft: #352810;
   --c-series: #338ced;
+  --c-series2: #e76624;
   --c-track: #262d29;
   --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.07);
   --shadow-card-hover: 0 0 0 1px rgb(255 255 255 / 0.15);
@@ -54,6 +57,7 @@
 @theme inline {
   --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-display: 'Bricolage Grotesque Variable', 'Instrument Sans Variable', sans-serif;
   --color-bg: var(--c-bg);
   --color-surface: var(--c-surface);
   --color-sunken: var(--c-sunken);
@@ -70,6 +74,7 @@
   --color-warn: var(--c-warn);
   --color-warn-soft: var(--c-warn-soft);
   --color-series: var(--c-series);
+  --color-series2: var(--c-series2);
   --color-track: var(--c-track);
   --shadow-card: var(--shadow-card);
   --shadow-card-hover: var(--shadow-card-hover);
@@ -126,10 +131,24 @@ dialog[open]::backdrop { opacity: 1; }
 .rise > :nth-child(3) { animation-delay: 100ms; }
 .rise > :nth-child(n + 4) { animation-delay: 150ms; }
 
-.canvas-grid {
-  background-color: var(--c-sunken);
-  background-image: radial-gradient(color-mix(in srgb, var(--c-ink) 13%, transparent) 1px, transparent 1px);
-}
+/* The patch board and the side rail are dark in both themes, so the cable colors read the same. */
+.board { --c-bg: #08120e; --c-surface: #15231d; --c-sunken: #08120e; --c-soft: #1c3b2f; --c-ink3: #8b9b93; background: #08120e; color: var(--c-ink); }
+.rail { --c-bg: #0a1712; --c-surface: #17291f; --c-line: rgb(255 255 255 / 0.08); background: #0a1712; color: var(--c-ink); }
+.dots { background-image: radial-gradient(rgb(255 255 255 / 0.1) 1px, transparent 1px); background-size: 22px 22px; }
+
+/* Takes any brand or app color in --b and keeps its hue, at a lightness that shows on this surface. */
+.brand { --brand: oklch(from var(--b) clamp(0.46, l, 0.64) c h); }
+[data-theme='dark'] .brand { --brand: oklch(from var(--b) clamp(0.72, l, 0.84) c h); }
+.tint { background: color-mix(in oklab, var(--brand) 10%, var(--c-surface)); }
+.band { background: color-mix(in oklab, var(--brand) 11%, var(--c-bg)); }
+
+/* Cables draw themselves in once; pathLength is 1, so one dash is the whole cable. */
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pulse { to { stroke-dashoffset: -26; } }
+.cable { stroke-dasharray: 1; animation: draw 0.75s cubic-bezier(0.3, 0, 0.1, 1) backwards; }
+.appear { animation: fade 0.4s ease-out backwards; }
+.pulse { stroke-dasharray: 2 24; animation: pulse 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation: none !important; transition-duration: 0.01ms !important; }
 }

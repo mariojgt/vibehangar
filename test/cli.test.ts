@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import type { Scopes } from '../shared/api.ts'
+import { createToken, createVault } from '../shared/auth.ts'
+import type { Vault } from '../shared/vault.ts'
+import { cli, fakeProject, startServer, STRIPE } from './helpers.ts'
+
+let s: Awaited<ReturnType<typeof startServer>>
+let owner: Vault
+let project: ReturnType<typeof fakeProject>
+let run: (...args: string[]) => ReturnType<typeof cli>
+
+/** Signs in with a new token and returns a function that runs commands as that token. */
+async function signIn(name: string, scopes: Scopes) {
+  const env = { APP_TRACKER_HOME: join(project.root, `home-${name}`) }
+  const token = await createToken(owner, name, scopes, null)
+  const r = await cli(['login', s.url], env, `${token}\n`)
+  assert.equal(r.code, 0, r.err)
+  return { env, token, login: r, run: (...args: string[]) => cli(args, env) }
+}
+
+before(async () => {
+  s = await startServer()
+  owner = (await createVault(s.url, 'test-code', 'pw')).vault
+  project = fakeProject()
+  run = (await signIn('full', { write: true, secrets: 'use' })).run
+  assert.equal((await run('scan', project.dir, '--save', '--files')).code, 0)
+  await owner.sync()
+})
+after(async () => {
+  rmSync(project.root, { recursive: true, force: true })
+  await s.stop()
+})
+
+test('help and version work without signing in, unknown commands fail', async () => {
+  const env = { APP_TRACKER_HOME: join(project.root, 'nobody') }
+  const [help, version, bad, apps] = await Promise.all([cli(['--help'], env), cli(['--version'], env), cli(['nope'], env), cli(['apps'], env)])
+  assert.match(help.out, /scan \[folder\] --save/)
+  assert.match(version.out, /^\d+\.\d+\.\d+\n$/)
+  assert.deepEqual([bad.code, bad.err.trim()], [1, 'Unknown command "nope". Run with --help to see them all.'])
+  assert.equal(apps.code, 1)
+  assert.match(apps.err, /Not connected yet/)
+})
+
+test('login keeps the token private and never prints it', async () => {
+  const { env, token, login } = await signIn('private', { write: false, secrets: 'none' })
+  const file = join(env.APP_TRACKER_HOME, 'config.json')
+  assert.match(login.out, /1 apps, read-only, secrets: none/)
+  assert.ok(!(login.out + login.err).includes(token))
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.equal(statSync(env.APP_TRACKER_HOME).mode & 0o777, 0o700)
+})
+
+test('login refuses a wrong token and a server that is not there', async () => {
+  const env = { APP_TRACKER_HOME: join(project.root, 'wrong') }
+  const [shape, unknown, gone] = await Promise.all([
+    cli(['login', s.url], env, 'hello\n'),
+    cli(['login', s.url], env, `apptrk_${'0'.repeat(20)}_${'A'.repeat(43)}\n`),
+    cli(['login', 'http://127.0.0.1:9'], env, `apptrk_${'0'.repeat(20)}_${'A'.repeat(43)}\n`),
+  ])
+  assert.match(shape.err, /does not look like an App Tracker token/)
+  assert.match(unknown.err, /not valid/)
+  assert.match(gone.err, /Is the server running\?/)
+  assert.ok(!existsSync(join(env.APP_TRACKER_HOME, 'config.json')))
+})
+
+test('scan only looks unless told to save, and prints names but no values', async () => {
+  const other = fakeProject('lab')
+  try {
+    const look = await cli(['scan', other.root], { APP_TRACKER_HOME: join(project.root, 'nobody') })
+    assert.equal(look.code, 0, look.err)
+    for (const word of ['lab  Next.js', 'https://github.com/me/lab', 'Stripe', 'lab.dev', 'STRIPE_SECRET_KEY', 'android/upload.jks', 'Not set      RESEND_API_KEY', 'Nothing was saved']) assert.ok(look.out.includes(word), word)
+    for (const secret of [STRIPE, 'ghp_leak', 'KEYSTORE']) assert.ok(!look.out.includes(secret), secret)
+    assert.ok(!owner.data.apps.some((a) => a.name === 'lab'))
+  } finally {
+    rmSync(other.root, { recursive: true, force: true })
+  }
+})
+
+test('status and apps report what is saved', async () => {
+  const [status, apps] = await Promise.all([run('status'), run('apps')])
+  assert.match(status.out, /1 apps, can edit, secrets: use/)
+  assert.match(apps.out, /^shop\s+live\s+\$0\/mo$/m)
+  assert.match(apps.out, /^Total\s+\$0\/mo$/m)
+})
+
+test('env pull writes a private file, will not overwrite it, and push sends changes back', async () => {
+  const file = join(project.dir, '.env.copy')
+  assert.equal((await run('env', 'pull', 'shop', 'production', '-o', file)).code, 0)
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.ok(readFileSync(file, 'utf8').includes(`STRIPE_SECRET_KEY=${STRIPE}2`))
+  assert.match((await run('env', 'pull', 'shop', 'production', '-o', file)).err, /already exists/)
+  assert.equal((await run('env', 'pull', 'shop', 'production', '-o', file, '--overwrite')).code, 0)
+
+  writeFileSync(file, `STRIPE_SECRET_KEY=changed-value\nNEW_ONE="two words"\n`)
+  assert.equal((await run('env', 'push', 'shop', 'production', '-f', file)).out.trim(), '1 added, 1 changed, 0 the same, 0 removed')
+  assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).out.trim(), '0 added, 0 changed, 2 the same, 1 removed')
+})
+
+test('env pull refuses a file that git would commit', async () => {
+  const file = join(project.dir, 'settings.txt')
+  const r = await run('env', 'pull', 'shop', 'local', '-o', file)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /Git would commit/)
+  assert.ok(!existsSync(file))
+  // Ignored now, but already tracked: git would still commit it.
+  const tracked = join(project.dir, '.env.tracked')
+  writeFileSync(tracked, '')
+  execFileSync('git', ['-C', project.dir, 'add', '-f', '.env.tracked'])
+  assert.match((await run('env', 'pull', 'shop', 'local', '-o', tracked, '--overwrite')).err, /Git would commit/)
+})
+
+test('run passes the variables to the command and returns its exit code', async () => {
+  const show = await run('run', 'shop', 'local', '--', process.execPath, '-p', 'process.env.STRIPE_SECRET_KEY')
+  assert.equal(show.out.trim(), STRIPE)
+  assert.equal((await run('run', 'shop', 'local', '--', process.execPath, '-e', 'process.exit(7)')).code, 7)
+  assert.match((await run('run', 'shop', 'local')).err, /Say what to run/)
+})
+
+test('wrong names give a useful message', async () => {
+  const [app, env, none] = await Promise.all([run('env', 'pull', 'nope', 'local'), run('env', 'pull', 'shop', 'nope'), run('env', 'pull')])
+  assert.match(app.err, /No app called "nope"/)
+  assert.match(env.err, /shop has no environment called "nope"/)
+  assert.match(none.err, /Say which app and environment/)
+})
+
+test('a token without secrets can scan names but not values, and a revoked one stops working', async () => {
+  const limited = await signIn('limited', { write: true, secrets: 'none' })
+  assert.match((await limited.run('scan', project.dir, '--save')).out, /Skipped \.env values/)
+  const pull = await limited.run('env', 'pull', 'shop', 'local', '-o', join(project.dir, '.env.x'))
+  assert.match(pull.err, /cannot use secret values/)
+  const id = /_([0-9a-f]{20})_/.exec(limited.token)![1]!
+  await owner.api.json('DELETE', `/tokens/${id}`)
+  assert.match((await limited.run('status')).err, /may have been revoked/)
+})
+
+test('scanning a folder of several projects finds each one', async () => {
+  const root = join(project.root, 'many')
+  for (const n of ['one', 'two', 'group/three']) {
+    mkdirSync(join(root, n), { recursive: true })
+    writeFileSync(join(root, n, 'package.json'), '{}')
+  }
+  mkdirSync(join(root, 'node_modules/skip'), { recursive: true })
+  writeFileSync(join(root, 'node_modules/skip/package.json'), '{}')
+  assert.match((await run('scan', root)).out, /3 projects\. Nothing was saved/)
+  assert.match((await run('scan', join(root, 'node_modules'))).out, /1 project\./)
+})
