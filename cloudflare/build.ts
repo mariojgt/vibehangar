@@ -4,7 +4,7 @@
  */
 import { copyFileSync, cpSync, existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SECURITY_HEADERS } from '../server/http.ts'
+import { HSTS, SECURITY_HEADERS } from '../server/http.ts'
 
 const from = join(import.meta.dirname, '../dist')
 const to = join(import.meta.dirname, 'dist/public')
@@ -20,5 +20,5 @@ if (process.env.SITE !== '0') {
   cpSync(join(import.meta.dirname, '../site'), to, { recursive: true })
   copyFileSync(join(import.meta.dirname, '../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2'), join(to, 'site/archivo.woff2'))
 }
-writeFileSync(join(to, '_headers'), `/*\n${Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}\n`).join('')}\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/site/*\n  Cache-Control: public, max-age=86400\n\n# Other sites show this picture next to a link.\n/og/*\n  ! Cross-Origin-Resource-Policy\n  Cross-Origin-Resource-Policy: cross-origin\n`)
+writeFileSync(join(to, '_headers'), `/*\n${Object.entries({ ...SECURITY_HEADERS, ...HSTS }).map(([k, v]) => `  ${k}: ${v}\n`).join('')}\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/site/*\n  Cache-Control: public, max-age=86400\n\n# Other sites show this picture next to a link.\n/og/*\n  ! Cross-Origin-Resource-Policy\n  Cross-Origin-Resource-Policy: cross-origin\n`)
 console.log('Ready in cloudflare/dist/public')

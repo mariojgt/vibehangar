@@ -16,11 +16,11 @@
     "MAIL_FROM": "Vibehangar <no-reply@vibehangar.com>"
   },
 
-  // The web app. Only the paths below run our code. Everything else is a file, which is free.
+  // The web app. Our code sees every request first, so it can refuse the ones without encryption. Files that pages load are free.
   "assets": {
     "directory": "dist/public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/v/*"]
+    "run_worker_first": ["/*", "!/assets/*", "!/site/*"]
   },
 
   "durable_objects": {

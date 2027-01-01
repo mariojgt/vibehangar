@@ -179,7 +179,7 @@ Vibehangar was called App Tracker until version 0.4. Your vault, password, recov
 | `PORT` | `7420` | |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address to listen on |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Where the database is |
-| `PUBLIC_URL` | `http://localhost:7420` | Used in the first-start link |
+| `PUBLIC_URL` | `http://localhost:7420` | Used in the first-start link. With an `https://` address, browsers are also told to never open it without encryption |
 | `SETUP_CODE` | random | Code needed to create the vault |
 | `TRUST_PROXY` | off | Set to `1` behind a reverse proxy |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | | Serve HTTPS directly |

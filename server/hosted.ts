@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createApp } from './app.ts'
 import { FileDb } from './file-db.ts'
 import { HttpError, type Reply, type Req } from './http.ts'
-import { loadStatic, staticFile, toHandler } from './node.ts'
+import { loadStatic, staticFile, toHandler, type Front } from './node.ts'
 import { createRegistry, inVault, isName, noVault, type Signups } from './registry.ts'
 
 /**
@@ -11,11 +11,10 @@ import { createRegistry, inVault, isName, noVault, type Signups } from './regist
  * and is served by the same code as a private Vibehangar. Nobody here, the operator included, can read a vault.
  */
 
-export interface HostedOptions {
+export interface HostedOptions extends Front {
   dataDir: string
   webDir?: string
   cliFile?: string
-  trustProxy?: boolean
   signups: Signups
   maxBytes: number
 }
@@ -92,7 +91,7 @@ export function createHosted(o: HostedOptions) {
   }
 
   return {
-    handler: toHandler(handle, o.trustProxy), tidy,
+    handler: toHandler(handle, o), tidy,
     count: () => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM vaults')!.n,
     openCount: () => open.size,
     close: () => {

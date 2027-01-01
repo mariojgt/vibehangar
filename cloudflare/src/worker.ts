@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { prepareVault, SCHEMA, type Db, type SqlValue } from '../../server/db.ts'
-import { answer, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
+import { answer, HSTS, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
 import { mailer } from '../../server/mail.ts'
 import { createRegistry, inVault, isName, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
 import { createVaultApp } from '../../server/vault.ts'
@@ -197,20 +197,36 @@ export class RegistryObject extends DurableObject<Env> {
 
 // ---------------------------------------------------------------- every request starts here
 
+/** `wrangler dev` and the tests. */
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
+
+async function file(request: Request, env: Env, wanted: Request): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
+  const res = await env.ASSETS.fetch(wanted)
+  if (res.status === 404) throw new HttpError(404, 'Not found.')
+  return res
+}
+
 /** The web app for a vault. Its scripts come from the top of the site, where Cloudflare serves them for free and without this code. */
 async function page(request: Request, env: Env, url: URL, path: string): Promise<Response> {
-  if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, 'Not allowed.')
-  const res = await env.ASSETS.fetch(new Request(new URL(path === '/' ? '/login' : path, url.origin), { method: request.method, headers: path === '/' ? {} : request.headers }))
-  if (res.status === 404) throw new HttpError(404, 'Not found.')
+  const res = await file(request, env, new Request(new URL(path === '/' ? '/login' : path, url.origin), { method: request.method, headers: path === '/' ? {} : request.headers }))
   if (path !== '/' || request.method === 'HEAD') return res
   const html = (await res.text()).replaceAll('"./assets/', '"/assets/')
   return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
 }
 
+/** Anyone on the same network could read and change what is sent without encryption, so nothing is answered that way. */
+function insecure(request: Request, url: URL): Response {
+  if ((request.method !== 'GET' && request.method !== 'HEAD') || /^(\/v\/[^/]+)?\/api\//.test(url.pathname))
+    throw new HttpError(403, 'Use the https:// address. What you just sent was not encrypted, so replace the token or password you used.')
+  return new Response(null, { status: 301, headers: { Location: `https://${url.host}${url.pathname}${url.search}` } })
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
+  if (url.protocol === 'http:' && !LOCAL.test(url.hostname)) return insecure(request, url)
   const at = inVault(url.pathname)
-  if (!at) return url.pathname.startsWith('/api/') ? env.REGISTRY.getByName('registry').fetch(request) : page(request, env, url, url.pathname)
+  if (!at) return url.pathname.startsWith('/api/') ? env.REGISTRY.getByName('registry').fetch(request) : file(request, env, request)
   if (!at.rest) return new Response(null, { status: 308, headers: { Location: `/v/${at.name}/` } })
   if (!at.rest.startsWith('/api/')) return page(request, env, url, at.rest)
   if (!isName(at.name)) throw noVault()
@@ -225,7 +241,9 @@ export default {
       return { status: 200, headers: {} }
     })
     const out = res ? new Response(res.body, res) : toResponse(error)
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) out.headers.set(name, value)
+    for (const [name, value] of Object.entries({ ...SECURITY_HEADERS, ...HSTS }))
+      // Other sites show the pictures for shared links, so those keep their own rule.
+      if (name !== 'Cross-Origin-Resource-Policy' || !out.headers.has(name)) out.headers.set(name, value)
     return out
   },
 } satisfies ExportedHandler<Env>
