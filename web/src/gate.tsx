@@ -171,7 +171,7 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   if (known)
     return (
       <Frame title="Welcome back" intro={known.email}>
-        <Button look="primary" icon={LockKeyhole} className="w-full" onClick={() => location.assign(FRONT + known.path)}>Open my vault</Button>
+        <Button look="primary" icon={LockKeyhole} className="w-full" onClick={() => location.assign(`${FRONT}${vaultAt(known.path)}`)}>Open my vault</Button>
         <button type="button" className={LINK} onClick={() => (account.clear(), setKnown(null))}>Use another account</button>
       </Frame>
     )
