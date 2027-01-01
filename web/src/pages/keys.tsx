@@ -14,7 +14,7 @@ type Kind = 'all' | 'env' | 'files' | 'keys' | 'logins'
 const FIRST = 40
 
 /** One key of one app, with the environments it is saved in. */
-interface KeyRow {
+export interface KeyRow {
   id: string
   key: string
   app: Rec<App>
@@ -22,7 +22,7 @@ interface KeyRow {
   note?: string
   in: { env: Rec<Environment>; secret: Rec<Secret> }[]
 }
-function keyRows(d: Data, app: Map<string, Rec<App>>): KeyRow[] {
+export function keyRows(d: Data, app: Map<string, Rec<App>>): KeyRow[] {
   const env = new Map(d.environments.map((e) => [e.id, e]))
   const service = new Map(d.services.map((s) => [s.id, s]))
   const rows = new Map<string, KeyRow>()
@@ -41,7 +41,7 @@ function keyRows(d: Data, app: Map<string, Rec<App>>): KeyRow[] {
   return [...rows.values()].sort((a, b) => a.key.localeCompare(b.key) || a.app.name.localeCompare(b.app.name))
 }
 
-const Row = ({ icon, title, mono, sub, children }: { icon: ReactNode; title: string; mono?: boolean; sub: ReactNode; children: ReactNode }) => (
+export const Row = ({ icon, title, mono, sub, children }: { icon: ReactNode; title: string; mono?: boolean; sub: ReactNode; children: ReactNode }) => (
   <li className="flex min-h-[3.75rem] flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 pr-3 pl-5 last:border-0">
     {icon}
     <div className="min-w-[9rem] flex-1">
@@ -52,12 +52,43 @@ const Row = ({ icon, title, mono, sub, children }: { icon: ReactNode; title: str
   </li>
 )
 
+/** Keys with their environments: copy one, or show them all for two minutes. */
+export function KeyRows({ rows, withApp = true }: { rows: KeyRow[]; withApp?: boolean }) {
+  const [open, setOpen] = useShown()
+  const copyValue = (s: Rec<Secret>, where: string) => void act(async (v) => copy((await v.readSecrets([s.id])).get(s.id) ?? '', `${s.key} from ${where} copied`))
+  const toggle = async (r: KeyRow) => {
+    if (r.in.some((x) => open.has(x.secret.id))) return setOpen(new Map([...open].filter(([id]) => !r.in.some((x) => x.secret.id === id))))
+    try {
+      const got = await getVault().readSecrets(r.in.filter((x) => x.secret.hasSecret).map((x) => x.secret.id))
+      setOpen((m) => new Map([...m, ...r.in.map((x) => [x.secret.id, got.get(x.secret.id) ?? ''] as const)]))
+    } catch (e) {
+      toast(message(e), true)
+    }
+  }
+
+  return (
+    <ul>{rows.map((r) => {
+      const shown = r.in.some((x) => open.has(x.secret.id))
+      return (
+        <Row key={r.id} icon={r.service ? <ProviderIcon id={r.service} size={30} /> : <AppIcon app={r.app} size={30} />} title={r.key} mono sub={<>
+          {[withApp && r.app.name, r.note].filter(Boolean).join(', ')}
+          {shown && <span className="mt-1.5 mb-1 block space-y-1">{r.in.map((x) => <span key={x.secret.id} className="block text-ink"><span className="text-ink2">{x.env.name}: </span><code className="font-mono text-[0.94em] break-all whitespace-pre-wrap">{open.get(x.secret.id) || 'Empty'}</code></span>)}</span>}
+        </>}>
+          {r.in.map((x) => x.secret.hasSecret
+            ? <Button key={x.secret.id} small look="quiet" icon={Copy} aria-label={`Copy ${r.key} of ${r.app.name}, ${x.env.name}`} onClick={() => copyValue(x.secret, x.env.name)}>{x.env.name}</Button>
+            : <span key={x.secret.id} className="px-2.5 text-[0.9rem] text-ink3">{x.env.name} is empty</span>)}
+          <IconButton icon={shown ? EyeOff : Eye} label={`${shown ? 'Hide' : 'Show'} ${r.key} of ${r.app.name}`} onClick={() => void toggle(r)} />
+        </Row>
+      )
+    })}</ul>
+  )
+}
+
 export function KeysPage() {
   const d = useData()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<Kind>('all')
   const [appId, setAppId] = useState('')
-  const [open, setOpen] = useShown()
   const [every, setEvery] = useState(false)
 
   const all = useMemo(() => {
@@ -90,17 +121,6 @@ export function KeysPage() {
   const total = env.length + files.length + keys.length + logins.length
   const show = (k: Kind, n: number) => n > 0 && (kind === 'all' || kind === k)
   const shownKeys = every || kind === 'keys' ? keys : keys.slice(0, FIRST)
-
-  const copyValue = (s: Rec<Secret>, where: string) => void act(async (v) => copy((await v.readSecrets([s.id])).get(s.id) ?? '', `${s.key} from ${where} copied`))
-  const toggle = async (r: KeyRow) => {
-    if (r.in.some((x) => open.has(x.secret.id))) return setOpen(new Map([...open].filter(([id]) => !r.in.some((x) => x.secret.id === id))))
-    try {
-      const got = await getVault().readSecrets(r.in.filter((x) => x.secret.hasSecret).map((x) => x.secret.id))
-      setOpen((m) => new Map([...m, ...r.in.map((x) => [x.secret.id, got.get(x.secret.id) ?? ''] as const)]))
-    } catch (e) {
-      toast(message(e), true)
-    }
-  }
 
   const nothing = !d.secrets.length && !d.files.length && !all.logins.length
   return (
@@ -145,20 +165,7 @@ export function KeysPage() {
           ))}</ul></Card>}
 
           {show('keys', keys.length) && <Card title="Keys" flush>
-            <ul>{shownKeys.map(({ r }) => {
-              const shown = r.in.some((x) => open.has(x.secret.id))
-              return (
-                <Row key={r.id} icon={r.service ? <ProviderIcon id={r.service} size={30} /> : <AppIcon app={r.app} size={30} />} title={r.key} mono sub={<>
-                  {[r.app.name, r.note].filter(Boolean).join(', ')}
-                  {shown && <span className="mt-1.5 mb-1 block space-y-1">{r.in.map((x) => <span key={x.secret.id} className="block text-ink"><span className="text-ink2">{x.env.name}: </span><code className="font-mono text-[0.94em] break-all whitespace-pre-wrap">{open.get(x.secret.id) || 'Empty'}</code></span>)}</span>}
-                </>}>
-                  {r.in.map((x) => x.secret.hasSecret
-                    ? <Button key={x.secret.id} small look="quiet" icon={Copy} aria-label={`Copy ${r.key} of ${r.app.name}, ${x.env.name}`} onClick={() => copyValue(x.secret, x.env.name)}>{x.env.name}</Button>
-                    : <span key={x.secret.id} className="px-2.5 text-[0.9rem] text-ink3">{x.env.name} is empty</span>)}
-                  <IconButton icon={shown ? EyeOff : Eye} label={`${shown ? 'Hide' : 'Show'} ${r.key} of ${r.app.name}`} onClick={() => void toggle(r)} />
-                </Row>
-              )
-            })}</ul>
+            <KeyRows rows={shownKeys.map((x) => x.r)} />
             {shownKeys.length < keys.length && <div className="border-t border-line px-3 py-2"><Button look="quiet" small onClick={() => setEvery(true)}>Show all {keys.length} keys</Button></div>}
           </Card>}
 

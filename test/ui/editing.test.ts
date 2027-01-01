@@ -98,7 +98,7 @@ test('variables: paste, reveal, copy, change, bring back, delete and restore', a
   await p.getByText('The trash is empty').waitFor()
 })
 
-test('search finds a service by app and opens it with the keyboard', async () => {
+test('search answers a question and opens a service with the keyboard', async () => {
   await p.keyboard.press('ControlOrMeta+k')
   const ask = p.getByLabel(/^Find a key/)
   const first = p.getByRole('dialog', { name: 'Find anything' }).getByRole('listitem').first()
@@ -109,8 +109,7 @@ test('search finds a service by app and opens it with the keyboard', async () =>
   await first.getByText('Add Netlify').waitFor()
   await ask.fill('stripe tide')
   await p.keyboard.press('Enter')
-  await p.getByRole('dialog', { name: 'Edit service' }).waitFor()
-  await p.keyboard.press('Escape')
+  await p.getByRole('heading', { name: 'Stripe', exact: true }).waitFor()
 })
 
 test('the yearly chart names what renews in a month', async () => {
@@ -154,6 +153,25 @@ test('the log can be filtered and read further back', async () => {
   const before = await p.getByText(/read the value of/).count()
   await p.getByRole('button', { name: 'Show older' }).click()
   await p.waitForFunction((n) => document.body.innerText.split('read the value of').length - 1 > n, before)
+})
+
+test('the page of a service shows its login, its apps, its keys and its price', async () => {
+  await open(p, '/services')
+  await p.getByRole('link', { name: /^Supabase/ }).click()
+  await p.getByRole('heading', { name: 'Supabase', exact: true }).waitFor()
+  const part = (title: string) => p.locator('section').filter({ has: p.getByRole('heading', { name: title, exact: true }) })
+  assert.match(await part('Account').innerText(), /ana@example\.com[\s\S]*\$25 a month/)
+  assert.match(await part('Used by').innerText(), /Panela[\s\S]*Tidewatch[\s\S]*2 keys/)
+  const keys = part('Keys')
+  assert.equal(await keys.getByText('STRIPE').count(), 0)
+  await keys.getByRole('button', { name: 'Show SUPABASE_SERVICE_ROLE_KEY of Tidewatch' }).click()
+  await keys.getByText('production: ').waitFor()
+  await keys.getByRole('button', { name: 'Hide SUPABASE_SERVICE_ROLE_KEY of Tidewatch' }).click()
+  await p.getByRole('button', { name: 'Edit' }).click()
+  await p.getByRole('dialog', { name: 'Edit service' }).waitFor()
+  await p.keyboard.press('Escape')
+  await open(p, '/services/none')
+  await p.getByText('This service does not exist').waitFor()
 })
 
 test('nothing was logged as an error, and locking hides everything', async () => {

@@ -13,6 +13,7 @@ import { CostsPage } from './pages/money.tsx'
 import { NeedsPage } from './pages/needs.tsx'
 import { ReleasesPage } from './pages/releases.tsx'
 import { SecurityPage } from './pages/security.tsx'
+import { ServicePage } from './pages/service.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { go, lock, useData, useRoute } from './store.ts'
 import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
@@ -90,7 +91,7 @@ function view(r: string[]): ReactNode {
     case 'keys': return <KeysPage />
     case 'needs': return <NeedsPage />
     case 'map': return <MapPage />
-    case 'services': return <ServicesPage />
+    case 'services': return r[1] ? <ServicePage id={r[1]} /> : <ServicesPage />
     case 'domains': return <DomainsPage />
     case 'costs': return <CostsPage />
     case 'releases': return <ReleasesPage />
@@ -126,7 +127,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
       return {
         id: `${f.kind}-${f.id}-${f.title}`, title: f.title, sub: f.where, kind: FOUND[f.kind], mono: f.kind === 'key', link: f.kind === 'service' || f.kind === 'domain' ? safeUrl(f.url) : undefined,
         icon: f.kind === 'app' ? <AppIcon app={app!} size={30} /> : f.provider ? <ProviderIcon id={f.provider} size={30} /> : <Glyph icon={KIND_ICON[f.kind]} />,
-        open: () => (f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : edit(f.id)),
+        open: () => (f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : f.kind === 'service' ? go(`services/${f.id}`) : edit(f.id)),
       }
     }
     const pages = [...NAV, ...NAV2].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))

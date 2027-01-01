@@ -14,7 +14,7 @@ const STATUS: Record<AppStatus, { label: string; tone: 'plain' | 'good' | 'warn'
   idea: { label: 'Idea', tone: 'plain' }, building: { label: 'Building', tone: 'warn' }, live: { label: 'Live', tone: 'good' }, paused: { label: 'Paused', tone: 'plain' }, archived: { label: 'Archived', tone: 'plain' },
 }
 export const StatusTag = ({ status }: { status: AppStatus }) => <Tag tone={STATUS[status]?.tone}>{STATUS[status]?.label ?? status}</Tag>
-const INTERVAL = { month: 'a month', year: 'a year', usage: 'a month, estimated', once: 'once' }
+export const INTERVAL = { month: 'a month', year: 'a year', usage: 'a month, estimated', once: 'once' }
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 const AppIcons = ({ ids, d, except }: { ids: string[]; d: Data; except?: string }) => {
@@ -80,7 +80,7 @@ export function MapPage() {
   const colors = useMemo(() => new Map(d.apps.map((a) => [a.id, a.color])), [d])
   return (
     <Page title="Map" sub="Services on the right are shared by several apps, the ones on the left belong to one. Point at a box to see what depends on it." actions={graph.nodes.length > 0 && <Button onClick={() => void copy(toMermaid(graph), 'Diagram copied as Mermaid')}>Copy as Mermaid</Button>}>
-      {graph.nodes.length ? <Canvas graph={graph} height="h-[78vh]" appColors={colors} onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : edit(n.id))} /> : <Card><Empty title="Nothing to draw yet">Add an app and a service, and the map draws itself.</Empty></Card>}
+      {graph.nodes.length ? <Canvas graph={graph} height="h-[78vh]" appColors={colors} onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : d.services.some((s) => s.id === n.id) ? go(`services/${n.id}`) : edit(n.id))} /> : <Card><Empty title="Nothing to draw yet">Add an app and a service, and the map draws itself.</Empty></Card>}
     </Page>
   )
 }
@@ -93,12 +93,12 @@ export function ServiceRows({ list, d, hideApp }: { list: Rec<Service>[]; d: Dat
       const line = [s.purpose || (provider !== s.name ? provider : '') || CATEGORY_LABEL[s.category], s.account].filter(Boolean).join(', ')
       return (
         <li key={s.id} className="flex items-center border-b border-line pr-3 transition-colors last:border-0 hover:bg-ink/4">
-          <button type="button" onClick={() => edit(s.id)} className="grid min-w-0 flex-1 grid-cols-[auto_1fr_auto] items-center gap-x-4 py-3 pl-5 text-left md:grid-cols-[auto_minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)]">
+          <a href={`#/services/${s.id}`} className="grid min-w-0 flex-1 grid-cols-[auto_1fr_auto] items-center gap-x-4 py-3 pl-5 text-left md:grid-cols-[auto_minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)]">
             <ProviderIcon id={s.provider} size={34} />
             <span className="min-w-0"><span className="block truncate font-semibold">{s.name}</span><span className="block truncate text-[0.9rem] text-ink2">{line}</span></span>
             <span className="hidden md:block">{s.appIds.length ? <AppIcons ids={s.appIds} d={d} except={hideApp} /> : <Tag tone="warn">Not used</Tag>}</span>
             <span className="text-right tabular-nums">{s.cost?.amount ? <>{money(s.cost.amount, s.cost.currency)} <span className="text-ink2">{INTERVAL[s.cost.interval]}</span></> : <span className="text-ink3">No price</span>}</span>
-          </button>
+          </a>
           {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${s.name} dashboard`} title="Open dashboard" className="ml-3 grid size-9 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={18} /></a> : <span className="ml-3 size-9" />}
         </li>
       )
