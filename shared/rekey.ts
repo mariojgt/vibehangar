@@ -36,12 +36,15 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     if ((await box.open(sealed, context)) !== plain) throw new Error('This device made a mistake while encrypting. Nothing was changed.')
     return sealed
   }
+  /** Something damaged, which the old keys do not open either, moves along as it is. */
+  const opened = (box: Box, sealed: string, context: string) => box.open(sealed, context).catch(() => null)
   const renew = async (r: Row): Promise<[string, number, string, string | null]> => {
-    const secret = r.secret === null ? null : await from.secret.open(r.secret, `secret/${r.id}`)
-    const data = JSON.parse(await from.meta.open(r.meta, `meta/${r.id}`)) as { fp?: string }
+    const secret = r.secret === null ? null : await opened(from.secret, r.secret, `secret/${r.id}`)
+    let meta = await opened(from.meta, r.meta, `meta/${r.id}`)
     // The fingerprint that tells equal values apart is made with the secret key too.
-    if (data.fp) data.fp = secret === null ? undefined : await fingerprint(next.secret, secret)
-    return [r.id, r.rev, await again(to.meta, JSON.stringify(data), `meta/${r.id}`), secret === null ? null : await again(to.secret, secret, `secret/${r.id}`)]
+    const fp = meta && /"fp":"[\w-]{16}"/.exec(meta)
+    if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
+    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), secret === null ? r.secret : await again(to.secret, secret, `secret/${r.id}`)]
   }
 
   let finishing = false
@@ -57,8 +60,9 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
         step(rows.length)
       }
     for (const id of fileIds) {
-      const plain = await from.secret.openBytes(await api.getBytes(`/rekey/files/${id}`), `file/${id}`)
-      await api.putBytes(`/rekey/files/${id}`, await to.secret.sealBytes(plain, `file/${id}`))
+      const stored = await api.getBytes(`/rekey/files/${id}`)
+      const plain = await from.secret.openBytes(stored, `file/${id}`).catch(() => null)
+      await api.putBytes(`/rekey/files/${id}`, plain ? await to.secret.sealBytes(plain, `file/${id}`) : stored)
       step(20)
     }
     const recoveryKey = newRecoveryKey()

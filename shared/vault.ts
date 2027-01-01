@@ -1,5 +1,6 @@
-import { Api, type AiAccess, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
+import { Api, type AiAccess, type Revision, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
 import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
+import { mend } from './mend.ts'
 import { toData, type Data, type Entity, type Rec } from './model.ts'
 
 export type Change =
@@ -20,6 +21,8 @@ export class Vault {
   keys: VaultKeys
   scopes: Scopes
   records = new Map<string, Rec>()
+  /** Items these keys do not open, with their version. Only a program that saves nonsense makes them. */
+  unreadable = new Map<string, number>()
   /** The main switch for AI tools. Only the owner gets to see it. */
   ai: AiAccess = { on: true, until: null }
   /** Wrong passwords somebody tried since the owner last signed in. */
@@ -74,9 +77,12 @@ export class Vault {
     for (let more = true; more; ) {
       const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean; ai?: AiAccess }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
       const opened = await Promise.all(
-        res.records.map(async (w) => ({ w, data: w.deleted ? null : (JSON.parse(await this.metaBox.open(w.meta, `meta/${w.id}`)) as Entity) })),
+        // Each on its own, so that one damaged item does not keep the owner from all the others.
+        res.records.map(async (w) => ({ w, data: w.deleted ? null : await this.openMeta(w.id, w.meta).catch(() => undefined) })),
       )
       for (const { w, data } of opened) {
+        if (data === undefined) this.unreadable.set(w.id, w.rev)
+        else this.unreadable.delete(w.id)
         if (data) this.records.set(w.id, { ...data, id: w.id, rev: w.rev, updatedAt: w.updatedAt, hasSecret: w.hasSecret } as Rec)
         else this.records.delete(w.id)
       }
@@ -101,7 +107,7 @@ export class Vault {
     for (const c of changes) {
       if ('remove' in c) {
         ids.push(c.remove)
-        ops.push({ op: 'delete', id: c.remove, baseRev: this.records.get(c.remove)?.rev ?? 0 })
+        ops.push({ op: 'delete', id: c.remove, baseRev: this.records.get(c.remove)?.rev ?? this.unreadable.get(c.remove) ?? 0 })
         continue
       }
       const id = c.id ?? newId()
@@ -157,7 +163,12 @@ export class Vault {
     const out = new Map<string, string>()
     for (let i = 0; i < ids.length; i += 500) {
       const res = await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: ids.slice(i, i + 500) })
-      await Promise.all(Object.entries(res).map(async ([id, ct]) => out.set(id, await box.open(ct, `secret/${id}`))))
+      await Promise.all(Object.entries(res).map(async ([id, ct]) => {
+        const r = this.records.get(id)
+        out.set(id, await box.open(ct, `secret/${id}`).catch(() => {
+          throw new Error(`The value of ${r?.kind === 'secret' ? r.key : r?.kind === 'connection' ? r.name : 'one item'} is damaged. Open it in Vibehangar and bring back an earlier version.`)
+        }))
+      }))
     }
     return out
   }
@@ -172,7 +183,26 @@ export class Vault {
     return this.box.openBytes(await this.api.getBytes(`/files/${id}`), `file/${id}`)
   }
 
-  async openRevision(r: { recordId: string; meta: string }): Promise<Entity> {
-    return JSON.parse(await this.metaBox.open(r.meta, `meta/${r.recordId}`)) as Entity
+  private async openMeta(id: string, meta: string): Promise<Entity> {
+    return mend(JSON.parse(await this.metaBox.open(meta, `meta/${id}`)))
+  }
+  openRevision(r: { recordId: string; meta: string }): Promise<Entity> {
+    return this.openMeta(r.recordId, r.meta)
+  }
+
+  /** Brings back the last version that opens of every unreadable item. One that never opened goes to the trash. Only for the owner. */
+  async repair(): Promise<{ restored: number; removed: number }> {
+    const items: { id: string; rev: number }[] = []
+    const gone: Change[] = []
+    for (const id of this.unreadable.keys()) {
+      let good: Revision | undefined
+      for (const r of await this.api.json<Revision[]>('GET', `/revisions?id=${id}`)) if (!good && (await this.openRevision(r).catch(() => null))) good = r
+      if (good) items.push({ id, rev: good.rev })
+      else gone.push({ remove: id })
+    }
+    if (items.length) await this.api.json('POST', '/revisions/restore', { items })
+    await this.commit(gone)
+    await this.sync()
+    return { restored: items.length, removed: gone.length }
   }
 }
