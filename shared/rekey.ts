@@ -1,0 +1,82 @@
+import { ApiError } from './api.ts'
+import { fromPassword, getStatus } from './auth.ts'
+import { Box, fingerprint, hex, newRecoveryKey, newVaultKeys, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type WrappedKeys } from './crypto.ts'
+import type { Vault } from './vault.ts'
+
+interface Row {
+  n: number
+  id: string
+  rev: number
+  meta: string
+  secret: string | null
+}
+
+/**
+ * Gives a vault new encryption keys, for when somebody may have the old ones: a stolen token, or an old copy of the
+ * database together with an old password. Everything is encrypted again here, and the server swaps old and new in one
+ * step at the very end. Until then nothing has changed. Returns the new recovery key, since the old one stops working.
+ */
+export async function changeLocks(vault: Vault, password: string, progress: (done: number) => void = () => {}): Promise<string> {
+  const { api } = vault
+  const old = vault.keys
+  if (!old.secret) throw new Error('Only the owner can do this.')
+  const s = await getStatus(api.base)
+  const pw = await fromPassword(password, s.salt!, s.kdf!)
+  const { rows: total, fileIds } = await api.json<{ rows: number; fileIds: string[] }>('POST', '/rekey/start', { currentAuth: pw.auth })
+
+  const next = newVaultKeys()
+  const from = { meta: new Box(old.meta), secret: new Box(old.secret) }
+  const to = { meta: new Box(next.meta), secret: new Box(next.secret) }
+  let done = 0
+  const step = (n: number) => progress((done += n) / Math.max(1, total + fileIds.length * 20))
+
+  /** Opens what was just closed, because a mistake here could not be undone later. */
+  const again = async (box: Box, plain: string, context: string) => {
+    const sealed = await box.seal(plain, context)
+    if ((await box.open(sealed, context)) !== plain) throw new Error('This device made a mistake while encrypting. Nothing was changed.')
+    return sealed
+  }
+  const renew = async (r: Row): Promise<[string, number, string, string | null]> => {
+    const secret = r.secret === null ? null : await from.secret.open(r.secret, `secret/${r.id}`)
+    const data = JSON.parse(await from.meta.open(r.meta, `meta/${r.id}`)) as { fp?: string }
+    // The fingerprint that tells equal values apart is made with the secret key too.
+    if (data.fp) data.fp = secret === null ? undefined : await fingerprint(next.secret, secret)
+    return [r.id, r.rev, await again(to.meta, JSON.stringify(data), `meta/${r.id}`), secret === null ? null : await again(to.secret, secret, `secret/${r.id}`)]
+  }
+
+  let finishing = false
+  try {
+    for (const kind of ['records', 'revisions'])
+      for (let after = 0; ; ) {
+        const rows = await api.json<Row[]>('GET', `/rekey/${kind}?after=${after}`)
+        if (!rows.length) break
+        const ready = await Promise.all(rows.map(renew))
+        const { sha } = await api.json<{ sha: string }>('POST', `/rekey/${kind}`, { rows: ready.map(([id, rev, meta, secret]) => ({ id, rev, meta, secret })) })
+        if (sha !== hex(await crypto.subtle.digest('SHA-256', utf8(JSON.stringify(ready))))) throw new Error('Part of it did not arrive unchanged. Nothing was changed.')
+        after = rows.at(-1)!.n
+        step(rows.length)
+      }
+    for (const id of fileIds) {
+      const plain = await from.secret.openBytes(await api.getBytes(`/rekey/files/${id}`), `file/${id}`)
+      await api.putBytes(`/rekey/files/${id}`, await to.secret.sealBytes(plain, `file/${id}`))
+      step(20)
+    }
+    const recoveryKey = newRecoveryKey()
+    const rec = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
+    const passwordKeys = await wrapKeys(next, pw.wrapKey, 'password')
+    finishing = true
+    await api.json('POST', '/rekey/finish', { passwordKeys, recoveryKeys: await wrapKeys(next, rec.wrapKey, 'recovery'), recoveryAuth: rec.auth }).catch(async (e: unknown) => {
+      // When only the answer got lost, the vault has its new keys already. So ask, instead of guessing.
+      const now = await api.json<{ keys: WrappedKeys }>('GET', '/session').catch(() => null)
+      const keys = now && (await unwrapKeys(now.keys, pw.wrapKey, 'password').catch(() => null))
+      if (!keys || toB64(keys.meta) !== toB64(next.meta)) throw e
+    })
+    // Done. Whatever happens from here on, the owner must get to see the new recovery key.
+    await vault.useKeys(next).catch(() => {})
+    return recoveryKey
+  } catch (e) {
+    await api.json('POST', '/rekey/cancel').catch(() => {})
+    if (finishing && e instanceof ApiError && e.status === 0) throw new Error('The connection broke at the last step. Sign in again to see whether your vault has its new keys. Your password works either way.')
+    throw e
+  }
+}

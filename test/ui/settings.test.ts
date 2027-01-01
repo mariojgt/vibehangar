@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PASSWORD } from '../../scripts/demo-data.ts'
-import { createVault, unlock as signIn, unlockWithRecovery } from '../../shared/auth.ts'
+import { createToken, createVault, unlock as signIn, unlockWithRecovery } from '../../shared/auth.ts'
 import { TERMS_VERSION } from '../../shared/legal.ts'
+import { Vault } from '../../shared/vault.ts'
 import { open, startUi } from './browser.ts'
 
 test('settings: a new recovery key needs the password, other devices can be locked, and wrong passwords are reported', async () => {
@@ -37,6 +38,47 @@ test('settings: a new recovery key needs the password, other devices can be lock
     await p.getByRole('button', { name: 'Lock all other devices' }).click()
     await p.getByText('Locked everywhere else').waitFor()
     await assert.rejects(elsewhere.sync(), /Locked/)
+    assert.deepEqual(ui.problems.filter((x) => !x.includes('403')), [])
+  } finally {
+    await ui.stop()
+  }
+})
+
+test('the vault gets new encryption keys from the settings page, and the new recovery key cannot be missed', async () => {
+  const ui = await startUi()
+  try {
+    const { url } = await ui.server()
+    const { vault } = await createVault(url, 'test-code', PASSWORD)
+    const id = await vault.create({ kind: 'secret', appId: 'a', environmentId: 'e', key: 'K', order: 1, changedAt: 1 }, 'still the same')
+    const token = await createToken(vault, 'Agent', { write: true, secrets: 'use' }, null)
+    const p = await ui.page()
+    await p.goto(url)
+    await p.getByLabel('Master password').fill(PASSWORD)
+    await p.keyboard.press('Enter')
+    await open(p, '/settings')
+    await p.getByRole('button', { name: 'Change the encryption keys' }).click()
+    const box = p.getByRole('dialog')
+    await box.getByText('Your AI token stops working').waitFor()
+    await box.getByLabel('Master password').fill('not the password')
+    await box.getByRole('button', { name: 'Change the keys' }).click()
+    await p.getByText('The password is not right.').waitFor()
+    await box.getByLabel('Master password').fill(PASSWORD)
+    await box.getByRole('button', { name: 'Change the keys' }).click()
+    await box.getByText('Save your new recovery key').waitFor()
+
+    // Neither Escape nor a click next to it hides the key that is shown once.
+    for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
+    await p.mouse.click(5, 5)
+    const key = (await box.locator('code').innerText()).replace(/\s/g, '')
+    assert.ok(await box.getByRole('button', { name: 'Done' }).isDisabled())
+    await box.getByLabel('I saved it somewhere safe').check()
+    await box.getByRole('button', { name: 'Done' }).click()
+    await box.waitFor({ state: 'hidden' })
+
+    assert.equal((await (await unlockWithRecovery(url, key)).readSecrets([id])).get(id), 'still the same')
+    await assert.rejects(Vault.fromToken(url, token), /not valid/)
+    await open(p, '/activity')
+    await p.getByText('gave the vault new encryption keys').waitFor()
     assert.deepEqual(ui.problems.filter((x) => !x.includes('403')), [])
   } finally {
     await ui.stop()

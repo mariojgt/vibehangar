@@ -27,10 +27,12 @@ export function fromB64(s: string): Bytes {
   return out
 }
 
+export const hex = (b: ArrayBuffer | Bytes): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
+
 export const randomBytes = (n: number): Bytes => crypto.getRandomValues(new Uint8Array(n))
 
 export function newId(): string {
-  return Array.from(randomBytes(10), (b) => b.toString(16).padStart(2, '0')).join('')
+  return hex(randomBytes(10))
 }
 
 export async function hkdf(ikm: Bytes, info: string, length = 32): Promise<Bytes> {

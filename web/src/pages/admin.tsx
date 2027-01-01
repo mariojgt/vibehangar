@@ -1,4 +1,4 @@
-import { Download, LockKeyhole, RotateCcw } from 'lucide-react'
+import { Download, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { AiCard } from '../ai.tsx'
@@ -7,10 +7,11 @@ import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '
 import { CLIENTS } from '../../../shared/clients.ts'
 import type { Entity } from '../../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../../shared/password.ts'
+import { changeLocks } from '../../../shared/rekey.ts'
 import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
-import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, theme, toast, useData, type Theme } from '../store.ts'
+import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle } from '../ui.tsx'
 
@@ -232,6 +233,7 @@ export function SettingsPage() {
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working.</p>
             {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <NewRecoveryKey onMade={setRecovery} />}
           </Card>
+          <NewKeys onBackup={backup} />
           <Card title="Trash and history">
             <p className="mb-3 text-ink2">Deleted items and older versions stay, encrypted, so mistakes can be undone. Empty them to remove old values for good.</p>
             <ConfirmButton label="Empty trash and history" question="Deleted items, older versions and deleted files are removed for good. This cannot be undone." onConfirm={() => void act((v) => v.api.json('DELETE', '/revisions'), 'Trash and history emptied')} className="-ml-3" />
@@ -259,6 +261,70 @@ function NewRecoveryKey({ onMade }: { onMade: (key: string) => void }) {
       <Field label="Your password" hint="So nobody can do this on a computer you left open."><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
       <Button type="submit" busy={busy}>Create new recovery key</Button>
     </form>
+  )
+}
+
+/** For when somebody may have the old keys. */
+function NewKeys({ onBackup }: { onBackup: () => Promise<boolean> }) {
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [done, setDone] = useState<number | null>(null)
+  const [recovery, setRecovery] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
+  const busy = done !== null
+  useEffect(() => {
+    if (!busy) return
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener('beforeunload', stay)
+    return () => removeEventListener('beforeunload', stay)
+  }, [busy])
+  const close = () => {
+    setOpen(false)
+    setPassword('')
+    setRecovery(null)
+    setSaved(false)
+    reload()
+  }
+  const start = async () => {
+    setDone(0)
+    await act(async (v) => setRecovery(await changeLocks(v, password, (p) => (stillHere(), setDone(p)))))
+    setDone(null)
+  }
+  return (
+    <Card title="New encryption keys">
+      <p className="mb-3 text-ink2">For when someone may have got hold of an AI token or a copy of your vault. Your browser encrypts everything again, and whatever they have stops opening it.</p>
+      <Button icon={KeyRound} onClick={() => setOpen(true)}>Change the encryption keys</Button>
+      <Dialog kind="modal" open={open} onClose={close} stay={busy || (!!recovery && !saved)} title={recovery ? 'Your vault has new keys' : 'Change the encryption keys'}>
+        {recovery ? (
+          <>
+            <p className="mb-4 text-ink2">Save your new recovery key. The old one no longer works, and this one is shown once.</p>
+            <RecoveryKeyBox recoveryKey={recovery} />
+            <label className="mt-5 flex min-h-10 cursor-pointer items-center gap-2.5 font-medium"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-[18px] accent-(--c-accent)" />I saved it somewhere safe</label>
+            <p className="mt-3 text-ink2">Next, download a fresh backup and delete the old ones, because those still open with the old keys.{tokens?.length ? ' Then connect your AI tools again.' : ''}</p>
+            <div className="mt-5 flex justify-end gap-2"><Button icon={Download} onClick={() => void onBackup()}>Download backup</Button><Button look="primary" disabled={!saved} onClick={close}>Done</Button></div>
+          </>
+        ) : (
+          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void start())}>
+            <ul className="list-disc space-y-1.5 pl-5 text-ink2 marker:text-ink3">
+              <li>Your password stays the same.</li>
+              <li>You get a new recovery key. The old one stops working.</li>
+              <li>{tokens?.length ? `Your ${tokens.length === 1 ? 'AI token stops' : `${tokens.length} AI tokens stop`} working. Connect those tools again afterwards.` : 'AI tokens stop working. You have none.'}</li>
+              <li>Other devices have to sign in again.</li>
+            </ul>
+            <p className="rounded-xl bg-warn-soft px-4 py-3 text-[0.94rem]">This cannot take back what was already copied. If someone may have read a key, also replace it at the service it belongs to.</p>
+            <Field label="Master password"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required disabled={busy} /></Field>
+            {busy && (
+              <div role="status">
+                <div className="h-2 overflow-hidden rounded-full bg-ink/8"><svg aria-hidden width="100%" height="8"><rect width={`${Math.round(done * 100)}%`} height="8" rx="4" className="fill-accent transition-[width]" /></svg></div>
+                <p className="mt-2 text-[0.9rem] text-ink2">Encrypting everything again. Keep this page open. If it closes, nothing has changed.</p>
+              </div>
+            )}
+            <div className="flex justify-end gap-2"><Button look="quiet" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" look="primary" busy={busy}>Change the keys</Button></div>
+          </form>
+        )}
+      </Dialog>
+    </Card>
   )
 }
 

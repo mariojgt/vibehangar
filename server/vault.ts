@@ -6,6 +6,7 @@ import type { WrappedKeys } from '../shared/crypto.ts'
 import pkg from '../package.json' with { type: 'json' }
 import type { Db } from './db.ts'
 import { answer, bad, brake, HttpError, json, obj, readJson, sha, SMALL, type Reply, type Req } from './http.ts'
+import { createRekey } from './rekey.ts'
 
 export const VERSION = pkg.version
 const MB = 1024 * 1024
@@ -262,6 +263,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     return { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }, body: more ? parts() : row.data }
   }
 
+  const rekey = createRekey(db, { isBox, auth, wrapped, putFile, sendFile, audit, maxFile: MAX_FILE })
+
   function applyBatch(a: Actor, input: unknown) {
     canWrite(a)
     if (!Array.isArray(input) || !input.length || input.length > 5000) throw bad('Send between 1 and 5000 changes.')
@@ -355,6 +358,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
 
     const a = actorOf(req)
+    const reads = req.method === 'GET' || ['POST /logout', 'POST /secrets/read'].includes(route)
+    if (!reads && !req.path.startsWith('/api/rekey/') && rekey.active()) throw new HttpError(423, 'This vault is getting new keys right now. Try again in a few minutes.')
 
     if (route === 'GET /session') {
       const t = a.tokenId ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', a.tokenId) : undefined
@@ -537,6 +542,18 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       db.run('UPDATE vault SET recovery_hash = ?, recovery_keys = ?', sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
       audit('You', 'recovery.changed')
       return { ok: true }
+    }
+
+    if (req.path.startsWith('/api/rekey/')) {
+      if (route === 'POST /rekey/start') {
+        // Always, also after signing in with the recovery key: the new keys are locked with this password, so it must be the right one.
+        guard(ip)
+        if (!same(sha(auth((await readJson(req, SMALL)).currentAuth)), vault()!.password_hash)) {
+          failed(ip)
+          throw new HttpError(403, 'The password is not right.')
+        }
+      }
+      return rekey.handle(route, req, a.sessionId!)
     }
 
     if (route === 'DELETE /vault') {

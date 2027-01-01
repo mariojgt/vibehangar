@@ -105,7 +105,7 @@ console.log(vault.data.apps.map((app) => app.name))
 | `POST /batch` | can edit | Create, change and delete |
 | `POST /secrets/read` | secrets access | Secret slots by id. Logged. |
 | `GET`, `PUT /files/:id` | secrets access | Encrypted file contents. Reads are logged. |
-| `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/backup` | owner | |
+| `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/backup`, `/rekey` | owner | |
 
 A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. On Cloudflare there is also `POST /invites` for the operator. Each vault has the same API under `/v/<name>/api`.
 

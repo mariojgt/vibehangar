@@ -18,7 +18,7 @@ async function stretch(password: string, salt: string, k: KdfParams): Promise<By
   })
   return new Uint8Array(out)
 }
-const fromPassword = async (password: string, salt: string, k: KdfParams) => splitSecret(await stretch(password, salt, k), 'password')
+export const fromPassword = async (password: string, salt: string, k: KdfParams) => splitSecret(await stretch(password, salt, k), 'password')
 
 export const getStatus = (base = '') => new Api(base).json<Status>('GET', '/status')
 
