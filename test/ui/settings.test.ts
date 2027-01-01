@@ -35,3 +35,46 @@ test('settings: a new recovery key needs the password, other devices can be lock
     await ui.stop()
   }
 })
+
+test('the page cannot turn text into code or markup, and a broken link still opens it', async () => {
+  const ui = await startUi()
+  try {
+    const { url } = await ui.server()
+    await createVault(url, 'test-code', PASSWORD)
+    const p = await ui.page()
+    await p.goto(`${url}/#/%E0%A4%A`)
+    await p.getByLabel('Master password').fill(PASSWORD)
+    await p.keyboard.press('Enter')
+    await p.getByRole('heading', { name: 'Welcome' }).waitFor()
+    assert.deepEqual(ui.problems, [])
+    const tries = await p.evaluate(async () => {
+      // The browser lets the test itself use eval, but not what runs later.
+      await new Promise((r) => setTimeout(r, 10))
+      const out: Record<string, boolean> = {}
+      const blocked = (name: string, run: () => void) => {
+        try {
+          run()
+          out[name] = false
+        } catch {
+          out[name] = true
+        }
+      }
+      blocked('markup', () => (document.createElement('div').innerHTML = '<img src=x>'))
+      blocked('eval', () => void (0, eval)('1'))
+      blocked('script address', () => (document.createElement('script').src = 'https://example.com/x.js'))
+      blocked('an own exception', () => void (globalThis as unknown as { trustedTypes: { createPolicy(n: string, r: object): void } }).trustedTypes.createPolicy('mine', { createHTML: (x: string) => x }))
+      out['sending elsewhere'] = await fetch('https://example.com/').then(() => false, () => true)
+      return out
+    })
+    assert.deepEqual(tries, { markup: true, eval: true, 'script address': true, 'an own exception': true, 'sending elsewhere': true })
+
+    // An easy new password is refused before anything is sent.
+    await open(p, '/settings')
+    await p.getByLabel('Current password').fill(PASSWORD)
+    await p.getByLabel('New password').fill('pass' + 'word1234')
+    await p.getByRole('button', { name: 'Change password' }).click()
+    await p.getByText('That is easy to guess').waitFor()
+  } finally {
+    await ui.stop()
+  }
+})

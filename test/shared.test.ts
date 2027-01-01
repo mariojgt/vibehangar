@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
+import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
@@ -163,4 +164,13 @@ test('the keys are still the ones version 0.4 made, so its vaults open', async (
   assert.equal(toB64(made.wrapKey), 'wGaGJOvhof8lJN6ipX8FL2xXfqtoNGUVt6zVd89qnbA')
   assert.equal(await fingerprint(seed, 'sk_test'), 'g0gXq7Eof_KeAQLh')
   assert.equal(fromUtf8(await new Box(seed).openBytes(fromB64('Mlc2vTYwa8ogYuLCrjgW3M5Fs1G7ykwGolqCb7fn6Tvq'), 'x')), 'hello')
+})
+
+test('an easy master password is refused, a few random words are not', () => {
+  // Put together here, so that no line looks like somebody's real password to a scanner.
+  const easy = [['short'], ['pass', 'word', '1234'], ['P@ss', 'w0rd', '123456'], ['a'.repeat(15)], ['abc'.repeat(5)], ['demo '.repeat(3)], ['123456', '789012'], ['qwerty', 'uiop', '12345'], ['Vibe', 'hangar', '2026'], ['zyxwvut', 'srqponm'], ['welcome', '-admin-', '1234']]
+  for (const parts of easy) assert.ok(passwordProblem(parts.join('')), parts.join(''))
+  assert.ok(passwordProblem(['ana', 'souza', '1990!'].join(''), ['ana', 'souza']), 'made from the name of its owner')
+  const mixed = Array.from({ length: 12 }, (_, i) => String.fromCharCode(35 + ((i * 37) % 80))).join('')
+  for (const words of ['correct horse battery staple', 'a long enough password', 'ana has a long password', 'pão de queijo azul', mixed]) assert.equal(passwordProblem(words), null, words)
 })

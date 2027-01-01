@@ -154,7 +154,15 @@ export const theme = {
 media.addEventListener('change', theme.apply)
 
 // ---- hash router
-const readRoute = () => decodeURI(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean)
+const readRoute = () => {
+  const path = location.hash.replace(/^#\/?/, '')
+  try {
+    return decodeURI(path).split('/').filter(Boolean)
+  } catch {
+    // A link that was cut off in the middle of a letter.
+    return []
+  }
+}
 let route = readRoute()
 addEventListener('hashchange', () => {
   route = readRoute()

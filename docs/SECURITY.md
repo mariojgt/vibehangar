@@ -66,6 +66,9 @@ With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and
 - A stolen write token planting code on your computer: saved file names cannot lead out of the project, and `vibehangar run` leaves out variables that make programs load other code
 - Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
+- Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server and the services you can connect
+- An easy master password, which is refused when you choose it
+- Values left on the screen, which hide again after 2 minutes
 - Mistakes, also by an AI tool: deleted and overwritten items can be restored, and only the owner can empty the trash and the history
 
 ## What it does not protect against
