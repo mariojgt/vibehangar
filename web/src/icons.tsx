@@ -6,6 +6,17 @@ import {
   siPostgresql, siPosthog, siPusher, siRailway, siRedis, siRender, siReplicate, siResend, siSentry, siSpotify, siSquarespace, siStripe, siSupabase, siTailscale, siTelegram,
   siClaude, siCline, siCursor, siGithubcopilot, siJetbrains, siLmstudio, siModelcontextprotocol, siOpencode, siWindsurf, siZedindustries,
   siTurso, siUmami, siUpstash, siVercel, siVimeo, siYoutube,
+  siAdonisjs, siAdyen, siAgora, siAirtable, siAkamai, siAlpinedotjs, siAngular, siAppwrite, siAstro, siBabylondotjs, siBetterauth, siBevy, siBitbucket, siBluesky,
+  siBootstrap, siBraintree, siBun, siCaldotcom, siCalendly, siCapacitor, siChakraui, siCircleci, siClickhouse, siCockroachlabs, siCodecov, siCodeigniter, siCoinbase,
+  siContentful, siCplusplus, siDeepgram, siDeepseek, siDeno, siDirectus, siDjango, siDocker, siDocusaurus, siDrizzle, siDropbox, siElasticsearch, siElectron, siEleventy,
+  siElixir, siExpress, siFastapi, siFastify, siFilament, siFlask, siFlutter, siGandi, siGatsby, siGhost, siGiphy, siGo, siGodotengine, siGrafana, siGraphql,
+  siGumroad, siHasura, siHoneybadger, siHono, siHostinger, siHotjar, siHtmx, siHubspot, siHugo, siInertia, siIntercom, siIonic, siIonos, siItchdotio, siJekyll, siKeycloak,
+  siKit, siKlarna, siKoa, siKotlin, siLangchain, siLit, siLivekit, siLivewire, siLoops, siMariadb, siMedusa, siMinio, siMixpanel, siMui, siN8n, siNestjs, siNewrelic,
+  siNextdotjs, siNpm, siNuxt, siNx, siOkta, siOllama, siOpenjdk, siPagerduty, siPayloadcms, siPexels, siPhoenixframework, siPhp, siPlausibleanalytics, siPocketbase,
+  siPreact, siPrisma, siPython, siQdrant, siQwik, siRabbitmq, siRazorpay, siReact, siReactrouter, siReddit, siRemix, siRevenuecat, siRollbar, siRuby, siRubyonrails,
+  siRust, siSanity, siScaleway, siShadcnui, siShopify, siSnyk, siSolid, siSpringboot, siSquare, siSteam, siStoryblok, siStrapi, siStreamlit, siSvelte, siSwift, siSymfony,
+  siTailwindcss, siTanstack, siTauri, siTemporal, siThreedotjs, siTiktok, siTrpc, siTurborepo, siTwitch, siTypeform, siTypescript, siUnity, siUnsplash, siVault, siVite,
+  siVitepress, siVuedotjs, siVultr, siWasabi, siWhatsapp, siWordpress, siX, siZapier, siZendesk,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
@@ -23,6 +34,33 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   portainer: siPortainer, postgresql: siPostgresql, posthog: siPosthog, pusher: siPusher, railway: siRailway, redis: siRedis, render: siRender, replicate: siReplicate,
   resend: siResend, sentry: siSentry, spotify: siSpotify, squarespace: siSquarespace, stripe: siStripe, supabase: siSupabase, tailscale: siTailscale,
   telegram: siTelegram, turso: siTurso, umami: siUmami, upstash: siUpstash, vercel: siVercel, vimeo: siVimeo, youtube: siYoutube,
+  revenuecat: siRevenuecat, shopify: siShopify, gumroad: siGumroad, adyen: siAdyen, klarna: siKlarna, braintree: siBraintree, razorpay: siRazorpay, square: siSquare,
+  coinbase: siCoinbase, loops: siLoops, kit: siKit, deepseek: siDeepseek, ollama: siOllama, deepgram: siDeepgram, langsmith: siLangchain, scaleway: siScaleway,
+  vultr: siVultr, linode: siAkamai, hostinger: siHostinger, steam: siSteam, itchio: siItchdotio, grafana: siGrafana, 'new-relic': siNewrelic, rollbar: siRollbar,
+  honeybadger: siHoneybadger, pagerduty: siPagerduty, plausible: siPlausibleanalytics, mixpanel: siMixpanel, hotjar: siHotjar, okta: siOkta, keycloak: siKeycloak,
+  vault: siVault, appwrite: siAppwrite, pocketbase: siPocketbase, cockroachdb: siCockroachlabs, prisma: siPrisma, hasura: siHasura, clickhouse: siClickhouse,
+  elastic: siElasticsearch, qdrant: siQdrant, mariadb: siMariadb, sanity: siSanity, contentful: siContentful, storyblok: siStoryblok, strapi: siStrapi,
+  directus: siDirectus, wordpress: siWordpress, temporal: siTemporal, rabbitmq: siRabbitmq, whatsapp: siWhatsapp, intercom: siIntercom, zendesk: siZendesk,
+  hubspot: siHubspot, x: siX, tiktok: siTiktok, reddit: siReddit, bluesky: siBluesky, twitch: siTwitch, livekit: siLivekit, agora: siAgora, unsplash: siUnsplash,
+  pexels: siPexels, giphy: siGiphy, wasabi: siWasabi, minio: siMinio, dropbox: siDropbox, bitbucket: siBitbucket, npm: siNpm, 'docker-hub': siDocker, codecov: siCodecov,
+  snyk: siSnyk, circleci: siCircleci, ionos: siIonos, gandi: siGandi, airtable: siAirtable, zapier: siZapier, n8n: siN8n, calendly: siCalendly, 'cal-com': siCaldotcom,
+  typeform: siTypeform,
+}
+
+/** By the names in shared/frameworks.ts. */
+const FRAMEWORK: Record<string, { path: string; hex: string }> = {
+  'Next.js': siNextdotjs, Nuxt: siNuxt, SvelteKit: siSvelte, Astro: siAstro, Remix: siRemix, 'React Router': siReactrouter, 'TanStack Start': siTanstack,
+  Gatsby: siGatsby, Qwik: siQwik, Angular: siAngular, Docusaurus: siDocusaurus, VitePress: siVitepress, Eleventy: siEleventy, Hugo: siHugo, Jekyll: siJekyll,
+  Expo: siExpo, 'React Native': siReact, Ionic: siIonic, Capacitor: siCapacitor, Flutter: siFlutter, Tauri: siTauri, Electron: siElectron, Kotlin: siKotlin,
+  Swift: siSwift, React: siReact, Vue: siVuedotjs, Svelte: siSvelte, Solid: siSolid, Preact: siPreact, Lit: siLit, 'Alpine.js': siAlpinedotjs, htmx: siHtmx,
+  Laravel: siLaravel, Inertia: siInertia, Filament: siFilament, Livewire: siLivewire, Symfony: siSymfony, CodeIgniter: siCodeigniter, WordPress: siWordpress,
+  NestJS: siNestjs, Express: siExpress, Fastify: siFastify, Hono: siHono, Koa: siKoa, AdonisJS: siAdonisjs, Django: siDjango, FastAPI: siFastapi, Flask: siFlask,
+  Streamlit: siStreamlit, Rails: siRubyonrails, Phoenix: siPhoenixframework, 'Spring Boot': siSpringboot, Payload: siPayloadcms,
+  Strapi: siStrapi, Sanity: siSanity, Medusa: siMedusa, Ghost: siGhost, 'Three.js': siThreedotjs, 'Babylon.js': siBabylondotjs, Bevy: siBevy, Godot: siGodotengine,
+  Unity: siUnity, Prisma: siPrisma, Drizzle: siDrizzle, tRPC: siTrpc, GraphQL: siGraphql, 'Better Auth': siBetterauth, 'AI SDK': siVercel, LangChain: siLangchain,
+  MCP: siModelcontextprotocol, Tailwind: siTailwindcss, 'shadcn/ui': siShadcnui, MUI: siMui, 'Chakra UI': siChakraui, Bootstrap: siBootstrap, TypeScript: siTypescript,
+  Python: siPython, PHP: siPhp, Ruby: siRuby, Go: siGo, Rust: siRust, Elixir: siElixir, Java: siOpenjdk, 'C/C++': siCplusplus, Deno: siDeno, Bun: siBun,
+  Turborepo: siTurborepo, Nx: siNx, Vite: siVite, Docker: siDocker,
 }
 
 /** The provider's own color, for cables. */
@@ -78,5 +116,19 @@ export function AiIcon({ id, name, size = 28 }: { id: string; name: string; size
     <Tile size={size} color={icon ? `#${icon.hex}` : '#3d4742'}>
       {icon ? <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} fill="currentColor"><path d={icon.path} /></svg> : name[0]}
     </Tile>
+  )
+}
+
+/** What an app is built with, as small logos with their names. */
+export function Stack({ names, max = 99 }: { names: string[]; max?: number }) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {names.slice(0, max).map((n) => (
+        <span key={n} className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-surface/70 px-2 text-[0.87rem] font-medium whitespace-nowrap text-ink2 shadow-card">
+          {FRAMEWORK[n] && <svg aria-hidden viewBox="0 0 24 24" width={14} height={14} fill="currentColor"><path d={FRAMEWORK[n].path} /></svg>}{n}
+        </span>
+      ))}
+      {names.length > max && <span className="inline-flex h-7 items-center px-1 text-[0.87rem] text-ink3">+{names.length - max}</span>}
+    </span>
   )
 }
