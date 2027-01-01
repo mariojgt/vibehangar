@@ -1,7 +1,7 @@
-import { Activity, Bot, Boxes, CreditCard, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
-import { edit, Editor } from './editor.tsx'
+import { create, edit, Editor } from './editor.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { AccountsPage } from './pages/accounts.tsx'
 import { ActivityPage, ConnectPage, SettingsPage } from './pages/admin.tsx'
@@ -15,7 +15,9 @@ import { ReleasesPage } from './pages/releases.tsx'
 import { SecurityPage } from './pages/security.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { go, lock, useData, useRoute } from './store.ts'
+import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
+import { safeUrl } from '../../shared/model.ts'
 import { Legal, NewTerms } from './terms.tsx'
 import { cx, Dialog, IconButton, Page } from './ui.tsx'
 
@@ -58,7 +60,7 @@ export default function Shell() {
       </header>
       <aside data-theme="dark" className={cx('rail w-full shrink-0 flex-col gap-0.5 p-3 max-md:max-h-[calc(100dvh-3.5rem)] max-md:overflow-y-auto md:flex md:w-[236px]', menu ? 'flex' : 'hidden')}>
         <div className="mb-3 hidden px-2 pt-2 md:block"><Brand /></div>
-        <button type="button" onClick={() => setSearch(true)} className="mb-3 hidden h-10 items-center gap-2.5 shrink-0 rounded-lg bg-surface px-3 text-ink2 transition-colors hover:text-ink md:flex"><Search size={16} />Search<kbd className="ml-auto font-sans text-[0.82rem]">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
+        <button type="button" onClick={() => setSearch(true)} className="mb-3 hidden h-10 items-center gap-2.5 shrink-0 rounded-lg bg-surface px-3 text-ink2 transition-colors hover:text-ink md:flex"><Search size={16} />Find anything<kbd className="ml-auto font-sans text-[0.82rem]">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <nav aria-label="Main" className="contents">
           {NAV.map(item)}
           <div className="my-2 border-t border-line" />
@@ -103,32 +105,35 @@ function view(r: string[]): ReactNode {
   }
 }
 
-interface Hit { id: string; title: string; sub: string; icon: ReactNode; open: () => void }
+interface Hit { id: string; title: string; sub: string; kind: string; mono?: boolean; icon: ReactNode; open: () => void; link?: string }
+const KIND_ICON: Record<FoundKind, LucideIcon> = { app: Boxes, service: Wrench, env: FileText, key: KeyRound, file: FileKey, domain: Globe, repo: FolderGit2, account: Plug, task: ListChecks }
+const Glyph = ({ icon: Icon }: { icon: LucideIcon }) => <span className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><Icon size={17} /></span>
+
 function SearchBox({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <Dialog kind="modal" className="palette" open={open} onClose={onClose} title="Search">{open && <SearchPanel onClose={onClose} />}</Dialog>
+  return <Dialog kind="modal" className="palette" open={open} onClose={onClose} title="Find anything">{open && <SearchPanel onClose={onClose} />}</Dialog>
 }
 function SearchPanel({ onClose }: { onClose: () => void }) {
   const d = useData()
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const list = useRef<HTMLUListElement>(null)
-  const all = useMemo((): (Hit & { text: string })[] => {
-    const app = new Map(d.apps.map((a) => [a.id, a]))
-    const env = new Map(d.environments.map((e) => [e.id, e]))
-    const blank = <span className="size-[26px]" />
-    const rows = [
-      ...d.apps.map((a) => ({ id: a.id, title: a.name, sub: a.description ?? 'App', icon: <AppIcon app={a} size={26} />, open: () => go(`apps/${a.slug}`) })),
-      ...d.services.map((s) => ({ id: s.id, title: s.name, sub: [s.account, s.appIds.map((x) => app.get(x)?.name).join(', ')].filter(Boolean).join(', ') || 'Service', icon: <ProviderIcon id={s.provider} size={26} />, open: () => edit(s.id) })),
-      ...d.domains.map((x) => ({ id: x.id, title: x.name, sub: 'Domain', icon: blank, open: () => edit(x.id) })),
-      ...d.secrets.map((s) => ({ id: s.id, title: s.key, sub: `Variable in ${app.get(s.appId)?.name}, ${env.get(s.environmentId)?.name}`, icon: blank, open: () => go(`apps/${app.get(s.appId)?.slug}/variables`) })),
-      ...d.files.map((f) => ({ id: f.id, title: f.name, sub: `File in ${app.get(f.appId)?.name}`, icon: blank, open: () => go(`apps/${app.get(f.appId)?.slug}/files`) })),
-      ...d.tasks.filter((t) => !t.done).map((t) => ({ id: t.id, title: t.title, sub: `Task in ${app.get(t.appId)?.name}`, icon: blank, open: () => edit(t.id) })),
-      ...[...NAV, ...NAV2].map(([path, label, Icon]) => ({ id: `page-${path}`, title: label, sub: 'Page', icon: <span className="grid size-[26px] place-items-center text-ink2"><Icon size={18} /></span>, open: () => go(path) })),
-    ]
-    return rows.map((r) => ({ ...r, text: `${r.title} ${r.sub}`.toLowerCase() }))
-  }, [d])
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const hits = all.filter((h) => words.every((w) => h.text.includes(w))).slice(0, 30)
+  const all = useMemo(() => findable(d), [d])
+  const hits = useMemo((): Hit[] => {
+    const tabs: Partial<Record<FoundKind, string>> = { env: 'variables', key: 'variables', file: 'files' }
+    const show = (f: Found): Hit => {
+      const app = f.apps[0]
+      const tab = tabs[f.kind]
+      return {
+        id: `${f.kind}-${f.id}-${f.title}`, title: f.title, sub: f.where, kind: FOUND[f.kind], mono: f.kind === 'key', link: f.kind === 'service' || f.kind === 'domain' ? safeUrl(f.url) : undefined,
+        icon: f.kind === 'app' ? <AppIcon app={app!} size={30} /> : f.provider ? <ProviderIcon id={f.provider} size={30} /> : <Glyph icon={KIND_ICON[f.kind]} />,
+        open: () => (f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : edit(f.id)),
+      }
+    }
+    const pages = [...NAV, ...NAV2].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))
+    if (!q.trim()) return [...all.filter((f) => f.kind === 'app').map(show), ...pages]
+    const add = findNew(q, d).map((p): Hit => ({ id: `new-${p.id}`, title: `Add ${p.name}`, sub: 'Not in your vault yet', kind: 'New service', icon: <ProviderIcon id={p.id} size={30} />, link: p.dashboard, open: () => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard }) }))
+    return [...find(all, q, 40).map(show), ...pages, ...add]
+  }, [all, q, d])
   const pick = (h?: Hit) => h && (onClose(), h.open())
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would call as a cleanup.
@@ -138,8 +143,8 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
     <>
       <input
         autoFocus
-        aria-label="Search apps, services, domains and variable names"
-        placeholder="App, service, login, domain or variable name"
+        aria-label="Find a key, login, file, domain, service or app"
+        placeholder="Where is my…  key, login, file, domain, app"
         value={q}
         onChange={(e) => (setQ(e.target.value), setAt(0))}
         onKeyDown={(e) => {
@@ -152,7 +157,14 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
       />
       <ul ref={list} className="-mx-2 mt-2 h-[340px] overflow-y-auto">
         {hits.map((h, i) => (
-          <li key={h.id}><button type="button" onPointerMove={() => setAt(i)} onClick={() => pick(h)} className={cx('flex h-12 w-full items-center gap-3 rounded-lg px-2 text-left', i === at && 'bg-ink/6')}>{h.icon}<span className="min-w-0"><span className="block truncate leading-tight font-medium">{h.title}</span><span className="block truncate text-[0.87rem] leading-tight text-ink2">{h.sub}</span></span></button></li>
+          <li key={h.id} onPointerMove={() => setAt(i)} className={cx('flex items-center rounded-lg pr-1.5', i === at && 'bg-ink/6')}>
+            <button type="button" onClick={() => pick(h)} className="flex h-[3.25rem] min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left">
+              {h.icon}
+              <span className="min-w-0 flex-1"><span className={cx('block truncate leading-snug', h.mono ? 'font-mono text-[0.92rem]' : 'font-medium')}>{h.title}</span><span className="block truncate text-[0.87rem] leading-snug text-ink2">{h.sub}</span></span>
+              {h.kind !== h.sub && <span className="hidden shrink-0 text-[0.85rem] text-ink3 sm:block">{h.kind}</span>}
+            </button>
+            {h.link && <a href={h.link} target="_blank" rel="noreferrer noopener" aria-label={`Open ${h.title.replace(/^Add /, '')} in a new tab`} title="Open in a new tab" className="grid size-10 shrink-0 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={17} /></a>}
+          </li>
         ))}
         {!hits.length && <li className="px-2 py-8 text-center text-ink2">{all.length ? `Nothing matches "${q}".` : 'Nothing saved yet.'}</li>}
       </ul>

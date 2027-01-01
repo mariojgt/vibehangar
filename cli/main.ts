@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv } from '../shared/dotenv.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
+import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER } from '../shared/providers.ts'
 import { appLive } from '../shared/live.ts'
 import { appMonthly, costReport, money } from '../shared/report.ts'
@@ -37,6 +38,7 @@ const HELP = `Vibehangar ${VERSION}
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
+  find <words>                    Where something is: a key, login, file, domain or app
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
   live                            Releases, builds, alerts and errors of each app
   mcp                             Start the MCP server. AI tools do this themselves
@@ -153,6 +155,15 @@ async function main(argv: string[]): Promise<void> {
       const r = costReport(data)
       for (const a of data.apps) say(`${a.name.padEnd(28)} ${a.status.padEnd(10)} ${money(appMonthly(r, a.id), r.currency).padStart(10)}/mo`)
       return say(`${'Total'.padEnd(39)} ${money(r.monthly, r.currency).padStart(10)}/mo`)
+    }
+
+    case 'find': {
+      const query = p.slice(1).join(' ')
+      if (!query) throw new Error('Say what to look for, e.g. vibehangar find stripe')
+      const hits = find(findable((await connect()).data), query, 20)
+      if (!hits.length) return say(`Nothing matches "${query}".`)
+      for (const f of hits) say(`${FOUND[f.kind].padEnd(10)} ${f.title}\n${' '.repeat(11)}${[f.where, f.path && !f.where.includes(f.path) && f.path, f.url && !f.where.includes(f.url.replace(/^https?:\/\//, '')) && f.url].filter(Boolean).join(', ')}`)
+      return
     }
 
     case 'sync': {

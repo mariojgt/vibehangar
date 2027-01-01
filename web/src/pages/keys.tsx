@@ -1,7 +1,8 @@
 import { ArrowUpRight, Copy, Download, Eye, EyeOff, Search } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { formatDotenv } from '../../../shared/dotenv.ts'
-import { ENV_TYPES, safeUrl, type App, type Data, type Environment, type Rec, type Secret } from '../../../shared/model.ts'
+import { byType, wordsOf } from '../../../shared/find.ts'
+import { safeUrl, type App, type Data, type Environment, type Rec, type Secret } from '../../../shared/model.ts'
 import { readVariables, renderDotenv, variables } from '../../../shared/ops.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
@@ -11,9 +12,6 @@ import { Button, Card, copy, cx, download, Empty, IconButton, Page, Segmented, S
 
 type Kind = 'all' | 'env' | 'files' | 'keys' | 'logins'
 const FIRST = 40
-
-/** Local, staging, production: the same order everywhere. */
-const byType = (a: Environment, b: Environment) => ENV_TYPES.indexOf(a.type) - ENV_TYPES.indexOf(b.type) || a.name.localeCompare(b.name)
 
 /** One key of one app, with the environments it is saved in. */
 interface KeyRow {
@@ -83,7 +81,7 @@ export function KeysPage() {
     }
   }, [d])
 
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const words = wordsOf(q)
   const fits = (x: { text: string }) => words.every((w) => x.text.includes(w))
   const env = all.env.filter((x) => fits(x) && (!appId || x.a.id === appId))
   const files = all.files.filter((x) => fits(x) && (!appId || x.a.id === appId))
