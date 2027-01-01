@@ -3,8 +3,8 @@ import { ApiError } from '../../shared/api.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 
-/** Where this vault is served: empty for a private server, /v/<name> on a hosted one. */
-export const BASE = location.pathname.replace(/\/[^/]*$/, '')
+/** Where this vault is served: empty for a private server, /v/<name> on a hosted one. Never starts with two slashes, which would be another site. */
+export const BASE = location.pathname.replace(/^\/+/, '/').replace(/\/[^/]*$/, '')
 
 /** The top of a hosted server, where people sign in. */
 export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
