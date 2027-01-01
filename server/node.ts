@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join, relative, sep } from 'node:path'
-import { answer, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from './http.ts'
+import { answer, HSTS, HttpError, SECURITY_HEADERS, tooBig, type Reply, type Req } from './http.ts'
 
 /** The part that only exists on a normal server: Node's requests, and the web app's files on disk. */
 
@@ -42,7 +42,14 @@ async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
-export function toHandler(run: (req: Req) => Promise<Reply> | Reply, trustProxy?: boolean) {
+export interface Front {
+  /** Believe the last address in X-Forwarded-For. */
+  trustProxy?: boolean
+  /** People reach this server at an https:// address. */
+  https?: boolean
+}
+export function toHandler(run: (req: Req) => Promise<Reply> | Reply, { trustProxy, https }: Front) {
+  const always = { ...SECURITY_HEADERS, ...(https && HSTS) }
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const r = await answer(() => {
       const url = new URL(req.url ?? '/', 'http://localhost')
@@ -53,7 +60,7 @@ export function toHandler(run: (req: Req) => Promise<Reply> | Reply, trustProxy?
       })
     })
     // Close after refusing an upload, so the rest of it is not read.
-    res.writeHead(r.status, { ...SECURITY_HEADERS, ...r.headers, ...(!req.complete && { Connection: 'close' }) })
+    res.writeHead(r.status, { ...always, ...r.headers, ...(!req.complete && { Connection: 'close' }) })
     if (r.body === undefined || typeof r.body === 'string' || r.body instanceof Uint8Array) return void res.end(r.body)
     for (const part of r.body) if (!res.write(part)) await new Promise<void>((next) => (res.once('drain', next), res.once('close', next)))
     res.end()

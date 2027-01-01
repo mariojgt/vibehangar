@@ -9,7 +9,7 @@ import { Vault } from '../shared/vault.ts'
 import { prepareVault } from '../server/db.ts'
 import { FileDb } from '../server/file-db.ts'
 import { caller } from '../server/http.ts'
-import { startServer } from './helpers.ts'
+import { skipOnCloud, startServer } from './helpers.ts'
 
 let s: Awaited<ReturnType<typeof startServer>>
 let owner: Vault
@@ -245,6 +245,16 @@ test('pages are served with a strict content policy, and paths cannot escape', a
   assert.match(r.headers.get('content-security-policy')!, /default-src 'none'/)
   assert.equal(r.headers.get('x-frame-options'), 'DENY')
   assert.equal((await fetch(`${s.url}/..%2f..%2fpackage.json`)).status, 404)
+})
+
+test('a server with an https address tells browsers to always use it', { skip: skipOnCloud }, async () => {
+  const s2 = await startServer({ https: true })
+  try {
+    assert.equal((await fetch(`${s2.url}/api/status`)).headers.get('strict-transport-security'), 'max-age=31536000')
+    assert.equal((await fetch(`${s.url}/api/status`)).headers.get('strict-transport-security'), null)
+  } finally {
+    await s2.stop()
+  }
 })
 
 test('guesses are counted per connection, also with IPv6', () => {

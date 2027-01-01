@@ -12,7 +12,7 @@ const port = Number(env.PORT || 7420)
 const host = env.HOST || '127.0.0.1'
 const tls = env.TLS_CERT_FILE && env.TLS_KEY_FILE
 const url = (env.PUBLIC_URL || `${tls ? 'https' : 'http'}://localhost:${port}`).replace(/\/+$/, '')
-const common = { dataDir: env.DATA_DIR || join(root, 'data'), webDir: join(root, 'dist/web'), cliFile: join(root, 'dist/cli.mjs'), trustProxy: env.TRUST_PROXY === '1' }
+const common = { dataDir: env.DATA_DIR || join(root, 'data'), webDir: join(root, 'dist/web'), cliFile: join(root, 'dist/cli.mjs'), trustProxy: env.TRUST_PROXY === '1', https: /^https:\/\/(?!localhost|127\.|\[::1\])/.test(url) }
 
 /** HOSTED=1 keeps many separate vaults on this server. Without it there is exactly one. */
 function start() {

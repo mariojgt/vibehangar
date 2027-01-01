@@ -50,6 +50,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 }
 
+/** Makes browsers refuse to open this address without encryption for a year, whatever a link or a stranger's Wi-Fi says. */
+export const HSTS = { 'Strict-Transport-Security': 'max-age=31536000' }
+
 export async function readJson(req: Req, max = MAX_JSON): Promise<Record<string, unknown>> {
   if (!req.header('content-type')?.startsWith('application/json')) throw new HttpError(415, 'Send JSON.')
   const body = await req.body(max)

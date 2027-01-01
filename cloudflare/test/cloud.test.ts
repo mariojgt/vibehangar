@@ -197,6 +197,30 @@ test('the public pages can be found and shared, and the app itself stays out of 
   }
 })
 
+test('nothing is answered without encryption', async () => {
+  const c = await startCloud()
+  // The address people use. The test server sees which one was asked for, as Cloudflare does.
+  const ask = (url: string, init: RequestInit = {}) => c.worker.fetch(url, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>
+  try {
+    for (const path of ['/', '/how-it-works', '/login', '/v/ana/', '/cli.mjs', '/login?x=1']) {
+      const r = await ask(`http://hangar.test${path}`)
+      assert.deepEqual([r.status, r.headers.get('location')], [301, `https://hangar.test${path}`], path)
+    }
+    for (const [path, method] of [['/api/status', 'GET'], ['/v/ana/api/records', 'GET'], ['/v/ana/api/login', 'POST'], ['/', 'POST']] as const) {
+      const r = await ask(`http://hangar.test${path}`, { method })
+      assert.equal(r.status, 403, path)
+      assert.match(((await r.json()) as { error: string }).error, /https/)
+    }
+    for (const path of ['/', '/api/status', '/v/ana/']) {
+      const r = await ask(`https://hangar.test${path}`)
+      assert.equal(r.status, 200, path)
+      assert.match(r.headers.get('strict-transport-security') ?? '', /max-age=31536000/, path)
+    }
+  } finally {
+    await c.stop()
+  }
+})
+
 test('every kind of answer carries the safety headers, and scripts come straight from the top of the site', async () => {
   const c = await startCloud()
   try {
