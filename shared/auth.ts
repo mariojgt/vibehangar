@@ -37,8 +37,9 @@ export async function createVault(base: string, setupCode: string, password: str
 }
 
 async function login(base: string, method: 'password' | 'recovery', auth: string, wrapKey: Bytes): Promise<Vault> {
-  const res = await new Api(base).json<{ session: string; keys: WrappedKeys }>('POST', '/login', { method, auth })
+  const res = await new Api(base).json<{ session: string; wrong?: number; keys: WrappedKeys }>('POST', '/login', { method, auth })
   const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, method), OWNER)
+  vault.wrongTries = res.wrong ?? 0
   await vault.sync()
   return vault
 }
@@ -70,10 +71,11 @@ export async function changePassword(vault: Vault, current: string | null, next:
   await vault.api.json('POST', '/password', { currentAuth, kdf: DEFAULT_KDF, salt, auth, keys: await wrapKeys(vault.keys, wrapKey, 'password') })
 }
 
-export async function replaceRecoveryKey(vault: Vault): Promise<string> {
+export async function replaceRecoveryKey(vault: Vault, password: string): Promise<string> {
+  const currentAuth = await passwordProof(vault, password)
   const key = newRecoveryKey()
   const { auth, wrapKey } = await splitSecret(recoveryKeyBytes(key), 'recovery')
-  await vault.api.json('POST', '/recovery', { auth, keys: await wrapKeys(vault.keys, wrapKey, 'recovery') })
+  await vault.api.json('POST', '/recovery', { currentAuth, auth, keys: await wrapKeys(vault.keys, wrapKey, 'recovery') })
   return key
 }
 

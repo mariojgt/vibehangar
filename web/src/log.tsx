@@ -29,7 +29,7 @@ export function useLive<T>(load: () => Promise<T>): T | null {
 const ACTIONS: Record<string, [text: string, icon: LucideIcon]> = {
   'vault.created': ['created the vault', LockKeyhole], login: ['signed in', LogIn], 'login.recovery': ['signed in with the recovery key', LogIn], 'login.failed': ['tried a wrong password', ShieldAlert],
   'record.created': ['added', Plus], 'record.updated': ['changed', Pencil], 'record.deleted': ['deleted', Trash2], 'record.restored': ['restored', RotateCcw], 'live.refreshed': ['refreshed', RefreshCw], 'secret.read': ['read the value of', KeyRound], 'file.read': ['downloaded', Download],
-  'token.created': ['created a token', Plug], 'token.revoked': ['revoked a token', Plug], 'token.paused': ['turned off a token', PowerOff], 'token.resumed': ['turned on a token', Power], 'ai.on': ['turned on AI access', Power], 'ai.off': ['turned off AI access', PowerOff], 'password.changed': ['changed the password', LockKeyhole], 'recovery.changed': ['replaced the recovery key', LockKeyhole],
+  'token.created': ['created a token', Plug], 'token.revoked': ['revoked a token', Plug], 'token.paused': ['turned off a token', PowerOff], 'token.resumed': ['turned on a token', Power], 'ai.on': ['turned on AI access', Power], 'ai.off': ['turned off AI access', PowerOff], 'password.changed': ['changed the password', LockKeyhole], 'sessions.ended': ['locked all other devices', LockKeyhole], 'recovery.changed': ['replaced the recovery key', LockKeyhole],
   'backup.downloaded': ['downloaded a backup', Archive], 'backup.restored': ['restored a backup', Archive], 'history.cleared': ['emptied the trash and history', Trash2],
 }
 export const isChange = (action: string) => action.startsWith('record.')

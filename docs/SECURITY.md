@@ -62,7 +62,8 @@ With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and
 - A curious or compromised host that only reads data
 - An AI tool seeing more than its token allows
 - An agent putting secrets in a conversation by accident, or writing them where git would commit them
-- Password guessing over the network, which is slowed down after 5 failures
+- Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
+- Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
 - Mistakes: deleted and overwritten items can be restored
 
 ## What it does not protect against

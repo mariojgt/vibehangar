@@ -6,6 +6,8 @@ import type { Db } from './db.ts'
 
 const MB = 1024 * 1024
 export const MAX_JSON = 20 * MB
+/** For what anyone can send without signing in, so a stranger cannot fill the memory. */
+export const SMALL = 20000
 
 export interface Req {
   method: string
@@ -85,7 +87,7 @@ export function caller(ip: string): string {
   return sha(all.slice(0, 4).map((x) => parseInt(x, 16) || 0).join(':'))
 }
 
-/** Slows down guessing: after five wrong tries from one address, each further one has to wait longer. Kept in the database, so a restart does not start it over. */
+/** Slows down guessing: after five wrong tries from one address, each further one has to wait longer, up to 15 minutes. Kept in the database, so a restart does not start it over. */
 export function brake(db: Db) {
   const HOUR = 3600000
   return {
@@ -97,7 +99,7 @@ export function brake(db: Db) {
       const now = Date.now()
       db.run('DELETE FROM attempts WHERE at < ?', now - HOUR)
       const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', caller(ip))?.count ?? 0) + 1
-      db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', caller(ip), count, count < 5 ? 0 : now + Math.min(60, 2 ** (count - 5)) * 1000, now)
+      db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', caller(ip), count, count < 5 ? 0 : now + Math.min(900, 2 ** (count - 5)) * 1000, now)
     },
     passed: (ip: string): void => void db.run('DELETE FROM attempts WHERE who = ? OR at < ?', caller(ip), Date.now() - HOUR),
   }
