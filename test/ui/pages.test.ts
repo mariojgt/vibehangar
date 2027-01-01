@@ -47,6 +47,15 @@ for (const [name, options] of Object.entries({
       await open(p, page)
       await check(page)
     }
+    for (const name of [/^Cloudflare/, /^DigitalOcean/]) {
+      await open(p, '/services')
+      await p.getByRole('link', { name }).first().click()
+      await p.getByRole('heading', { name: 'Account', exact: true }).waitFor()
+      await check(`service ${name}`)
+    }
+    await p.keyboard.press('ControlOrMeta+k')
+    await p.getByLabel(/^Find a key/).fill('cloud')
+    await check('search')
     assert.deepEqual(found, [])
     assert.deepEqual(ui.problems, [])
   })

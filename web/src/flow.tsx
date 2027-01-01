@@ -2,7 +2,6 @@ import { Globe } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Data } from '../../shared/model.ts'
 import { money, moneyFlow } from '../../shared/report.ts'
-import { edit } from './editor.tsx'
 import { appColor, AppIcon, brandHex, brandVar, ProviderIcon } from './icons.tsx'
 import { go } from './store.ts'
 import { cx } from './ui.tsx'
@@ -61,7 +60,7 @@ export function MoneyFlowChart({ d }: { d: Data }) {
       <div className="flex flex-1 items-center px-5 pt-3 pb-5">
         <div className="relative grid w-full grid-cols-[minmax(0,7.4rem)_1fr_minmax(0,7rem)] sm:grid-cols-[minmax(0,11rem)_1fr_minmax(0,10rem)]" style={{ height }}>
           <div className="relative">{left.map((n) => (
-            <button key={n.id} type="button" {...hit({ from: n.id })} onClick={() => (n.provider ? edit(n.id) : go(n.id === 'domains' ? 'domains' : 'services'))} className={cx(label, 'left-0 pr-2', over && !ribbons.some((x) => x.from === n.id && on(x)) && 'opacity-35')} style={{ top: n.mid }}>
+            <button key={n.id} type="button" {...hit({ from: n.id })} onClick={() => (n.provider ? go(`services/${n.id}`) : go(n.id === 'domains' ? 'domains' : 'services'))} className={cx(label, 'left-0 pr-2', over && !ribbons.some((x) => x.from === n.id && on(x)) && 'opacity-35')} style={{ top: n.mid }}>
               <span className="max-sm:hidden">{n.id === 'domains' ? <span className="grid size-7 place-items-center rounded-lg bg-soft text-accent-ink"><Globe size={16} /></span> : <ProviderIcon id={n.provider} size={28} />}</span>
               <span className="min-w-0"><span className="block truncate leading-tight font-medium">{n.name}</span><span className="block text-[0.87rem] leading-tight text-ink2 tabular-nums">{show(n.value)}</span></span>
             </button>

@@ -16,7 +16,7 @@ import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, Segmented, Select, Tag, Textarea, useShown } from '../ui.tsx'
+import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
@@ -85,10 +85,6 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
 }
 type TabProps = { app: Rec<App>; d: Data }
 const round = (n: number) => Math.round(n * 100) / 100
-
-function LinkButton({ href, icon: Icon, children }: { href: string; icon: typeof ExternalLink; children: string }) {
-  return <Ext href={href} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-surface pr-3.5 pl-3 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><Icon size={16} />{children}</Ext>
-}
 
 // ------------------------------------------------------------------ map
 

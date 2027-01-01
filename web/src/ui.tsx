@@ -33,6 +33,9 @@ export function Button({ look = 'plain', icon: Icon, busy, small, className, chi
   )
 }
 
+export function LinkButton({ href, icon: Icon, children }: { href: string; icon: LucideIcon; children: string }) {
+  return <Ext href={href} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-surface pr-3.5 pl-3 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><Icon size={16} />{children}</Ext>
+}
 export function IconButton({ icon: Icon, label, className, size = 16, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string; size?: number }) {
   return (
     <button
