@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { get } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { brotliDecompressSync } from 'node:zlib'
 import { Api, ApiError, type BackupHead, type Revision, type TokenInfo } from '../shared/api.ts'
 import { makeBackup, restoreBackup } from '../shared/backup.ts'
 import { changePassword, createToken, createVault, replaceRecoveryKey, unlock, unlockWithRecovery } from '../shared/auth.ts'
@@ -218,6 +223,37 @@ test('a backup restores on a new server with the same password and tokens', asyn
     assert.equal((await (await Vault.fromToken(s2.url, token)).readSecrets([secretId])).get(secretId), SECRET)
   } finally {
     await s2.stop()
+  }
+})
+
+test('the files of the app are sent compressed, and only once while they stay the same', { skip: skipOnCloud }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vibehangar-web-'))
+  const text = '<!doctype html>' + 'hello '.repeat(2000)
+  writeFileSync(join(dir, 'index.html'), text)
+  writeFileSync(join(dir, 'font.woff2'), 'x'.repeat(5000))
+  writeFileSync(join(dir, 'cli.mjs'), 'export {}\n'.repeat(500))
+  const s2 = await startServer({ webDir: dir, cliFile: join(dir, 'cli.mjs') })
+  // Straight to the server: fetch would unpack the answer and hide its size.
+  const ask = (path: string, headers: Record<string, string> = {}) => new Promise<{ status: number; headers: Record<string, string | undefined>; body: Buffer }>((done, fail) => get(`${s2.url}${path}`, { headers }, (r) => {
+    const parts: Buffer[] = []
+    r.on('data', (c: Buffer) => parts.push(c)).on('end', () => done({ status: r.statusCode!, headers: r.headers as never, body: Buffer.concat(parts) }))
+  }).on('error', fail))
+  try {
+    const small = await ask('/', { 'Accept-Encoding': 'gzip, br' })
+    assert.equal(small.headers['content-encoding'], 'br')
+    assert.ok(small.body.length < text.length / 10)
+    assert.equal(brotliDecompressSync(small.body).toString(), text)
+    const plain = await ask('/')
+    assert.deepEqual([plain.headers['content-encoding'], plain.body.toString()], [undefined, text])
+    const again = await ask('/', { 'If-None-Match': small.headers.etag! })
+    assert.deepEqual([again.status, again.body.length], [304, 0])
+    assert.match(again.headers['content-security-policy'] ?? '', /default-src 'none'/)
+    assert.equal((await ask('/font.woff2', { 'Accept-Encoding': 'br' })).headers['content-encoding'], undefined, 'a font is compressed already')
+    assert.equal((await ask('/cli.mjs', { 'Accept-Encoding': 'br' })).headers['content-encoding'], 'br')
+    assert.equal((await ask('/api/status', { 'Accept-Encoding': 'br' })).headers['content-encoding'], undefined)
+  } finally {
+    await s2.stop()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
