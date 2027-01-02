@@ -96,10 +96,13 @@ Cloudflare can watch a GitHub repository and publish the web app and the server 
 |---|---|
 | Production branch | `main` |
 | Root directory | `cloudflare` |
-| Build command | `npm ci && npm ci --prefix .. && npm run build` |
+| Build command | `npm ci --prefix .. --ignore-scripts && npm run build` |
 | Deploy command | `npx wrangler deploy` |
+| Builds for non-production branches | off |
 
-The Worker in the dashboard must have the same name as in `wrangler.jsonc`, which is `vibehangar`. The free plan has [3,000 build minutes a month](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/).
+Cloudflare installs what is in `cloudflare/` by itself, so the build command only adds the rest. The Worker in the dashboard must have the same name as in `wrangler.jsonc`, which is `vibehangar`. The free plan has [3,000 build minutes a month](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/).
+
+The database needs nothing: each vault adds what a new version needs the next time somebody opens it, and keeps what it has.
 
 Cloudflare publishes as soon as its own build works. It does not wait for the tests on GitHub, so for a service with customers, choose a separate branch such as `live` as the production branch and merge into it when the tests have passed.
 

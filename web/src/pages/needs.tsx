@@ -38,7 +38,7 @@ export function NeedsPage() {
   const unread = list.filter((n) => !n.scan)
   const loose = liveRows(d).filter((r) => !r.app && !r.ignored)
   const missing = list.reduce((n, x) => n + x.missing.length, 0)
-  if (!list.length) return <Page title="Checklist"><Card><Empty title="No apps yet" action={<FirstSteps />}>What each app needs to run shows up here, once it has been scanned.</Empty></Card></Page>
+  if (!list.length) return <Page title="Checklist"><Card><Empty bay title="No apps yet" action={<FirstSteps />}>What each app needs to run shows up here, once it has been scanned.</Empty></Card></Page>
   return (
     <Page title="Checklist" sub={missing ? `${plural(missing, 'thing')} your apps need ${missing === 1 ? 'is' : 'are'} missing: keys, logins, signing files and know-how.` : 'Everything your apps need is saved.'}>
       <Board list={list} />

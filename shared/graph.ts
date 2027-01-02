@@ -4,7 +4,8 @@ import { CATEGORY_LABEL } from './model.ts'
 import { PROVIDER } from './providers.ts'
 import { relatedTo, together } from './related.ts'
 import { sayTypes } from './apptypes.ts'
-import { costReport, money } from './report.ts'
+import { appCents } from './costs.ts'
+import { money } from './report.ts'
 import { plural } from './text.ts'
 
 export type NodeType = 'app' | 'domain' | 'repo' | 'environment' | 'service' | 'files'
@@ -155,7 +156,6 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
 
 /** Apps in the middle, services only one app uses on the left, shared services on the right. */
 export function portfolioGraph(d: Data, max = Infinity): Graph {
-  const report = costReport(d)
   const active = d.apps.filter((a) => a.status !== 'archived')
   const links = (a: Rec<App>) => d.services.filter((s) => s.appIds.includes(a.id)).length
   const top = new Set([...active].sort((a, b) => links(b) - links(a)).slice(0, max))
@@ -179,10 +179,10 @@ export function portfolioGraph(d: Data, max = Infinity): Graph {
   const nodes = place([
     own,
     apps.map((a) => {
-      const m = report.byApp.find((x) => x.id === a.id)?.monthly ?? 0
+      const cents = appCents(d, a.id)
       return {
         id: a.id, recordId: a.id, type: 'app' as const, title: a.name, subtitle: (a.stack ?? []).slice(0, 3).join(', ') || a.status,
-        badges: [m ? `${money(Math.round(m * 100) / 100, report.currency)}/mo` : ''].filter(Boolean),
+        badges: [cents ? `${money(cents / 100, d.settings.currency)}/mo` : ''].filter(Boolean),
       }
     }),
     shared,

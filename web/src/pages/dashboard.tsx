@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowUpRight, Boxes, Check as CheckIcon, CircleAlert, CreditCard, Globe, Info, KeyRound, Minus, Sparkles, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Boxes, Check as CheckIcon, CreditCard, FileKey, Globe, KeyRound, Lock, Minus, Sparkles, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { TYPE_NAME, typesOf } from '../../../shared/apptypes.ts'
 import { NO_RELEASES } from '../../../shared/connectors.ts'
@@ -8,13 +8,14 @@ import { miniGraph } from '../../../shared/graph.ts'
 import { liveEvents } from '../../../shared/live.ts'
 import { APP_STATUSES, APP_TYPES, type AppStatus, type Data } from '../../../shared/model.ts'
 import { AREAS, firstSteps, overview, type Light, type Overview } from '../../../shared/overview.ts'
-import { checklist, CHECKS, datesBetween, dayOf, daysUntil, type Area, type Check, type Issue } from '../../../shared/report.ts'
+import { checklist, CHECKS, datesBetween, dayOf, daysUntil, type Area, type Check } from '../../../shared/report.ts'
 import { toolList } from '../../../shared/tools.ts'
 import { sayDate } from '../../../shared/calendar.ts'
 import { Calendar, DATE_TYPE, openDate } from '../calendar.tsx'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { AppIcon, ProviderIcon, TypeIcon } from '../icons.tsx'
+import { IssueList, LAMP } from '../issues.tsx'
 import { Ledger, MoneyRows, say } from '../ledger.tsx'
 import { appsWithLive, ConnectPrompt, Lanes, StateCard, WALL } from '../live.tsx'
 import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, showDay, useLastBackup, useLive } from '../log.tsx'
@@ -66,18 +67,42 @@ export function DashboardPage() {
   )
 }
 
+/** What belongs to one app, drawn as what will be found. Says nothing that the text does not say. */
+const PARTS: [LucideIcon, string][] = [[FileKey, '.env files'], [KeyRound, 'Keys and logins'], [Wrench, 'Services'], [Globe, 'Domains'], [CreditCard, 'Costs']]
+function FoundArt() {
+  return (
+    <div aria-hidden className="relative mx-auto h-[300px] w-[400px] max-lg:hidden">
+      <svg className="absolute inset-0 overflow-visible" width="400" height="300" fill="none" strokeLinecap="round">{PARTS.map(([, name], i) => <path key={name} d={`M112 ${134 + i * 8}C168 ${134 + i * 8} 152 ${30 + i * 60} 208 ${30 + i * 60}`} className="cable" style={{ animationDelay: `${200 + i * 90}ms` }} stroke="var(--c-accent)" strokeOpacity={0.9 - i * 0.12} strokeWidth={3} pathLength={1} />)}</svg>
+      <img src="./mark.svg" alt="" width={112} height={112} className="absolute top-[94px] left-0 max-w-none" />
+      {PARTS.map(([Icon, name], i) => <span key={name} className="appear absolute left-[208px] flex h-11 w-[184px] items-center gap-3 rounded-xl bg-surface px-3.5 font-medium shadow-[inset_0_0_0_1px_var(--c-line)]" style={{ top: 8 + i * 60, animationDelay: `${i * 90}ms` }}><Icon size={18} className="text-accent-ink" />{name}</span>)}
+    </div>
+  )
+}
+
 function Welcome() {
   const scan = { t: 'Scan a folder', b: 'Choose the folder that has your projects in it. This page finds them, with their .env files and services, and asks before it saves.', a: (look?: 'primary') => <Button look={look} onClick={() => go('scan')}>Scan a folder</Button> }
   const accounts = { t: 'Connect GitHub, Vercel or another host', b: 'Pick the projects that are yours from a list. Each one comes with its code, its address and its releases.', a: (look?: 'primary') => <Button look={look} onClick={() => go('accounts')}>Connect an account</Button> }
+  // The projects are on a computer. On a phone the accounts are what works.
+  const [best, next] = onPhone() ? [accounts, scan] : [scan, accounts]
   return (
-    <Page title="Welcome" sub="Four ways to get your apps in here. You can mix them.">
-      <div className="grid gap-5 md:grid-cols-2">
+    <Page title="Welcome" sub="Every app you build gets a place here, with its keys, its costs and what it still needs.">
+      <section data-theme="dark" className="board dots grid items-center gap-8 overflow-hidden rounded-3xl px-5 py-8 sm:px-9 sm:py-10 lg:grid-cols-[minmax(0,1fr)_420px]">
+        <div>
+          <p className="text-ink2">Start here</p>
+          <h2 className="mt-1 font-display text-[clamp(1.9rem,3.4vw,2.8rem)] leading-[1.06] font-semibold tracking-[-0.03em]">{best.t}</h2>
+          <p className="mt-3 mb-6 max-w-[48ch] text-[1.07rem] text-ink2">{best.b}</p>
+          {best.a('primary')}
+          <p className="mt-7 flex items-start gap-2.5 text-ink2"><Lock aria-hidden size={17} className="mt-[3px] shrink-0 text-accent-ink" />Everything is encrypted in this browser before it is saved.</p>
+        </div>
+        <FoundArt />
+      </section>
+      <h2 className="mt-9 mb-3 font-display text-[1.35rem] font-semibold tracking-[-0.015em]">Other ways, and you can mix them</h2>
+      <div className="grid gap-5 md:grid-cols-3">
         {[
-          // The projects are on a computer. On a phone the accounts are what works.
-          ...(onPhone() ? [accounts, scan] : [scan, accounts]),
+          next,
           { t: 'Use an AI tool or the terminal', b: 'Connect Claude Code, Cursor or any other MCP tool, and ask it to scan your projects folder. The same scanner also works in a terminal, without AI.', a: () => <div className="flex flex-wrap gap-2"><Button onClick={() => go('connect')}>Connect AI</Button><Button onClick={() => go('connect/cli')}>Get the command</Button></div> },
           { t: 'Add an app by hand', b: 'Give it a name, then paste its .env file. Each key is linked to the service it belongs to.', a: () => <Button onClick={() => create('app', {}, (id) => go(`apps/${id}`))}>Add app</Button> },
-        ].map((x, i) => <Card key={x.t}><h2 className="font-display text-[1.35rem] leading-tight font-semibold tracking-[-0.015em]">{x.t}</h2><p className="mt-1.5 mb-4 text-ink2">{x.b}</p>{x.a(i ? undefined : 'primary')}</Card>)}
+        ].map((x) => <section key={x.t} className="flex min-w-0 flex-col rounded-2xl bg-surface p-5 shadow-card"><h3 className="font-display text-[1.15rem] leading-tight font-semibold tracking-[-0.005em]">{x.t}</h3><p className="mt-1.5 mb-4 text-ink2">{x.b}</p><div className="mt-auto">{x.a()}</div></section>)}
       </div>
     </Page>
   )
@@ -85,13 +110,6 @@ function Welcome() {
 
 // ------------------------------------------------------------------ is everything all right
 
-const LAMP: Record<Light, { Icon: LucideIcon; look: string; tone: string }> = {
-  urgent: { Icon: CircleAlert, look: 'bg-danger text-bg shadow-[0_0_18px_-2px_var(--c-danger)]', tone: 'text-danger' },
-  look: { Icon: TriangleAlert, look: 'bg-warn text-bg shadow-[0_0_18px_-4px_var(--c-warn)]', tone: 'text-warn' },
-  good: { Icon: CheckIcon, look: 'bg-good text-bg shadow-[0_0_18px_-4px_var(--c-good)]', tone: 'text-ink2' },
-  off: { Icon: Minus, look: 'text-ink3 shadow-[inset_0_0_0_1.5px_var(--c-ink3)]', tone: 'text-ink2' },
-}
-const LEVEL = { critical: { Icon: CircleAlert, tone: 'text-danger', name: 'Urgent' }, warning: { Icon: TriangleAlert, tone: 'text-warn', name: 'Warning' }, info: { Icon: Info, tone: 'text-ink3', name: 'Note' } }
 const FIRST = 4
 
 /** What the tower sees: one lamp for each part, what needs somebody now, and every app with its own light. */
@@ -101,16 +119,16 @@ function Tower({ d, o }: { d: Data; o: Overview }) {
   const list = area ? o.issues.filter((i) => i.area === area) : o.issues
   const shown = all ? list : list.slice(0, FIRST)
   const lamp = o.lamps.find((l) => l.area === area)
-  const slug = (id?: string) => d.apps.find((a) => a.id === id)?.slug
-  const open = (i: Issue) => (i.link ? () => go(i.link!) : i.recordId ? () => edit(i.recordId!) : i.appId ? () => go(`apps/${slug(i.appId)}${i.title.includes(' in ') ? '/variables' : ''}`) : undefined)
   const light: Light = o.urgent ? 'urgent' : o.look ? 'look' : 'good'
   const many = o.apps.length > 8
+  // Without keys, domains, prices and accounts nobody knows whether all is well.
+  const dark = o.lamps.every((l) => l.light === 'off')
   return (
     <section data-theme="dark" aria-label="Is everything all right" className="board dots overflow-hidden rounded-3xl">
       <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="px-5 pt-7 pb-5 sm:px-8 sm:pt-8 lg:pr-4">
-          <h2 className="font-display text-[clamp(1.9rem,3.2vw,2.7rem)] leading-[1.06] font-semibold tracking-[-0.03em]">{o.urgent ? `${plural(o.urgent, 'thing')} ${o.urgent === 1 ? 'needs' : 'need'} you now` : o.look ? 'Nothing is urgent' : 'Everything is all right'}</h2>
-          <p className="mt-2.5 text-ink2">{o.look > 0 && `${o.urgent ? 'And ' : ''}${o.look} ${o.urgent ? 'more' : o.look === 1 ? 'thing' : 'things'} to look at when you have time. `}Checked {[plural(o.apps.length, 'app'), d.secrets.length && plural(d.secrets.length, 'key'), d.domains.length && plural(d.domains.length, 'domain'), d.connections.length && plural(d.connections.length, 'account')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>
+          <h2 className="font-display text-[clamp(1.9rem,3.2vw,2.7rem)] leading-[1.06] font-semibold tracking-[-0.03em]">{o.urgent ? `${plural(o.urgent, 'thing')} ${o.urgent === 1 ? 'needs' : 'need'} you now` : o.look ? 'Nothing is urgent' : dark ? 'Nothing to check yet' : 'Everything is all right'}</h2>
+          <p className="mt-2.5 text-ink2">{o.look > 0 && `${o.urgent ? 'And ' : ''}${o.look} ${o.urgent ? 'more' : o.look === 1 ? 'thing' : 'things'} to look at when you have time. `}{dark ? 'Each lamp comes on when there is something for it. Watching' : 'Checked'} {[plural(o.apps.length, 'app'), d.secrets.length && plural(d.secrets.length, 'key'), d.domains.length && plural(d.domains.length, 'domain'), d.connections.length && plural(d.connections.length, 'account')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>
           <div role="group" aria-label="Show only one part" className="-mx-2 mt-5 grid grid-cols-2 gap-1">{o.lamps.map((l) => {
             const { Icon, look, tone } = LAMP[l.light]
             return (
@@ -125,18 +143,7 @@ function Tower({ d, o }: { d: Data; o: Overview }) {
           <div className="flex min-h-full flex-col rounded-2xl bg-surface pt-1.5 pb-1.5">
             {lamp && <p className="flex items-center justify-between gap-3 px-4 pt-1.5 pb-1 font-semibold">{AREAS[lamp.area].name}<a href={`#/${AREAS[lamp.area].link}`} className="flex min-h-6 items-center gap-1 text-[0.92rem] font-medium text-accent-ink underline-offset-3 hover:underline">Open the page<ArrowRight size={15} /></a></p>}
             {shown.length ? (
-              <ul>{shown.map((i) => {
-                const { Icon, tone, name } = LEVEL[i.level]
-                const to = open(i)
-                return (
-                  // Whether there is a backup is known a moment later. A row must not turn into another one under the pointer.
-                  <li key={`${i.title} ${i.detail} ${i.recordId ?? i.appId ?? ''}`}><button type="button" disabled={!to} onClick={to} className="group flex w-full gap-3 px-4 py-2.5 text-left transition-colors enabled:hover:bg-ink/5 disabled:cursor-default">
-                    <Icon size={18} className={cx('mt-[3px] shrink-0', tone)} aria-label={name} />
-                    <span className="min-w-0 flex-1"><span className="block font-medium">{i.title}</span><span className={cx('text-[0.92rem] text-ink2', all || !to ? 'block' : 'line-clamp-2')}>{i.detail}</span></span>
-                    {to && <ArrowRight aria-hidden size={16} className="mt-1 shrink-0 text-ink3 transition-[translate,color] group-hover:translate-x-0.5 group-hover:text-ink" />}
-                  </button></li>
-                )
-              })}</ul>
+              <IssueList d={d} list={shown} short={!all} />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 py-10 text-center">
                 <span aria-hidden className={cx('mb-2 grid size-12 place-items-center rounded-full', LAMP[lamp?.light ?? light].look)}>{lamp?.light === 'off' ? <Minus size={24} /> : <CheckIcon size={24} strokeWidth={2.4} />}</span>

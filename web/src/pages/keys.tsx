@@ -132,7 +132,7 @@ export function KeysPage() {
   return (
     <Page title="Keys" sub="Every .env file, key, signing file and login of all your apps. Values stay hidden until you ask for them.">
       {nothing ? (
-        <Card><Empty title="No keys yet" action={<FirstSteps />}>Scan the folder that has your projects in it, or add an app and paste its .env file.</Empty></Card>
+        <Card><Empty bay title="No keys yet" action={<FirstSteps />}>Scan the folder that has your projects in it, or add an app and paste its .env file.</Empty></Card>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">

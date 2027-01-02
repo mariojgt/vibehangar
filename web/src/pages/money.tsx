@@ -6,7 +6,8 @@ import { actuals } from '../../../shared/live.ts'
 import { datesBetween, dayOf, money, since, yearAhead } from '../../../shared/report.ts'
 import { plural } from '../../../shared/text.ts'
 import { Charged, monthName as longMonth } from '../actual.tsx'
-import { edit } from '../editor.tsx'
+import { create, edit } from '../editor.tsx'
+import { FirstSteps } from '../first.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { InAndOut, Income, sayPaying } from '../income.tsx'
@@ -259,7 +260,7 @@ export function CostsPage() {
   const missing = [...new Set([...c.unknown.map((l) => l.cost.currency), ...chargedMonth(d).missing])]
   if (!c.rows.length && !c.once.length && !c.unknown.length) return (
     <Page title="Costs" sub="What you pay, for what, and for which app.">
-      <Card><Empty title="No costs yet" action={<Button look="primary" onClick={() => go('services')}>Open services</Button>}>Add a price to a service or a domain and it is counted here.</Empty></Card>
+      <Card><Empty bay title="No costs yet" action={d.services.length ? <Button look="primary" onClick={() => go('services')}>Open services</Button> : d.apps.length ? <Button look="primary" onClick={() => create('service')}>Add service</Button> : <FirstSteps />}>Add a price to a service or a domain and it is counted here.</Empty></Card>
       <Income d={d} />
       {d.live.some((l) => l.costs.length) ? <Charged d={d} /> : !d.connections.length && <ConnectPrompt />}
     </Page>

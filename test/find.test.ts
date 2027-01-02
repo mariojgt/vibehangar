@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { findHelp, HELP } from '../shared/help.ts'
 import { anchor } from '../shared/legal.ts'
-import { find, findable, findNew, typos, wordsOf } from '../shared/find.ts'
+import { find, findable, findApps, findNew, marks, typos, wordsOf } from '../shared/find.ts'
 import type { Data } from '../shared/model.ts'
 
 const rec = (x: object) => ({ rev: 1, updatedAt: 1, hasSecret: true, ...x })
@@ -52,9 +52,39 @@ test('small typing mistakes are forgiven, when nothing fits exactly', () => {
   assert.deepEqual(wordsOf('where is it'), ['where', 'is', 'it'], 'a question of only such words is taken as it is')
 })
 
+test('people do not have to know how it is written, or what it is called exactly', () => {
+  assert.equal(titles('invoicefox')[0], 'Invoice Fox')
+  assert.equal(titles('stripe-secret')[0], 'STRIPE_SECRET_KEY')
+  assert.equal(titles('db url tidewatch')[0], 'DATABASE_URL')
+  assert.ok(titles('stripe password').includes('STRIPE_SECRET_KEY'))
+  assert.equal(titles('Tídewatch')[0], 'Tidewatch')
+  // One word too many is no reason to find nothing. A word that only names a kind of thing finds nothing on its own.
+  assert.equal(titles('tidewatch stripe secret nonsense')[0], 'STRIPE_SECRET_KEY')
+  assert.deepEqual(titles('nonsense key'), [])
+})
+
+test('what was typed is marked where it is, and nothing gets lost', () => {
+  const show = (text: string, q: string) => marks(text, q).map((m) => (m.hit ? `[${m.text}]` : m.text)).join('')
+  assert.equal(show('STRIPE_SECRET_KEY', 'where is my stripe key?'), '[STRIPE]_SECRET_[KEY]')
+  assert.equal(show('Café at home', 'cafe'), '[Café] at home')
+  assert.equal(show('Tidewatch', 'strpie'), 'Tidewatch')
+  assert.equal(show('Stripe', ''), 'Stripe')
+  for (const text of ['İstanbul ß 👩‍💻 Ångström', '']) assert.equal(marks(text, 'ang stanbul').map((m) => m.text).join(''), text)
+})
+
+test('an app is found by its name, and by what it uses', () => {
+  const names = (q: string) => findApps(d, q).map((a) => a.name)
+  assert.deepEqual(names(''), ['Tidewatch', 'Invoice Fox'])
+  assert.deepEqual(names('invocie'), ['Invoice Fox'])
+  assert.deepEqual(names('stripe').sort(), ['Invoice Fox', 'Tidewatch'])
+  assert.deepEqual(names('tidewatch.example'), ['Tidewatch'])
+  assert.deepEqual(names('zzzzzz'), [])
+})
+
 test('a service that is not in the vault is offered', () => {
   assert.deepEqual(findNew('supabase', d).map((p) => p.id), ['supabase'])
   assert.deepEqual(findNew('supabsae', d).map((p) => p.id), ['supabase'])
+  assert.deepEqual(findNew('where is my supabase key', d).map((p) => p.id), ['supabase'])
   assert.deepEqual(findNew('stripe', d), [])
   assert.deepEqual(findNew('x', d), [])
 })

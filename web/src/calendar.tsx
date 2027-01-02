@@ -27,10 +27,11 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
   const events = datesBetween(d, first, last, tokens)
   const due = events.reduce((n, e) => n + (e.cost ? (convert(e.cost.amount, e.cost.currency, d.settings) ?? 0) : 0), 0)
   const move = (n: number) => (setFull(null), setMonth(addDays(n < 0 ? addDays(first, -1) : last, n < 0 ? 0 : 1).slice(0, 7)))
-  const chip = (e: DateEvent, i: number) => {
+  const keyOf = (e: DateEvent) => `${e.date} ${e.type} ${e.id ?? e.title}`
+  const chip = (e: DateEvent) => {
     const { icon: Icon, tone } = DATE_TYPE[e.type]
     return (
-      <button key={i} type="button" onClick={() => openDate(e)} title={sayDate(e)} className={cx('flex min-h-6 w-full items-start gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[0.84rem] leading-[1.3] font-medium transition-colors', e.urgent ? 'bg-warn-soft text-warn' : 'bg-ink/6 hover:bg-ink/10')}>
+      <button key={keyOf(e)} type="button" onClick={() => openDate(e)} title={sayDate(e)} className={cx('flex min-h-6 w-full items-start gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[0.84rem] leading-[1.3] font-medium transition-colors', e.urgent ? 'bg-warn-soft text-warn' : 'bg-ink/6 hover:bg-ink/10')}>
         <Icon size={13} className={cx('mt-[2px] shrink-0', e.urgent ? '' : tone)} /><span aria-hidden className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{e.title}{e.cost?.amount ? <span className="font-normal"> {money(e.cost.amount, e.cost.currency)}</span> : null}</span><span className="sr-only">{sayDate(e)}</span>
       </button>
     )
@@ -51,7 +52,7 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
           )
         })}
       </ol>
-      <ul className="mt-3 space-y-1 sm:hidden">{events.map((e, i) => <li key={i} className="flex items-center gap-2"><span className="w-14 shrink-0 text-[0.9rem] text-ink2">{showDay(e.date)}</span><span className="min-w-0 flex-1">{chip(e, i)}</span></li>)}</ul>
+      <ul className="mt-3 space-y-1 sm:hidden">{events.map((e) => <li key={keyOf(e)} className="flex items-center gap-2"><span className="w-14 shrink-0 text-[0.9rem] text-ink2">{showDay(e.date)}</span><span className="min-w-0 flex-1">{chip(e)}</span></li>)}</ul>
       <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[0.92rem] text-ink2">
         {([['payment', 'Payments'], ['domain', 'Domains'], ['key', 'Keys'], ['task', 'Tasks'], ['access', 'AI tokens']] as const).map(([t, text]) => { const { icon: Icon, tone } = DATE_TYPE[t]; return <span key={t} className="flex items-center gap-1.5"><Icon size={14} className={tone} />{text}</span> })}
         <span className="ml-auto tabular-nums">{events.length ? <>{due > 0 && <strong className="font-semibold text-ink">{money(Math.round(due * 100) / 100, d.settings.currency)}</strong>}{due > 0 && ' on these dates'}</> : 'Nothing this month'}</span>

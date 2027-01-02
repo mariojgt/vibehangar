@@ -29,19 +29,20 @@ import { ActionsCards, HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
 import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, LITERAL, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
+import { OverviewTab } from './app-overview.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
 import { AppMoney } from '../income.tsx'
 import { VisitorsTab } from './visitors.tsx'
 
-const TABS = { map: 'Map', needs: 'Checklist', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks', activity: 'Activity' }
+const TABS = { overview: 'Overview', map: 'Map', needs: 'Checklist', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', releases: 'Releases', visitors: 'Visitors', tasks: 'Tasks', setup: 'Setup', activity: 'Activity' }
 type Tab = keyof typeof TABS
 
-export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
+export function AppPage({ slug, tab = 'overview' }: { slug: string; tab?: string }) {
   const d = useData()
   const app = d.apps.find((a) => a.slug === slug || a.id === slug)
-  const current: Tab = tab in TABS ? (tab as Tab) : 'map'
+  const current: Tab = tab in TABS ? (tab as Tab) : 'overview'
   const tabs = useRef<HTMLElement>(null)
   // On a phone they do not fit next to each other, and the one that is open should be in view.
   useEffect(() => {
@@ -65,12 +66,12 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     <div className="brand" style={brandVar(appColor(app))}>
     <div className="band">
     <div className="mx-auto max-w-[1380px] px-5 pt-8 sm:px-8">
-      <header className="flex flex-wrap items-center gap-x-5 gap-y-4">
-        <AppIcon app={app} size={68} />
-        <div className="min-w-0 flex-1 basis-60">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[2.4rem] leading-[1.05] font-semibold tracking-[-0.03em]">{app.name}<StatusTag status={app.status} /></h1>
-          <p className="mt-1 text-ink2">{app.description || 'No description yet.'}</p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 empty:hidden">
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-4 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-4 max-sm:gap-y-2.5 max-sm:*:not-first:col-span-2">
+        <span className="max-sm:[zoom:0.8]"><AppIcon app={app} size={68} /></span>
+        <div className="min-w-0 flex-1 basis-60 max-sm:contents max-sm:*:not-first:col-span-2">
+          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[2.4rem] max-sm:text-[1.8rem] leading-[1.05] font-semibold tracking-[-0.03em]">{app.name}<StatusTag status={app.status} /></h1>
+          <p className="mt-1 text-ink2 max-sm:mt-0">{app.description || 'No description yet.'}</p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 empty:hidden max-sm:mt-0">
             <Types app={app} />
             {!!app.stack?.length && <Stack names={app.stack} />}
             {!!app.labels?.length && <span className="flex flex-wrap gap-1.5">{app.labels.map((l) => <Tag key={l}>{l}</Tag>)}</span>}
@@ -96,6 +97,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     </div>
     </div>
     <div className="mx-auto max-w-[1380px] px-5 pt-6 pb-16 sm:px-8">
+      {current === 'overview' && <OverviewTab app={app} d={d} />}
       {current === 'map' && <MapTab app={app} d={d} />}
       {current === 'needs' && <NeedsTab app={app} d={d} />}
       {current === 'releases' && <ReleasesTab app={app} d={d} />}
