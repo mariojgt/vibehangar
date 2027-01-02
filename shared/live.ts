@@ -288,6 +288,23 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
   return live
 }
 
+/** The connection that already reads this account. AWS does not say whose costs they are. */
+export const connectedAs = (d: Data, provider: LinkProvider, account: string, except?: string): Rec<Connection> | undefined =>
+  provider === 'aws' || !account ? undefined : d.connections.find((c) => c.provider === provider && c.id !== except && d.live.some((l) => l.connectionId === c.id && l.account === account))
+
+/** The apps that have a project in this account. */
+export const appsIn = (d: Data, connectionId: string): Rec<App>[] => d.apps.filter((a) => liveRows(d).some((r) => r.connection.id === connectionId && r.app?.id === a.id))
+
+/** Logins that are only written down, by service. Someone with three free accounts at one place sees here what is in which. */
+export function logins(d: Data): { provider: string; name: string; list: Rec<Service>[] }[] {
+  const connected = new Set(d.connections.map((c) => c.serviceId))
+  const by = new Map<string, Rec<Service>[]>()
+  for (const s of d.services) if (!connected.has(s.id)) by.set(s.provider, [...(by.get(s.provider) ?? []), s])
+  return [...by].filter(([, list]) => list.length > 1 || list[0]!.account)
+    .map(([provider, list]) => ({ provider, name: PROVIDER.get(provider)?.name ?? list[0]!.name, list: list.toSorted((a, b) => (a.account ?? a.name).localeCompare(b.account ?? b.name)) }))
+    .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name))
+}
+
 /** Saves a new account together with the service it belongs to, and what was read from it while checking the token. */
 export async function addConnection(vault: Vault, newId: () => string, o: { id?: string; provider: LinkProvider; name?: string; scope?: string; secret: string; first?: LiveResult; now?: number }): Promise<string> {
   const p = PROVIDER.get(o.provider)!
@@ -297,12 +314,13 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
   const id = o.id ?? newId()
   const now = o.now ?? Date.now()
   const plain = CONNECTOR_NAME[o.provider]
-  const name = o.name?.trim() || (o.first && vault.data.connections.some((c) => c.name === plain) ? `${plain} (${o.first.account})` : plain)
+  const own = o.name?.trim()
+  const name = own || (o.first && vault.data.connections.some((c) => c.name === plain) ? `${plain} (${o.first.account})` : plain)
   const changes: Change[] = [{
     id, secret: o.secret,
     put: { kind: 'connection', provider: o.provider, name, scope: o.scope?.trim() || undefined, serviceId, updatePrice: !service?.cost, projects: {} },
   }]
-  const blank: Service & { id: string } = { id: serviceId, kind: 'service', name: o.name?.trim() || p.name, provider: p.id, category: p.category, appIds: [], dashboardUrl: p.dashboard, cost: null }
+  const blank: Service & { id: string } = { id: serviceId, kind: 'service', name: own ? (own.toLowerCase().includes(plain.toLowerCase()) ? own : `${plain} (${own})`) : name === plain ? p.name : name, provider: p.id, category: p.category, appIds: [], dashboardUrl: p.dashboard, cost: null }
   const priced = service?.cost ? [] : priceChange(service ?? blank, o.first?.costs ?? [], now)
   if (priced.length) changes.push(...priced)
   else if (!service) {

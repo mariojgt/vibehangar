@@ -1,8 +1,8 @@
 import { ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { CONNECTOR_NAME, readAccount } from '../../shared/connectors.ts'
+import { CONNECTOR_NAME, readAccount, type LiveResult } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
-import { addConnection, refresh } from '../../shared/live.ts'
+import { addConnection, connectedAs, refresh } from '../../shared/live.ts'
 import type { Connection, LinkProvider, Rec } from '../../shared/model.ts'
 import { ProviderIcon } from './icons.tsx'
 import { act, getVault, message } from './store.ts'
@@ -34,7 +34,7 @@ export const GUIDE: Record<LinkProvider, Guide> = {
   aws: {
     gives: 'What each AWS service really charged in the last 12 months', link: () => 'https://console.aws.amazon.com/iam/home#/users/create', open: 'Create a user in AWS',
     steps: ['Create a user without access to the console, with only the policy below.', 'Open the user, choose "Create access key", and paste both parts here.', 'If you never used Cost Explorer, open it once in the billing console. AWS needs about a day to prepare it.'],
-    note: 'AWS charges you $0.01 each time the costs are read. By itself Vibehangar does that once a day at most, and only while it is open.', scope: 'Name for this account', scopeHint: 'Helps when you have more than one.',
+    note: 'AWS charges you $0.01 each time the costs are read. By itself Vibehangar does that once a day at most, and only while it is open.', scope: '', scopeHint: '',
   },
   sentry: {
     gives: 'Open errors, how often they happen and how many people they hit', link: () => 'https://sentry.io/settings/account/api/auth-tokens/', open: 'Create the token on Sentry',
@@ -54,25 +54,47 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
   const [token, setToken] = useState('')
   const [keyId, setKeyId] = useState('')
   const [scope, setScope] = useState(existing?.scope ?? '')
+  const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Chosen once, so that a second try after a lost answer does not connect it twice.
   const [id] = useState(() => existing?.id ?? newId())
-  const save = async () => {
+  const [another] = useState(newId)
+  /** The token works, but it belongs to an account that nobody expected here. */
+  const [other, setOther] = useState<{ first: LiveResult; saved?: Rec<Connection>; was?: string } | null>(null)
+  const secret = aws ? JSON.stringify({ accessKeyId: keyId.trim(), secretAccessKey: token.trim() }) : token.trim()
+  // AWS does not say which account it is, so the name you give it stands in for that.
+  const part = aws && !existing ? name : scope
+  const check = async () => {
     setBusy(true)
     setError(null)
-    const secret = aws ? JSON.stringify({ accessKeyId: keyId.trim(), secretAccessKey: token.trim() }) : token.trim()
     try {
-      const first = await readAccount(provider, secret, { scope })
+      const first = await readAccount(provider, secret, { scope: part })
+      const d = getVault().data
+      const saved = connectedAs(d, provider, first.account, id)
+      const was = existing && !aws ? d.live.find((l) => l.connectionId === id && l.at)?.account : undefined
+      if (saved || (was && was !== first.account)) setOther({ first, saved, was })
+      else await save(first)
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = async (first: LiveResult, into: { id: string; existing?: Rec<Connection> } = { id, existing }) => {
+    setBusy(true)
+    setError(null)
+    const { id: at, existing: old } = into
+    try {
       const ok = await act(async (v) => {
-        const saved = v.data.connections.find((x) => x.id === id)
-        if (!saved && !existing) return addConnection(v, newId, { id, provider, scope, secret, first })
+        const saved = v.data.connections.find((x) => x.id === at)
+        if (!saved && !old) return addConnection(v, newId, { id: at, provider, name, scope: part, secret, first })
         if (!saved) throw new Error('This account was disconnected somewhere else.')
         const { id: _, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = saved
-        await v.commit([{ id, put: { ...c, scope: scope.trim() || undefined }, secret }])
+        await v.commit([{ id: at, put: { ...c, scope: part.trim() || undefined }, secret }])
         // AWS bills each look, and the check above was one.
-        if (!aws) await refresh(getVault(), id)
-      }, existing ? 'Token replaced' : `${CONNECTOR_NAME[provider]} connected`)
+        if (!aws) await refresh(getVault(), at)
+      }, old ? 'Token replaced' : `${CONNECTOR_NAME[provider]} connected`)
       if (ok) onClose()
     } catch (e) {
       setError(message(e))
@@ -80,10 +102,29 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
       setBusy(false)
     }
   }
+  if (other) {
+    const { first, saved, was } = other
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-4"><ProviderIcon id={provider} size={52} /><h3 className="font-display text-[1.2rem] font-semibold tracking-[-0.01em]">{saved ? 'This account is connected already' : 'This is another account'}</h3></div>
+        <p className="text-ink2">{saved
+          ? <>The token works. It belongs to <strong className="font-medium text-ink">{first.account}</strong>, which you connected as {saved.name}.</>
+          : <>The token works. It belongs to <strong className="font-medium text-ink">{first.account}</strong>, and {existing!.name} was <strong className="font-medium text-ink">{was}</strong> until now.</>}</p>
+        {error && <p role="alert" className="text-danger">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          {saved
+            ? <><Button look="primary" busy={busy} onClick={() => void save(first, { id: saved.id, existing: saved })}>Use this token for {saved.name}</Button>{!existing && <Button disabled={busy} onClick={() => void save(first)}>Connect it a second time</Button>}</>
+            : <><Button look="primary" busy={busy} onClick={() => void save(first, { id: another })}>Add it as another account</Button><Button disabled={busy} onClick={() => void save(first)}>Replace {was} with it</Button></>}
+          <Button look="quiet" disabled={busy} onClick={() => (setOther(null), setToken(''))}>Use another token</Button>
+        </div>
+      </div>
+    )
+  }
   return (
-    <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), void save())}>
+    <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), void check())}>
       <div className="flex items-center gap-4"><ProviderIcon id={provider} size={52} /><p className="text-ink2">{g.gives}.</p></div>
-      <Field label={`${g.scope} (optional)`} hint={g.scopeHint}><Input value={scope} onChange={(e) => setScope(e.target.value)} maxLength={80} /></Field>
+      {!existing && <Field label="Name (optional)" hint="Helps when you have several, such as Work or Client."><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></Field>}
+      {g.scope && <Field label={`${g.scope} (optional)`} hint={g.scopeHint}><Input value={scope} onChange={(e) => setScope(e.target.value)} maxLength={80} /></Field>}
       <div>
         <Ext href={g.link(scope.trim())} className="inline-flex h-10 items-center gap-2 rounded-lg bg-surface px-3.5 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><ExternalLink size={16} />{g.open}</Ext>
         <ol className="mt-3 list-decimal space-y-1 pl-5 text-ink2">{g.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>

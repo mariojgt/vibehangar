@@ -215,8 +215,10 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
 
   // ---- connected accounts
   const when = (t?: number) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') : undefined)
+  /** Only said when the name adds something, as with several accounts at one place. */
+  const accountOf = (r: LiveRow) => (r.connection.name === CONNECTOR_NAME[r.provider] ? undefined : r.connection.name)
   const project = (r: LiveRow) => clean({
-    from: CONNECTOR_NAME[r.provider], project: r.name, url: r.url, openPullRequests: r.pulls, openIssues: r.issues, securityAlerts: r.alerts, openErrors: r.errors?.open,
+    from: CONNECTOR_NAME[r.provider], account: accountOf(r), project: r.name, url: r.url, openPullRequests: r.pulls, openIssues: r.issues, securityAlerts: r.alerts, openErrors: r.errors?.open,
     variables: r.keys && Object.fromEntries(r.keys.map((k) => [k.name, k.at.join(', ')])),
     release: r.deploy && clean({ state: r.deploy.state, at: when(r.deploy.at), title: r.deploy.title, branch: r.deploy.branch, link: r.deploy.url }),
     build: r.check && clean({ state: r.check.state, at: when(r.check.at), title: r.check.title, branch: r.check.branch }),
@@ -236,7 +238,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     }
     return {
       apps: d.apps.map((a) => ({ a, x: appLive(d, a.id) })).filter(({ x }) => x.rows.length).map(({ a, x }) => ({ app: a.name, state: x.state, lastChange: when(x.lastAt), openPullRequests: x.pulls, openErrors: x.errors, securityAlerts: x.alerts })),
-      projectsWithoutApp: liveRows(d).filter((r) => !r.app && !r.ignored).slice(0, 50).map((r) => `${r.name} (${CONNECTOR_NAME[r.provider]})`), latest: liveEvents(d).slice(0, 20).map(event), readAt: fresh,
+      projectsWithoutApp: liveRows(d).filter((r) => !r.app && !r.ignored).slice(0, 50).map((r) => `${r.name} (${[CONNECTOR_NAME[r.provider], accountOf(r)].filter(Boolean).join(', ')})`), latest: liveEvents(d).slice(0, 20).map(event), readAt: fresh,
     }
   })
 

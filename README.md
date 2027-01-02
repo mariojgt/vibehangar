@@ -42,7 +42,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 |---|---|
 | ![Dashboard with monthly cost, a live map and number tiles](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
 | ![What every app needs, and the keys still to get](docs/needs.png) | ![One phone app: Android and iPhone, keys, accounts and tools](docs/needs-app.png) |
-| ![Every .env file, key, signing file and login in one place](docs/keys.png) | ![Sixteen AI tools to choose from, each with its own instructions](docs/connect.png) |
+| ![Every .env file, key, signing file and login in one place](docs/keys.png) | ![How an AI tool reaches your vault, and the one command that connects it](docs/connect.png) |
 | ![Two weeks of releases, builds and errors, and the state of each app](docs/releases.png) | ![Vulnerable packages and keys to replace](docs/security.png) |
 | ![Money flow from each service to each app, calendar and log](docs/dashboard-flow.png) | ![Half a year of activity and the full log](docs/activity.png) |
 | ![All apps and the services they share](docs/portfolio.png) | ![Costs by app and service](docs/costs.png) |
@@ -121,6 +121,8 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | Netlify | Releases, addresses, plan, names of variables | Netlify does not share them | Netlify has no read-only tokens |
 | AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
 | Sentry | Open errors, how often and for how many people | | Read only |
+
+You can connect several accounts of the same service, such as your own GitHub and the one of a client. Give each a name, and every project says which account it is in. If you paste a token of an account that is connected already, it asks before doing anything. Below that, **Your other logins** lists the accounts that are only written down, by service, with the apps in each. That helps when you have three free accounts at one place.
 
 Projects are matched to your apps by repository, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. AWS is asked once a day, because Amazon charges $0.01 for each look at your costs.
 
