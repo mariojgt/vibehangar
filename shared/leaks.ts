@@ -53,6 +53,9 @@ export function holdsKey(key: string, value: string): boolean {
   return !/^[a-z][\w+.-]*:\/\//i.test(value) || /:\/\/[^\s/@]{0,200}:[^\s/@]{4,500}@[\w-]{1,63}\./.test(value) || /webhook|hooks\./i.test(`${key} ${value}`)
 }
 
+/** Keys in a file that should only show the names of the variables. Only well-known kinds count, because a value that stands in for a key can look like one. */
+export const exampleKeys = (pairs: { key: string; value: string }[]): string[] => pairs.filter((p) => keysIn(p.value).length > 0).map((p) => p.key)
+
 /** A supabase token says itself whether it is the one that may do everything. */
 function serviceRole(token: string): boolean {
   try {

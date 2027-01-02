@@ -42,7 +42,7 @@ export function Leaks({ list, apps }: { list: ReturnType<typeof allLeaks>; apps?
           </section>
         )
       })}
-      <p className="border-t border-line px-5 py-3 text-[0.92rem] text-ink2">A scan finds these, and the next one notices when they are gone. Only names and places are saved here.</p>
+      <p className="border-t border-line px-5 py-3 text-[0.92rem] text-ink2">A scan finds these, and the next one notices when they are gone. Only names and places are saved here. To stop a key before it gets into Git, run <code className="font-mono text-[0.87em]">node ~/.vibehangar/cli.mjs guard on</code> in the folder of a project, or in the one with all of them.</p>
     </Card>
   )
 }

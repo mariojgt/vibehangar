@@ -28,6 +28,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Reminds you in your own calendar.** One file with the next 12 months of expiring domains, yearly payments and due tasks, for Google Calendar, Apple Calendar or Outlook. `vibehangar dates` lists them too.
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Finds keys that got out.** A scan looks for keys in Git, in old versions of files that Git still has, written out in the code, and in variables such as `NEXT_PUBLIC_…` that are sent to every visitor. It says what to do, also as a task for your AI tool, and it stops saying so once the key is replaced.
+- **Stops a key before it gets into Git.** `vibehangar guard on ~/code` checks every commit in those projects, also the ones an AI makes, and stops it when there is a key in it. It works without the server, and nothing leaves your computer.
 - **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **Opens only for you.** Everything is encrypted on your device with your master password. Add a passkey to unlock with your fingerprint or face, and ask for a code from your phone in every new browser, so a stolen password is not enough.
 - **AI access has an off switch.** One click stops every AI tool, from any page. Turn it on for an hour and it goes off by itself.
@@ -156,6 +157,7 @@ Turn a single token off under **Connect AI**, or all of them with the **AI acces
 ```
 node ~/.vibehangar/cli.mjs scan ~/code                       # look, save nothing
 node ~/.vibehangar/cli.mjs scan ~/code --save                # save it, encrypted
+node ~/.vibehangar/cli.mjs guard on ~/code                   # stop commits that have a key in them
 node ~/.vibehangar/cli.mjs env pull my-app production        # write the .env file
 node ~/.vibehangar/cli.mjs env push my-app production        # save the .env file
 node ~/.vibehangar/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all

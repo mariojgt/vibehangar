@@ -1,7 +1,8 @@
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import type { Scan, ScanEnv } from '../shared/import.ts'
-import { repoUrl, type EnvType, type Needs } from '../shared/model.ts'
+import { exampleKeys } from '../shared/leaks.ts'
+import { repoUrl, type EnvType, type Leak, type Needs } from '../shared/model.ts'
 import { providerForKey, providerForPackage } from '../shared/providers.ts'
 import { findAi } from './ai.ts'
 import { basename, dirname, exists, home, join, readEnd, realPath, relative, resolve, sep, stat, within } from './disk.ts'
@@ -11,7 +12,9 @@ import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS
 
 const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile', 'mix.exs', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Package.swift', 'deno.json', 'deno.jsonc', 'project.godot', 'hugo.toml', 'Pipfile']
 
-const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|tpl|stub|defaults?|dist|vault|keys|schema)$/.test(n)
+export const isEnvFile = (n: string): boolean => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|tpl|stub|defaults?|dist|vault|keys|schema)$/.test(n)
+/** Shows which variables there are, without the real values. */
+export const isExample = (n: string): boolean => /^\.env\.(example|sample|template)$/.test(n)
 const isProject = (dir: string) => MARKERS.some((m) => exists(join(dir, m))) || ls(dir).some((f) => f.isFile() && isEnvFile(f.name))
 
 /** Folders of a person in which nobody keeps projects. A Mac also asks for permission before a program may look into some of them. */
@@ -95,6 +98,8 @@ const KEY_FILES: [RegExp, string][] = [
   [/^GoogleService-Info\.plist$/, 'Firebase config (iOS)'], [/service[-_]?account.*\.json$/i, 'Google service account'],
   [/^key(store)?\.properties$/, 'Android signing settings'],
 ]
+
+export const keyFileFor = (name: string): string | undefined => KEY_FILES.find(([re]) => re.test(name))?.[1]
 
 /** Up to two folders down, as in a repository with a folder for the server and one for the site. Tests and examples say nothing about the project. */
 const near = (path?: string): boolean => {
@@ -185,6 +190,18 @@ export function remoteOf(dir: string): string | undefined {
 }
 
 /** Reads one project folder. Nothing leaves this process until importScan saves it, encrypted. */
+/** Only the .env files of a project, to compare a text with. */
+export function envsOf(dir: string): { envs: { file: string; pairs: EnvPair[] }[]; example: Map<string, string> } {
+  const envs: { file: string; pairs: EnvPair[] }[] = []
+  const example = new Map<string, string>()
+  const folders = homeOf(dir)
+  inside(folders, () => walk(dir, PROJECT_DEPTH, folders, (path, name) => {
+    if (isEnvFile(name)) envs.push({ file: relative(dir, path).split(sep).join('/'), pairs: parseDotenv(read(path) ?? '') })
+    else if (isExample(name)) for (const p of parseDotenv(read(path) ?? '')) example.set(p.key, example.get(p.key) || p.value)
+  }, () => {}))
+  return { envs, example }
+}
+
 export function scanProject(dir: string): Scan {
   const folders = homeOf(dir)
   const git = { repo: remoteOf(dir), worked: lastCommit(dir) }
@@ -199,6 +216,8 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   const example = new Map<string, string>()
   const seen = new Map<string, string>()
   const paths: string[] = []
+  /** Keys in files that should only show the names. */
+  const written: Leak[] = []
   const rel = (p: string) => relative(dir, p).split(sep).join('/')
 
   const left: Scan['left'] = []
@@ -214,10 +233,14 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
     else if (isEnvFile(name)) {
       const file = rel(path)
       envs.push({ file, ...envName(file), pairs: parseDotenv(read(path) ?? ''), changed: stat(path)?.changed ?? 0 })
-    } else if (/^\.env\.(example|sample|template)$/.test(name)) for (const p of parseDotenv(read(path) ?? '')) example.set(p.key, example.get(p.key) || p.value)
-    else {
-      const kind = KEY_FILES.find(([re]) => re.test(name))
-      if (kind) files.push({ path: rel(path), purpose: kind[1] })
+    } else if (isExample(name)) {
+      const pairs = parseDotenv(read(path) ?? '')
+      for (const p of pairs) example.set(p.key, example.get(p.key) || p.value)
+      const what = exampleKeys(pairs)
+      if (what.length) written.push({ where: 'code', file: rel(path), what })
+    } else {
+      const purpose = keyFileFor(name)
+      if (purpose) files.push({ path: rel(path), purpose })
     }
   }, (path, to) => left.push({ file: rel(path), to }))
   envs.sort((a, b) => a.file.length - b.file.length || a.file.localeCompare(b.file))
@@ -229,6 +252,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
 
   const keys = keyFinder(envs, example)
   const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files, see: keys.see }), ai: findAi(dir) }
+  keys.found.push(...written)
   const leaks = findLeaks(dir, { envs, files, keys, named: new Set(needs.ai?.exposed.map((x) => x.file)), isEnvFile })
   if (leaks.length) needs.leaks = leaks
   const providers = new Set<string>()

@@ -95,6 +95,8 @@ The comparison happens on your computer, in the program you started or in the pa
 
 It does not find everything. Files larger than 400 KB, tests and packages are not read, a key that was written in the code and is gone from there is not looked for in the history, and a key of an unknown kind is only found when it is in a `.env` file of the project.
 
+`vibehangar guard on` stops a key before it gets there. It adds a check to the Git repositories in a folder that runs before every commit, and looks at the lines that the commit adds: the keys from your `.env` files, the well-known kinds, `.env` files and signing keys. It needs no connection and sends nothing. A repository with hooks of its own is not changed; you get the line to add. Everybody who commits can go around a Git hook with `--no-verify`, so it helps against mistakes and not against somebody who wants to do it. If the check cannot run, it says so and lets the commit through.
+
 ## Several vaults on one server
 
 The live version on Cloudflare has accounts. The server then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).
