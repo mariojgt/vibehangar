@@ -19,11 +19,12 @@ import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
 import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
-import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
+import { checkApp, findProjects, importScan, scanProject, type Scan } from './scan.ts'
 import { findComputer, importComputer } from './ai.ts'
 import { runBackup, setUpBackup } from './backup.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
+import { plural } from '../shared/text.ts'
 
 const VERSION = pkg.version
 const HELP = `Vibehangar ${VERSION}
@@ -244,8 +245,17 @@ async function main(argv: string[]): Promise<void> {
       const projects = findProjects(expand(p[1] ?? '.'))
       if (!projects.length) throw new Error('No projects found there.')
       const vault = o.save ? await connect() : null
+      let failed = 0
       for (const dir of projects) {
-        const s = scanProject(dir)
+        let s: Scan
+        try {
+          s = scanProject(dir)
+        } catch (e) {
+          // One strange project must not keep the others out.
+          say(`\n${dir}\n  Could not be read: ${e instanceof Error ? e.message : String(e)}`)
+          failed++
+          continue
+        }
         say(`\n${s.name}  ${s.stack.join(', ')}`)
         say(`  Repository   ${s.repo ?? 'none'}`)
         if (s.providers.length) say(`  Services     ${s.providers.map((x) => PROVIDER.get(x)!.name).join(', ')}`)
@@ -260,7 +270,7 @@ async function main(argv: string[]): Promise<void> {
         for (const x of ai?.exposed ?? []) say(`  WARNING      ${x.file} has a key written out in it: ${x.what}`)
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
-      return say(`\n${projects.length} ${projects.length === 1 ? 'project' : 'projects'}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
+      return say(`\n${plural(projects.length - failed, 'project')}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
     }
 
     case 'computer': {

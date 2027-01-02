@@ -36,9 +36,9 @@ export const ls = (dir: string): Dirent[] => {
     return []
   }
 }
-export const read = (path: string): string | undefined => {
+export const read = (path: string, max = 2_000_000): string | undefined => {
   try {
-    return isInside(path) ? readAtMost(path, 2_000_000)?.toString('utf8') : undefined
+    return isInside(path) ? readAtMost(path, max)?.toString('utf8') : undefined
   } catch {
     return undefined
   }
@@ -197,7 +197,7 @@ function findPhones(dir: string, paths: string[]): Phones {
   const expoAndroid = first(/["']?\bpackage["']?\s*:\s*["']([\w.]+)["']/, expo)
   if (gradle || twa || expoAndroid) {
     // The signing settings usually sit in a properties file next to the build. Only the path of the key is taken from it.
-    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]*key[\w./-]*\.properties)["']/gi)].flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(homedir(), m[1]!)]).map(read).find(Boolean)
+    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]*key[\w./-]*\.properties)["']/gi)].flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(homedir(), m[1]!)]).map((x) => read(x)).find(Boolean)
     out.android = {
       id: expoAndroid ?? first(/applicationId\s*=?\s*["']([\w.]+)["']/, gradle?.text) ?? first(/"packageId"\s*:\s*"([\w.]+)"/, twa?.text) ?? appId,
       version: version ?? first(/versionName\s*=?\s*["']([\w.-]+)["']/, gradle?.text) ?? first(/"appVersionName"\s*:\s*"([\w.-]+)"/, twa?.text),

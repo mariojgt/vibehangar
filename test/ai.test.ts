@@ -90,6 +90,52 @@ test('settings that are broken or odd do not stop a scan', (t) => {
   assert.equal(({} as Record<string, unknown>).command, undefined)
 })
 
+test('no part of a key is taken for a name, wherever somebody put it', (t) => {
+  const MISPLACED = ['Walnut7', 'Harbour'].join('/')
+  const servers: [object, string | undefined, string?][] = [
+    [{ command: `npx -y some-mcp --api-key ${MISPLACED}` }, 'some-mcp', '--api-key'],
+    [{ command: `/opt/run.sh --password ${MISPLACED}` }, 'run.sh', '--password'],
+    [{ command: `env MY_TOKEN=${MISPLACED} node` }, 'env', 'MY_TOKEN'],
+    [{ command: 'npx', args: ['--token', MISPLACED, 'pkg'] }, undefined, '--token'],
+    [{ command: 'npx', args: ['--header', MISPLACED, 'pkg'] }, undefined],
+    [{ command: 'docker', args: ['run', '-e', `GITHUB_TOKEN=${MISPLACED}`, '--name', 'x', 'ghcr.io/me/mcp:1'] }, 'ghcr.io/me/mcp', 'GITHUB_TOKEN'],
+    [{ command: 'docker', args: ['run', '--label', MISPLACED.toLowerCase(), 'img/name'] }, 'docker'],
+    [{ command: 'docker', args: ['run', '-e', 'PGPASS', MISPLACED.toLowerCase(), 'img/name'] }, 'docker'],
+    [{ command: 'bash', args: ['-c', `start --token=${MISPLACED}`] }, 'bash', '--token'],
+    [{ url: `https://sk-live-${made('', 32).toLowerCase()}.mcp.example.com/sse` }, 'mcp.example.com', 'AI provider key'],
+    [{ url: 'https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.us-east-1.on.aws/' }, 'lambda-url.us-east-1.on.aws'],
+    [{ command: 'x', env: { [`API_KEY=${MISPLACED}`]: MISPLACED } }, 'x', 'a key'],
+    // And what people normally write.
+    [{ command: 'cmd', args: ['/c', 'npx', '-y', '@scope/mcp@1.2.3'] }, '@scope/mcp'],
+    [{ command: 'C:\\Program Files\\nodejs\\npx.cmd', args: ['-y', 'thing-mcp'] }, 'thing-mcp'],
+    [{ command: 'uvx', args: ['--from', 'git+https://github.com/me/x', 'serve-mcp'] }, 'serve-mcp'],
+    [{ command: 'uv', args: ['tool', 'run', 'docs-mcp'] }, 'docs-mcp'],
+    [{ command: 'pnpm', args: ['dlx', 'docs-mcp@latest'] }, 'docs-mcp'],
+    [{ url: 'https://my-supabase-mcp-server.up.railway.app/mcp' }, 'my-supabase-mcp-server.up.railway.app'],
+  ]
+  for (const [server, runs, what] of servers) {
+    const ai = scanProject(project(t, { 'package.json': '{}', '.mcp.json': JSON.stringify({ mcpServers: { it: server } }) })).needs.ai!
+    assert.deepEqual([ai.servers[0]!.runs, ai.exposed.map((x) => x.what)], [runs, what ? [what] : []], JSON.stringify(server))
+    assert.ok(!/walnut7|harbour/i.test(JSON.stringify(ai)), JSON.stringify(ai))
+  }
+})
+
+test('a hostile project cannot break or freeze the scan', async (t) => {
+  const start = performance.now()
+  const long = (x: string, n = 290_000) => x.repeat(Math.floor(n / x.length))
+  const dirs = [
+    project(t, { 'package.json': '{}', '.codex/config.toml': '[mcp_servers.constructor]\nentries = "x"\n[mcp_servers.__proto__]\ncommand = "y"\npolluted = "yes"\n' }),
+    ...[']', ',', ', ', '{"a":', '"', '/*', '<a', '$'].map((x) => project(t, { 'package.json': '{}', '.mcp.json': long(x), '.codex/config.toml': `[mcp_servers.a]\nx = ${long(x === '"' ? 'a' : x)}`, 'CLAUDE.md': long(x, 1_900_000) })),
+    ...['a', '<', 'sk-', 'SG.a', '-----BEGIN ', 'a=', '- '].map((x) => project(t, { 'package.json': '{}', '.mcp.json': JSON.stringify({ mcpServers: { a: { command: long(x), args: [long(x)], env: { A_KEY: long(x) }, url: undefined }, b: { url: `https://${long(x)}` } } }), '.codex/config.toml': long(`[mcp_servers.a]\nb = { ${x.repeat(3000)} }\n`), 'CLAUDE.md': long(x, 1_900_000) })),
+  ]
+  for (const dir of dirs) scanProject(dir)
+  assert.equal(({} as { polluted?: string }).polluted, undefined)
+  assert.equal(Object.entries({ a: 1 }).length, 1)
+  assert.deepEqual(scanProject(dirs[0]!).needs.ai!.servers.map((s) => s.name), ['constructor', '__proto__'])
+  assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`)
+  for (const [text, want] of [['{"a":[1,2,],}', { a: [1, 2] }], ['\uFEFF{ "a" : 1 , /* x */ }', { a: 1 }], ['{"a":",]","b":2}', { a: ',]', b: 2 }], ['{"a":1,,"b":2}', {}], ['{"a":1 // x\n,"b":"/*"}', { a: 1, b: '/*' }]] as const) assert.deepEqual(looseJson(text), want, text)
+})
+
 test('a computer lists the tools, servers and skills of every AI tool on it', { skip: process.platform === 'win32' }, async (t) => {
   const secret = made('', 40)
   const home = project(t, {
