@@ -275,6 +275,7 @@ async function main(argv: string[]): Promise<void> {
       const n = (x: Tested['says']) => r.tested.filter((t) => t.says === x).length
       say(`${r.tested.length ? '\n' : ''}${[`${n('works')} work`, n('refused') && `${n('refused')} refused`, n('unsure') && `${n('unsure')} without a clear answer`, r.skipped && `${plural(r.skipped, 'other value')} of services that cannot be asked`].filter(Boolean).join(', ')}.`)
       if (n('refused')) say('Make a new key at the service, then use Replace in the web app to put it everywhere at once.')
+      if (r.damaged.length) say(`Could not be opened, so not tested: ${r.damaged.join(', ')}. Bring back an earlier version in the web app.`)
       if (!r.saved) say('This token may not save, so the web app does not show this.')
       if (n('refused')) process.exitCode = 1
       return

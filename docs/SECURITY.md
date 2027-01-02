@@ -76,7 +76,8 @@ flowchart TD
 `vibehangar keys` and the tool `test_keys` ask services whether your keys still work.
 
 - Nothing is asked until you, or an AI tool with "use secret values", say so.
-- A key goes straight from your computer to the company that made it. Which one that is comes from the look of the key, such as `ghp_` for GitHub, and never from a record somebody could change. A key that looks like nothing known is not sent anywhere. That includes GitLab and Sentry, because people run those themselves.
+- A key goes straight from your computer to the company that made it. Which one that is comes from the look of the key, such as `npm_` for npm. Where several companies give out keys that look the same, such as `sk_live_` with 24 characters, the name of the variable has to say whose it is too. A key that looks like nothing known is not sent anywhere. That includes GitLab and Sentry, because people run those themselves, and GitHub tokens that are named after an Enterprise server or stored next to its address.
+- "Refused" and "works" are only saved when the answer clearly says so. Anything else, such as a limit, a blocked address or an unknown error, counts as no answer.
 - An AWS key has two halves. Only the first one travels, and the second one signs the question on your computer. Nothing is asked when the same environment has the address of another company's storage.
 - The request only reads something harmless, such as the name of the account. It does not follow redirects, and the answer is thrown away. Only "works" or "refused" and the time are saved, encrypted.
 - Most services write down when a key was used and from where, so a test shows up there. Telegram takes the key as part of the address.

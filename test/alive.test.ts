@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { ASKABLE, askedAt, askService, deadKeys, isDead, testKeys } from '../shared/alive.ts'
 import { createToken, createVault } from '../shared/auth.ts'
-import { newId } from '../shared/crypto.ts'
+import { Box, newId } from '../shared/crypto.ts'
 import { variables } from '../shared/lookup.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { setVariables } from '../shared/ops.ts'
@@ -24,11 +24,13 @@ test('a key is only recognised by its own look', () => {
   const at = (key: string, value: string) => askedAt(key, value)?.name
   for (const [key, value, name] of [
     ['OPENAI_API_KEY', `sk-${'proj'}-${made(60)}`, 'OpenAI'], ['LLM_KEY', `sk-${'ant'}-api03-${made(95)}`, 'Anthropic'], ['STRIPE_SECRET_KEY', stripe, 'Stripe'], ['PAYMENTS', `rk_${'live'}_51${made(97)}`, 'Stripe'],
-    ['TOKEN', github, 'GitHub'], ['GOOGLE_MAPS_API_KEY', `AI${'za'}${made(35)}`, 'Google'], ['TELEGRAM_BOT_TOKEN', `123456789:${made(35)}`, 'Telegram'], ['X', ` ${resend}\n`, 'Resend'],
+    ['TOKEN', github, 'GitHub'], ['GOOGLE_MAPS_API_KEY', `AI${'za'}${made(35)}`, 'Google'], ['TELEGRAM_BOT_TOKEN', `123456789:${made(35)}`, 'Telegram'], ['X', ` ${resend}\n`, 'Resend'], ['RENDER_API_KEY', `rn${'d'}_${made(32)}`, 'Render'],
   ]) assert.equal(at(key!, value!), name, key)
   for (const [key, value, why] of [
     ['OPENAI_API_KEY', made(40), 'many services take the name of OpenAI'], ['OPENAI_API_KEY', `sk-${hex(32)}`, 'DeepSeek and others start with sk- too'], ['CLERK_SECRET_KEY', `sk_${'test'}_${made(42)}`, 'Clerk starts like Stripe'],
-    ['CLERK_SECRET_KEY', stripe, 'the name says whose it is'], ['PAYSTACK_SECRET_KEY', `sk_${'live'}_${hex(40)}`, 'Paystack starts like Stripe'], ['RATIO', `123456789:${made(35)}`, 'numbers with a colon can be anything'],
+    ['CLERK_SECRET_KEY', stripe, 'the name says whose it is'], ['PAYMONGO_SECRET_KEY', stripe, 'PayMongo has keys that look the same'], ['SECRET_KEY', stripe, 'nobody knows whose this is'],
+    ['GITHUB_ENTERPRISE_TOKEN', github, 'it belongs to their own GitHub'], ['GHE_TOKEN', github, 'this too'], ['SESSION_SECRET', `rn${'d'}_${made(32)}`, 'somebody made it up'], ['AI_GATEWAY_API_KEY', `vc${'k'}_${made(56)}`, 'this kind cannot ask who it is'],
+    ['PAYSTACK_SECRET_KEY', `sk_${'live'}_${hex(40)}`, 'Paystack starts like Stripe'], ['RATIO', `123456789:${made(35)}`, 'numbers with a colon can be anything'],
     ['NEXT_PUBLIC_STRIPE', `pk_${'test'}_${made(24)}`, 'this one is for everybody'], ['GITLAB_TOKEN', `glpat-${made(20)}`, 'it can belong to a GitLab of their own'], ['EMPTY', '', ''],
   ]) assert.equal(at(key!, value!), undefined, why)
 })
@@ -41,8 +43,13 @@ test('what the answer of a service means', async () => {
     ['stripe', 401, { error: { message: 'Expired API Key provided: sk_live_***' } }, 'refused'], ['stripe', 403, { error: { message: 'The provided key does not have the required permissions' } }, 'works'],
     ['slack', 200, { ok: true }, 'works'], ['slack', 200, { ok: false, error: 'token_revoked' }, 'refused'], ['slack', 200, { ok: false, error: 'ratelimited' }, 'unsure'],
     ['vercel', 403, { error: { code: 'forbidden', invalidToken: true } }, 'refused'], ['vercel', 403, { error: { code: 'forbidden' } }, 'unsure'],
-    ['gemini', 400, { error: { details: [{ reason: 'API_KEY_INVALID' }] } }, 'refused'], ['gemini', 403, { error: { message: 'Your API key was reported as leaked.' } }, 'refused'], ['gemini', 403, { error: { status: 'PERMISSION_DENIED' } }, 'works'],
+    ['gemini', 400, { error: { details: [{ reason: 'API_KEY_INVALID' }] } }, 'refused'], ['gemini', 403, { error: { message: 'Your API key was reported as leaked.' } }, 'refused'], ['gemini', 403, { error: { status: 'PERMISSION_DENIED', details: [{ reason: 'API_KEY_SERVICE_BLOCKED' }] } }, 'works'], ['gemini', 403, { error: { status: 'PERMISSION_DENIED' } }, 'unsure'],
     ['linear', 200, { data: { viewer: { id: '1' } } }, 'works'], ['figma', 403, { err: 'Invalid scope(s): files:read' }, 'works'], ['figma', 403, { err: 'Invalid token' }, 'refused'],
+    // An answer that says nothing about the key itself must not mark it, in either direction.
+    ['github', 403, { message: 'Maximum number of login attempts exceeded. Please try again later.' }, 'unsure'], ['github', 401, { message: 'Bad credentials' }, 'refused'], ['github', 403, { message: 'Resource not accessible by personal access token' }, 'works'],
+    ['openai', 403, 'Access denied. You do not have permission to access this site', 'unsure'], ['openai', 401, { error: { message: 'Your IP is not authorized' } }, 'unsure'], ['openai', 401, { error: { message: 'Invalid Authentication' } }, 'unsure'],
+    ['gemini', 403, { error: { message: 'Permission denied: Consumer has been suspended.', details: [{ reason: 'CONSUMER_SUSPENDED' }] } }, 'unsure'], ['sendgrid', 401, { errors: [{ message: 'Permission denied, wrong credentials' }] }, 'unsure'],
+    ['anthropic', 403, { error: { type: 'permission_error' } }, 'works'], ['notion', 403, { code: 'restricted_resource' }, 'works'], ['resend', 403, { name: 'restricted_api_key', message: 'API key is not active' }, 'unsure'],
     ['github', 429, '', 'unsure'], ['github', 500, 'Oops', 'unsure'], ['github', 0, '', 'unsure'],
   ] as const) assert.equal(await say(id, status, body), want, `${id} ${status} ${JSON.stringify(body)}`)
   assert.equal(ASKABLE.length, 25)
@@ -67,7 +74,7 @@ type Call = { url: string; init: RequestInit }
 const services = (calls: Call[]) => (async (url: string, init: RequestInit) => {
   calls.push({ url, init })
   if (url.startsWith('https://api.stripe.com/')) return Response.json({ error: { message: 'Invalid API Key provided' } }, { status: 401 })
-  if (url.startsWith('https://api.resend.com/')) return Response.json({ name: 'restricted_api_key' }, { status: 401 })
+  if (url.startsWith('https://api.resend.com/')) return Response.json({ name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }, { status: 401 })
   throw new TypeError('fetch failed')
 }) as typeof fetch
 
@@ -172,3 +179,46 @@ test('AWS is asked about both halves of a key, and never gets the second one', a
     await s.stop()
   }
 })
+
+test('a token for a GitHub of their own does not go to github.com', () => shop(async (v) => {
+  const env = v.data.environments.find((e) => e.name === 'local')!
+  const ask = async () => {
+    const calls: Call[] = []
+    await testKeys(v, variables(v.data, env.id), { fetch: services(calls) })
+    return calls.map((c) => new URL(c.url).host).sort()
+  }
+  await setVariables(v, env, [{ key: 'GITHUB_API_URL', value: 'https://api.github.com' }], { newId })
+  assert.deepEqual(await ask(), ['api.github.com', 'api.stripe.com'])
+  for (const value of ['https://git.example.com/api/v3', 'https://example.com/github.com', 'github.com.example.net']) {
+    await setVariables(v, env, [{ key: 'GITHUB_API_URL', value }], { newId })
+    assert.deepEqual(await ask(), ['api.stripe.com'], value)
+  }
+}))
+
+test('a change on another device, a damaged value or a new note does not lose what the services said', () => shop(async (v, url) => {
+  const [prod, local] = ['production', 'local'].map((name) => v.data.environments.find((e) => e.name === name)!)
+  const other = new Vault(v.api, v.keys, v.scopes)
+  await other.sync()
+  let once = false
+  const slow = (async (u: string, init: RequestInit) => {
+    if (!once) once = true, await setVariables(other, prod!, [{ key: 'RESEND_API_KEY', value: `${resend}x` }], { newId })
+    return services([])(u, init)
+  }) as typeof fetch
+  await testKeys(v, v.data.secrets, { fetch: slow })
+  assert.deepEqual(variables(v.data, prod!.id).map((s) => [s.key, s.works]), [['STRIPE_SECRET_KEY', false], ['RESEND_API_KEY', undefined], ['PORT', undefined]])
+
+  await setVariables(v, prod!, [{ key: 'STRIPE_SECRET_KEY', value: stripe, note: 'For the shop' }], { newId })
+  const key = () => variables(v.data, prod!.id).find((s) => s.key === 'STRIPE_SECRET_KEY')!
+  assert.deepEqual([key().note, isDead(key())], ['For the shop', true])
+  // Tested on a computer whose clock is an hour ahead, and then replaced.
+  await testKeys(v, [key()], { fetch: services([]), now: Date.now() + 3600000 })
+  await setVariables(v, prod!, [{ key: 'STRIPE_SECRET_KEY', value: `${stripe.slice(0, -1)}y` }], { newId })
+  assert.ok(!isDead(key()), 'this one was never tested')
+
+  const token = variables(v.data, local!.id).find((s) => s.key === 'GITHUB_TOKEN')!
+  const { id, rev, ...data } = token
+  await v.api.json('POST', '/batch', { ops: [{ op: 'put', id, baseRev: rev, meta: await new Box(v.keys.meta).seal(JSON.stringify(data), `meta/${id}`), secret: `v1.${'A'.repeat(60)}` }] })
+  await v.sync()
+  const r = await testKeys(v, v.data.secrets, { fetch: services([]) })
+  assert.deepEqual([r.damaged, r.tested.length], [['GITHUB_TOKEN'], 3])
+}))
