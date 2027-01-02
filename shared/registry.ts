@@ -55,16 +55,28 @@ export const REGISTRY_HOSTS = [...new Set(Object.keys(REGISTRIES).map((base) => 
 /** People can only buy a name below these. */
 const SHARED_ENDINGS = /(?:^|\.)((?:co|org|me|ltd|plc|net|sch|ac|gov|nhs)\.uk|(?:co|net|org|gen|firm|ind|ac|edu|res)\.in|(?:com|net|org|edu|gov|waw|info|biz)\.pl|(?:com|net|nom|org|edu|gov)\.co|(?:com|net|org|off)\.ai|com\.(?:io|tv|cc|ly|fr|to|sh|ac|ai))$/
 
+/** Addresses that a host gives to its customers. Nobody buys them, so they do not end, and the date of vercel.app is no one's business but Vercel's. */
+const LENT = /\.(vercel\.(app|dev)|netlify\.app|pages\.dev|workers\.dev|r2\.dev|supabase\.(co|in)|fly\.dev|onrender\.com|railway\.app|(github|gitlab|bitbucket)\.io|ngrok[\w.-]*|herokuapp\.com|web\.app|firebaseapp\.com|run\.app|appspot\.com|azurewebsites\.net|azurestaticapps\.net|cloudapp\.azure\.com|windows\.net|amazonaws\.com|amplifyapp\.com|awsapprunner\.com|cloudfront\.net|ondigitalocean\.app|deno\.dev|surge\.sh|replit\.(app|dev)|repl\.co|lovable\.app|bolt\.host|streamlit\.app|hf\.space|modal\.run|convex\.(cloud|site)|expo\.(app|dev)|laravel\.cloud|on-forge\.com|myshopify\.com|webflow\.io|framer\.(app|website)|wixsite\.com|wordpress\.com|blogspot\.com|glitch\.me|neocities\.org|trycloudflare\.com)$/
+/** Endings such as .uk.com are sold by another company than .com is, and that one does not answer a browser. */
+const RESOLD = /(?:^|\.)((?:uk|us|eu|de|gb|br|cn|jpn|kr|no|qc|ru|sa|se|za|ar|hu|gr|co|africa|mex)\.com|(?:uk|gb|se|jp|hu|in)\.net|(?:us|ae|eu)\.org)$/
+const clean = (host: string) => host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:?#].*$/, '').replace(/\.$/, '')
+/** Whether a hosting service lends this address, as with shop.vercel.app. */
+export const isLent = (host: string): boolean => LENT.test(clean(host))
+
 /** The part of a host name that somebody bought: shop.example.co.uk is a part of example.co.uk. */
 export function boughtName(host: string): string {
-  let name = host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:?#].*$/, '').replace(/\.$/, '')
+  let name = clean(host)
   // Names with other letters are registered in a spelling with plain ones.
   if (/[^\x00-\x7f]/.test(name)) try { name = new URL(`https://${name}`).hostname } catch {}
-  const shared = SHARED_ENDINGS.exec(name)?.[1]
+  if (LENT.test(name)) return name
+  const shared = (SHARED_ENDINGS.exec(name) ?? RESOLD.exec(name))?.[1]
   return name.split('.').slice(-(shared ? 3 : 2)).join('.')
 }
 const ending = (name: string) => name.slice(name.lastIndexOf('.') + 1)
-export const canLookUp = (host: string): boolean => BASE.has(ending(boughtName(host)))
+export const canLookUp = (host: string): boolean => {
+  const name = boughtName(host)
+  return !LENT.test(name) && !RESOLD.test(name) && BASE.has(ending(name))
+}
 
 export interface Registered {
   name: string
@@ -94,8 +106,10 @@ const list = <T>(x: T[] | undefined): T[] => (Array.isArray(x) ? x.filter((v) =>
 
 export async function lookUp(host: string, o: { fetch?: typeof fetch; now?: number } = {}): Promise<Registered> {
   const name = boughtName(host)
-  const base = BASE.get(ending(name))
-  if (!base) throw new Error(`The registry of .${ending(name)} does not tell programs when a domain ends. Look at where you bought ${name}.`)
+  if (LENT.test(name)) throw new Error(`${name} is an address from a hosting service. Nobody bought it, so it does not end.`)
+  const resold = RESOLD.exec(name)?.[1]
+  const base = resold ? undefined : BASE.get(ending(name))
+  if (!base) throw new Error(`The registry of .${resold ?? ending(name)} does not tell programs when a domain ends. Look at where you bought ${name}.`)
   let res: Response
   try {
     res = await (o.fetch ?? fetch)(`${base}domain/${encodeURIComponent(name)}`, { headers: { Accept: 'application/rdap+json' }, referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(15000) } as RequestInit)

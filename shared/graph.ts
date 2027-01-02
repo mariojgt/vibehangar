@@ -59,6 +59,18 @@ function place(columns: Omit<GraphNode, 'x' | 'y'>[][], saved?: App['layout'], g
 const headings = (columns: [label: string, count: number][], gapX = GAP_X) =>
   columns.filter(([, n]) => n).map(([label], i) => ({ label, x: i * (NODE_W + gapX) }))
 
+/** A repository goes by its address, so that it keeps its place and its connections when another one is removed. Until version 0.7.89 it went by its number. */
+const repoId = (r: { url: string }) => `repo:${r.url}`
+const byAddress = (app: App, id: string): string => {
+  const r = /^repo:\d+$/.test(id) ? app.repos?.[Number(id.slice(5))] : undefined
+  return r ? repoId(r) : id
+}
+/** What was drawn by hand, each only once. */
+export function drawn(app: App): NonNullable<App['connections']> {
+  const all = (app.connections ?? []).map((c) => ({ ...c, from: byAddress(app, c.from), to: byAddress(app, c.to) }))
+  return all.filter((c, i) => all.findIndex((x) => x.from === c.from && x.to === c.to) === i)
+}
+
 /** One app: what points at it, where it runs, and what it depends on. */
 export function appGraph(d: Data, app: Rec<App>): Graph {
   const envs = environmentsOf(d, app.id)
@@ -77,10 +89,11 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
     subtitle: [x.registrar, x.dnsProvider && x.dnsProvider !== x.registrar ? `DNS: ${x.dnsProvider}` : ''].filter(Boolean).join(', ') || 'Domain',
     badges: [x.expiresOn ? `Expires ${x.expiresOn}` : ''].filter(Boolean),
   }))
-  for (const [i, r] of (app.repos ?? []).entries())
+  const repos = [...new Map((app.repos ?? []).map((r) => [r.url, r])).values()]
+  for (const r of repos)
     left.push({
-      id: `repo:${i}`, type: 'repo', title: r.label || host(r.url).split('/').slice(-1)[0] || 'Repository',
-      subtitle: host(r.url), badges: [], provider: r.url.includes('gitlab') ? 'gitlab' : 'github',
+      id: repoId(r), type: 'repo', title: r.label || host(r.url).split('/').slice(-1)[0] || 'Repository',
+      subtitle: host(r.url), badges: [], provider: r.url.includes('gitlab') ? 'gitlab' : r.url.includes('bitbucket') ? 'bitbucket' : 'github',
     })
 
   const middle: N[] = envs.map((e) => {
@@ -113,7 +126,7 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
     right.push({ id: `files:${app.id}`, type: 'files', title: 'Keys and files', subtitle: files.map((f) => f.name).slice(0, 2).join(', '), badges: [plural(files.length, 'file')] })
 
   for (const x of domains) link(x.id, x.environmentId && envs.some((e) => e.id === x.environmentId) ? x.environmentId : main)
-  for (const i of (app.repos ?? []).keys()) link(`repo:${i}`, main, { label: 'deploys to' })
+  for (const r of repos) link(repoId(r), main, { label: 'deploys to' })
   for (const s of services) {
     const users = envs.filter((e) => e.hostId === s.id || secrets.some((x) => x.environmentId === e.id && x.serviceId === s.id))
     for (const e of users) link(e.id, s.id, e.hostId === s.id ? { label: 'runs on' } : {})
@@ -121,10 +134,16 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
   }
   if (files.length) link(main, `files:${app.id}`, { dashed: true })
 
-  const nodes = place([left, middle, right], app.layout)
+  const layout = app.layout && Object.fromEntries(Object.entries(app.layout).map(([id, at]) => [byAddress(app, id), at]))
+  const nodes = place([left, middle, right], layout)
   const ids = new Set(nodes.map((n) => n.id))
-  for (const c of app.connections ?? [])
-    if (ids.has(c.from) && ids.has(c.to)) link(c.from, c.to, { label: c.label, custom: true })
+  for (const c of drawn(app)) {
+    if (!ids.has(c.from) || !ids.has(c.to)) continue
+    // A dashed line is only a guess, so a drawn one takes its place.
+    const guess = edges.findIndex((e) => e.dashed && e.from === c.from && e.to === c.to)
+    if (guess >= 0) edges.splice(guess, 1)
+    link(c.from, c.to, { label: c.label, custom: true })
+  }
   const columns = app.layout ? undefined : headings([['Domains and code', left.length], ['Environments', middle.length], ['Services', right.length]])
   return { nodes, edges, columns }
 }

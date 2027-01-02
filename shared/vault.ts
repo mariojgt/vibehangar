@@ -224,7 +224,11 @@ export class Vault {
       const data = bare(c.put)
       const op: WireOp = { op: 'put', id, baseRev: from[i] ?? 0, meta: '', ...(c.live && { live: true as const }) }
       if (c.secret !== undefined) {
-        if (c.secret === null) op.secret = null
+        // An empty variable holds nothing that must be hidden, and everybody can see that it still needs a value.
+        if (c.secret === null || (c.secret === '' && data.kind === 'secret')) {
+          op.secret = null
+          if (data.kind === 'secret') delete data.fp, delete data.checkedAt, delete data.works
+        }
         else {
           // What the value says about itself is right. A date that somebody typed stays when it says nothing.
           if (data.kind === 'secret') data.expiresOn = endOfValue(c.secret) ?? data.expiresOn
@@ -258,7 +262,7 @@ export class Vault {
       for (const [i, c] of changes.entries()) {
         const { id, baseRev } = ops[i]!
         if ('remove' in c) this.records.delete(id)
-        else this.records.set(id, { ...sent.get(id)!, id, rev: revs?.[id] ?? baseRev + 1, updatedAt: Date.now(), hasSecret: c.secret === undefined ? !!this.records.get(id)?.hasSecret : c.secret !== null } as Rec)
+        else this.records.set(id, { ...sent.get(id)!, id, rev: revs?.[id] ?? baseRev + 1, updatedAt: Date.now(), hasSecret: c.secret === undefined ? !!this.records.get(id)?.hasSecret : ops[i]!.op === 'put' && !!(ops[i] as { secret?: string | null }).secret } as Rec)
       }
       this.cached = null
     }

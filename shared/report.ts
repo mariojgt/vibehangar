@@ -447,7 +447,8 @@ export function datesBetween(d: Data, from: string, to: string, tokens: { name: 
     const every = !s.cost || s.cost.interval === 'once' ? 0 : s.cost.interval === 'year' ? 12 : 1
     if (!every) event(start)
     else
-      for (let n = monthIndex(from); n <= monthIndex(to); n++)
+      // Nothing is known about the time before the date that was typed in.
+      for (let n = Math.max(monthIndex(from), monthIndex(start)); n <= monthIndex(to); n++)
         if ((n - monthIndex(start)) % every === 0) event(isoDay(Math.floor(n / 12), n % 12, Number(start.slice(8))))
   }
   for (const x of d.domains) if (x.expiresOn) add({ date: x.expiresOn.slice(0, 10), type: 'domain', title: x.name, id: x.id, cost: x.cost, urgent: !x.autoRenew })

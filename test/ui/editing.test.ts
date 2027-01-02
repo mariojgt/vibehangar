@@ -32,13 +32,15 @@ test('the map: move a box, connect two, disconnect them, tidy up, add a service'
   await p.getByRole('button', { name: 'Tidy layout' }).waitFor()
   assert.ok(Math.abs((await box('local')).y - start.y - 100) < 6)
 
-  const from = await box('Stripe')
-  const to = await box('Resend')
-  await p.mouse.move(from.x + 60, from.y + 20)
-  await p.mouse.move(from.x + from.width, from.y + from.height / 2)
-  await p.mouse.down()
-  await p.mouse.move(to.x + 40, to.y + 30, { steps: 6 })
-  await p.mouse.up()
+  const wire = async (a: string, b: string) => {
+    const [from, to] = [await box(a), await box(b)]
+    await p.mouse.move(from.x + 60, from.y + 20)
+    await p.mouse.move(from.x + from.width, from.y + from.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(to.x + 40, to.y + 30, { steps: 6 })
+    await p.mouse.up()
+  }
+  await wire('Stripe', 'Resend')
   const remove = p.getByRole('button', { name: 'Remove connection' })
   await remove.click()
   await remove.waitFor({ state: 'detached' })
@@ -51,6 +53,15 @@ test('the map: move a box, connect two, disconnect them, tidy up, add a service'
   await p.getByLabel('Amount').fill('9,50')
   await p.getByRole('button', { name: 'Add service', exact: true }).click()
   await node('PostHog').getByText('$9.50/mo').waitFor()
+
+  // It has no key yet, so its line is a guess. Drawing over that makes a real one.
+  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await wire('production', 'PostHog')
+  await remove.waitFor()
+  await wire('production', 'PostHog')
+  await p.getByText('These two are connected already.').waitFor()
+  await remove.click()
+  await remove.waitFor({ state: 'detached' })
 })
 
 test('a box opens with the keyboard', async () => {
@@ -120,6 +131,7 @@ test('paste: a list from somewhere else, and a key that has no name', async () =
   await box.fill('{"QUEUE_URL": "https://queue.example.com", "QUEUE_SIZE": 5, "QUEUE_NOTE": ""}')
   await p.getByRole('button', { name: 'Save variables' }).click()
   await p.getByText('3 added, 0 changed').waitFor()
+  await p.getByRole('listitem').filter({ has: p.getByTitle('QUEUE_NOTE') }).getByText('Empty', { exact: true }).waitFor()
 
   await paste.click()
   const value = `gh${'p'}_${'aZ3kQ9xV7mB2'.repeat(3)}`

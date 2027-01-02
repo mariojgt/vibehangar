@@ -76,6 +76,8 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
   const existing = new Map(variables(d, env.id).map((s) => [s.key, s]))
   const known = pairs.filter((p) => existing.has(p.key)).map((p) => existing.get(p.key)!.id)
   const values = known.length ? await vault.readSecrets(known) : new Map<string, string>()
+  // An empty one has no value to read.
+  for (const id of known) if (!vault.get(id)?.hasSecret) values.set(id, '')
   const res: SetEnvResult = { added: [], changed: [], unchanged: [], removed: [], kept: [] }
   const changes: Change[] = []
   const pending = new Map<string, string>()

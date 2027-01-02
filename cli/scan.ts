@@ -4,6 +4,7 @@ import type { Scan, ScanEnv } from '../shared/import.ts'
 import { exampleKeys, withoutKeys } from '../shared/leaks.ts'
 import { repoUrl, type EnvType, type Leak, type Needs } from '../shared/model.ts'
 import { providerForKey, providerForPackage } from '../shared/providers.ts'
+import { isLent } from '../shared/registry.ts'
 import { findAi } from './ai.ts'
 import { basename, dirname, exists, home, join, readEnd, realPath, relative, resolve, sep, stat, within } from './disk.ts'
 import { findLeaks, keyFinder } from './leaks.ts'
@@ -135,7 +136,6 @@ function siteHost(p: EnvPair): string | undefined {
     return undefined
   }
 }
-const PLATFORM_HOST = /\.(vercel\.app|netlify\.app|pages\.dev|workers\.dev|supabase\.co|fly\.dev|onrender\.com|railway\.app|github\.io|ngrok[\w.-]*|herokuapp\.com|r2\.dev)$/
 
 function setupGuide(dir: string, pkg: Record<string, unknown>, keys: Iterable<string>): string | undefined {
   const readme = read(join(dir, 'README.md')) ?? read(join(dir, 'readme.md'))
@@ -278,7 +278,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
       const h = siteHost(p)
       if (!h) continue
       e.url ??= `https://${h}`
-      if (!PLATFORM_HOST.test(h)) domains.set(h.replace(/^www\./, ''), e.name)
+      if (!isLent(h)) domains.set(h.replace(/^www\./, ''), e.name)
     }
   const cname = (read(join(dir, 'CNAME')) ?? read(join(dir, 'public/CNAME')))?.trim()
   if (cname && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cname)) {
