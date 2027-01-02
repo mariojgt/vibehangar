@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
-import { holdsValue, formatDotenv, parseDotenv } from '../shared/dotenv.ts'
+import { formatDotenv, holdsValue, parseDotenv } from '../shared/dotenv.ts'
 import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
-import { repoUrl, safeUrl, toData, type Rec } from '../shared/model.ts'
+import { appFor } from '../shared/live.ts'
+import { repoUrl, safeUrl, toData, type App, type Connection, type Rec } from '../shared/model.ts'
+import { findApp } from '../shared/ops.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import { looksSensitive, providerForKey, providerForPackage, PROVIDERS } from '../shared/providers.ts'
 import { costReport, findIssues, yearAhead } from '../shared/report.ts'
@@ -209,4 +211,15 @@ test('a comment that holds a value never becomes a readable note', () => {
   for (let i = 0; i < 50; i++) holdsValue(hard)
   parseDotenv(`K=-----BEGIN ${'-----BEGIN '.repeat(20000)}`)
   assert.ok(performance.now() - t < 500)
+})
+
+test('names without letters from a to z are not taken for each other', () => {
+  const app = (id: string, name: string, slug: string, repo?: string) => ({ id, rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name, slug, status: 'live', repos: repo ? [{ url: repo }] : [] }) as Rec<App>
+  const d = toData([app('1', 'アプリ', 'app'), app('2', 'api', 'api', 'https://github.com/ana/api')])
+  assert.equal(findApp(d, 'アプリ')?.id, '1')
+  assert.equal(findApp(d, 'проект'), undefined)
+  assert.equal(findApp(d, 'API')?.id, '2')
+  const c = { kind: 'connection', provider: 'github', name: 'G', projects: {} } as Connection
+  const match = (name: string, repo?: string) => appFor(d, c, { id: name, name, repo })?.id
+  assert.deepEqual([match('проект'), match('api', 'https://github.com/ben/api'), match('api', 'https://github.com/ana/api'), match('api')], [undefined, undefined, '2', '2'])
 })

@@ -294,8 +294,9 @@ export function toData(records: Iterable<Rec>): Data {
   return d
 }
 
-export function slugify(s: string): string {
-  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app'
+/** Without letters or digits from a to z nothing is left of a name. To compare names, pass '' so that those are not all the same. */
+export function slugify(s: string, none = 'app'): string {
+  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || none
 }
 
 /** Only these schemes may become links: a stored `javascript:` URL must never be clickable. */

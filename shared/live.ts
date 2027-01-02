@@ -22,7 +22,7 @@ export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undef
   if (byRepo) return byRepo
   const names = new Set([host(p.url), ...(p.domains ?? []).map((x) => host(x))].filter((x) => x))
   const byAddress = d.environments.find((e) => e.url && names.has(host(e.url)))?.appId ?? d.domains.find((x) => names.has(x.name))?.appIds[0]
-  return d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name))
+  return d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name, '') && !(repo && a.repos?.length))
 }
 
 export interface LiveRow extends LiveProject {
@@ -245,7 +245,7 @@ export async function importProjects(vault: Vault, newId: () => string, list: Li
   }
   // Hosting first: it knows the address. The repository then joins the same app.
   for (const row of list.toSorted((a, b) => Number(isHost(b.provider)) - Number(isHost(a.provider)))) {
-    const keys = [repoKey(row.repo), slugify(row.name)].filter((k): k is string => !!k)
+    const keys = [repoKey(row.repo), slugify(row.name, '')].filter((k): k is string => !!k)
     let app = row.app ?? keys.map((k) => made.get(k)).find((x) => x)
     if (!app) {
       let slug = uniqueSlug(d, row.name)

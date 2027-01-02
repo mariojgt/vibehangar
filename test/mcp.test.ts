@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -220,6 +220,76 @@ test('writing a .env file never throws away a key that is only on disk', async (
     const done = JSON.parse((await write()).text)
     assert.deepEqual([done.keys, done.replacedOtherValues], [['A', 'B'], ['B']])
     assert.ok(!use.seen.join().includes('changed-here'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('two projects in folders of the same name stay two apps', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vibehangar-twins-'))
+  const make = (client: string, value: string) => {
+    const here = join(root, client, 'backend')
+    mkdirSync(here, { recursive: true })
+    writeFileSync(join(here, 'package.json'), '{}')
+    writeFileSync(join(here, '.env'), `SESSION_SECRET=${value}\n`)
+    return here
+  }
+  try {
+    const use = await client({ write: true, secrets: 'reveal' })
+    const [one, two] = [make('ana', 'value-of-ana'), make('ben', 'value-of-ben')]
+    for (const path of [one, two, one]) {
+      const r = await use.call('scan_project', { path, save: true })
+      assert.ok(!r.error, r.text)
+      assert.equal(/There already was an app called backend/.test(r.text), path === two)
+    }
+    await owner.sync()
+    const apps = owner.data.apps.filter((a) => a.name === 'backend')
+    assert.deepEqual(apps.map((a) => [a.slug, a.localPath]).sort(), [['backend', one], ['backend-2', two]])
+    for (const [app, value] of [[one, 'value-of-ana'], [two, 'value-of-ben']]) assert.equal((await use.call('reveal_secret', { app, environment: 'local', key: 'SESSION_SECRET' })).text, value)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('scanning again keeps a saved value that is newer than the file, or that the file has empty', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vibehangar-again-'))
+  const here = join(root, 'again')
+  mkdirSync(join(here, 'apps/web'), { recursive: true })
+  mkdirSync(join(here, 'apps/api'), { recursive: true })
+  const put = (file: string, text: string, ago = 0) => (writeFileSync(join(here, file), text), utimesSync(join(here, file), new Date(Date.now() - ago), new Date(Date.now() - ago)))
+  try {
+    const use = await client({ write: true, secrets: 'reveal' })
+    const ok = async (name: string, args: object) => {
+      const r = await use.call(name, args)
+      assert.ok(!r.error, r.text)
+      return r.text
+    }
+    const scan = () => ok('scan_project', { path: here, save: true })
+    const show = (key: string, environment = 'local') => ok('reveal_secret', { app: here, environment, key })
+    put('package.json', '{}')
+    put('.env', 'ROTATED=first\nTYPED=\nEDITED=first\n', 60000)
+    put('apps/web/.env.production', 'KEY=web\n', 60000)
+    put('apps/api/.env.production', 'KEY=api\n', 60000)
+    await scan()
+    await ok('set_variables', { app: here, environment: 'local', variables: { ROTATED: 'second', TYPED: 'by hand' } })
+    assert.match(await scan(), /kept the saved value of ROTATED, TYPED/)
+    assert.deepEqual([await show('ROTATED'), await show('TYPED')], ['second', 'by hand'])
+    // The file was changed after that, so it counts. An empty line in it still does not.
+    put('.env', 'ROTATED=third\nTYPED=\nEDITED=second\n', -5000)
+    assert.match(await scan(), /2 changed[^"]*"[^"]*"[^"]*kept the saved value of TYPED,/s)
+    assert.deepEqual([await show('ROTATED'), await show('EDITED'), await show('TYPED')], ['third', 'second', 'by hand'])
+
+    // Two programs in one project both have a production. Saying only "production" must not pick one of them.
+    assert.match((await use.call('set_variables', { app: here, environment: 'production', variables: { KEY: 'x' } })).text, /no environment called "production". It has: .*apps\/api production/)
+    assert.deepEqual([await show('KEY', 'apps/web production'), await show('KEY', 'apps/api/.env.production')], ['web', 'api'])
+
+    // An environment that was typed in gets its file, and one with another file is left alone.
+    await ok('save_environment', { app: here, name: 'staging', type: 'staging' })
+    put('.env.staging', 'S=1\n')
+    await scan()
+    assert.equal(await show('S', '.env.staging'), '1')
+    await owner.sync()
+    assert.equal(owner.data.environments.filter((e) => e.name === 'staging').length, 1)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

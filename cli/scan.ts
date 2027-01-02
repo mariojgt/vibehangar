@@ -1,11 +1,11 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, join, relative, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import type { App, Data, EnvType, Needs, PhoneOs, Phones, Rec } from '../shared/model.ts'
 import { repoUrl } from '../shared/model.ts'
-import { findApp, findEnvironment, linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
+import { linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { PROVIDER, providerForKey, providerForPackage } from '../shared/providers.ts'
 import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
@@ -19,6 +19,8 @@ export interface ScanEnv {
   type: EnvType
   url?: string
   pairs: EnvPair[]
+  /** When the file was last changed. */
+  changed: number
 }
 export interface Scan {
   dir: string
@@ -142,7 +144,7 @@ export function scanProject(dir: string): Scan {
     } else if (/^(requirements[\w.-]*\.txt|pyproject\.toml|Pipfile|Gemfile|go\.mod|Cargo\.toml|pubspec\.yaml|mix\.exs|pom\.xml|build\.gradle(\.kts)?)$/.test(name)) for (const x of packagesIn(name, read(path) ?? '')) packages.add(x)
     else if (isEnvFile(name)) {
       const file = rel(path)
-      envs.push({ file, ...envName(file), pairs: parseDotenv(read(path) ?? '') })
+      envs.push({ file, ...envName(file), pairs: parseDotenv(read(path) ?? ''), changed: statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0 })
     } else if (/^\.env\.(example|sample|template)$/.test(name)) for (const p of parseDotenv(read(path) ?? '')) example.set(p.key, example.get(p.key) || p.value)
     else {
       const kind = KEY_FILES.find(([re]) => re.test(name))
@@ -198,17 +200,32 @@ function knownPhones(saved: Phones = {}, found: Phones): Phones {
   return { ...merge('android'), ...merge('ios') }
 }
 
-/** Saves a scan. Safe to run again: it updates what it created and never clears what you typed in. */
+/**
+ * The app that a folder belongs to. Its name alone says little, since many folders are called "app" or "api": it only
+ * counts for an app that was typed in by hand, without a folder, and not when the repositories are different.
+ */
+function appFor(d: Data, s: Scan): Rec<App> | undefined {
+  const byRepo = s.repo ? d.apps.filter((a) => a.repos?.some((r) => r.url === s.repo)) : []
+  const name = s.name.toLowerCase()
+  return d.apps.find((a) => a.localPath === s.dir) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
+}
+
+/**
+ * Saves a scan. Safe to run again: it updates what it created and never clears what you typed in. A value that is
+ * different from the saved one only replaces it when the file is the newer of the two.
+ */
 export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean } = {}): Promise<string[]> {
   const log: string[] = []
   const d = vault.data
-  const existing = d.apps.find((a) => a.localPath === s.dir) ?? (s.repo ? d.apps.find((a) => a.repos?.some((r) => r.url === s.repo)) : undefined) ?? findApp(d, s.name)
+  const existing = appFor(d, s)
+  const moved = existing ? undefined : d.apps.find((a) => a.name.toLowerCase() === s.name.toLowerCase())
   const secrets = vault.scopes.secrets !== 'none'
   const appId = existing?.id ?? newId()
   const changes: Change[] = []
   const app: App = existing
     ? {
-        ...existing, localPath: s.dir, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
+        // A second copy of the same repository does not take over from the first.
+        ...existing, localPath: existing.localPath && existsSync(existing.localPath) ? existing.localPath : s.dir, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
         stack: existing.stack?.length ? existing.stack : s.stack, repos: existing.repos?.length || !s.repo ? existing.repos : [{ url: s.repo }],
       }
     : {
@@ -221,10 +238,13 @@ export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean 
 
   const envIds = new Map<string, string>()
   for (const e of s.envs) {
-    const cur = d.environments.find((x) => x.appId === appId && x.envFile === e.file) ?? findEnvironment(d, appId, e.name)
+    const mine = d.environments.filter((x) => x.appId === appId)
+    const named = mine.find((x) => x.name.toLowerCase() === e.name.toLowerCase())
+    const cur = mine.find((x) => x.envFile === e.file) ?? (named && !named.envFile ? named : undefined)
     const id = cur?.id ?? newId()
     envIds.set(e.name, id)
-    if (!cur) changes.push({ id, put: { kind: 'environment', appId, name: e.name, type: e.type, envFile: e.file, url: e.url } })
+    if (!cur) changes.push({ id, put: { kind: 'environment', appId, name: named ? e.file : e.name, type: e.type, envFile: e.file, url: e.url } })
+    else if (!cur.envFile) changes.push({ id, put: { ...cur, envFile: e.file } })
   }
   for (const x of s.domains) {
     const cur = d.domains.find((y) => y.name === x.name)
@@ -233,13 +253,15 @@ export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean 
   }
   await vault.commit(changes)
   log.push(existing ? 'Updated the app' : 'Added the app')
+  if (moved) log.push(`There already was an app called ${moved.name}, in ${moved.localPath ?? 'another repository'}, so this is a new one. If you only moved the folder, delete the new one, correct the folder of the other, and scan again`)
   if (s.providers.length) log.push(`Linked ${s.providers.map((p) => PROVIDER.get(p)!.name).join(', ')}`)
 
   if (!secrets && s.envs.length) log.push('Skipped .env values: this token has no secrets access')
   if (secrets) {
     for (const e of s.envs) {
-      const r = await setVariables(vault, vault.get(envIds.get(e.name)!)!, e.pairs, { newId })
+      const r = await setVariables(vault, vault.get(envIds.get(e.name)!)!, e.pairs, { newId, keep: (p, saved) => !p.value || e.changed <= saved.changedAt })
       log.push(`${e.file}: ${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same`)
+      if (r.kept.length) log.push(`${e.file}: kept the saved value of ${r.kept.join(', ')}, because the file is older or has it empty. To take over the file, use env push`)
     }
     if (opts.files)
       for (const f of s.files) {
