@@ -57,6 +57,16 @@ export interface Needs {
   ai?: AiSetup
   /** Places where others may see a key. */
   leaks?: Leak[]
+  /** Tools that count visitors, and others that the pages load a script from. */
+  tags?: Tag[]
+}
+
+/** A script in the pages of an app. Its id is no secret, because every visitor gets it. */
+export interface Tag {
+  /** Id of the provider in providers.ts. */
+  provider: string
+  id?: string
+  from: string
 }
 
 /** A key in a place where others may see it. Names and places, never the key. */

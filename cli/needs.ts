@@ -1,5 +1,6 @@
 import type { EnvPair } from '../shared/dotenv.ts'
 import type { Needs, Phones } from '../shared/model.ts'
+import { tagFinder } from './tags.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
 import { dirname, exists, extname, home, isFolder, join, list, realPath, relative, sep, stat, textOf, within, type Entry } from './disk.ts'
 
@@ -123,7 +124,7 @@ function collect(text: string, file: string, uses: Map<string, Use>): void {
 }
 
 /** Other text in which somebody may have written a key. */
-const TEXT = new Set(['.json', '.yml', '.yaml', '.toml', '.xml', '.plist', '.html', '.htm', '.md', '.mdx', '.txt', '.sh', '.gradle', '.kts', '.properties', '.ini', '.conf', '.cfg', '.tf', '.tfvars', '.ipynb', '.dart', '.swift', '.kt', '.java', '.cs', '.cpp', '.h', '.lua', '.ex', '.exs', '.sql', '.http'])
+const TEXT = new Set(['.json', '.yml', '.yaml', '.toml', '.xml', '.plist', '.html', '.htm', '.md', '.mdx', '.txt', '.sh', '.gradle', '.kts', '.properties', '.ini', '.conf', '.cfg', '.tf', '.tfvars', '.ipynb', '.dart', '.swift', '.kt', '.java', '.cs', '.cpp', '.h', '.lua', '.ex', '.exs', '.sql', '.http', '.ejs', '.hbs', '.njk', '.liquid', '.twig', '.erb', '.pug', '.cshtml', '.razor', '.heex', '.gohtml', '.tmpl'])
 const TEXT_NAMES = /^(\.npmrc|\.netrc|\.pypirc|Dockerfile[\w.-]*|Procfile|Makefile)$/
 /** How much of that is read, so that a project with very much data does not take long. */
 const MAX_TEXT = 40_000_000
@@ -276,7 +277,9 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
 
   const laravel = !!texts(composer.require)['laravel/framework']
   const set = new Set(o.pairs.map((p) => p.key))
-  const uses = usesIn(dir, o.see, o.cut)
+  const tags = tagFinder()
+  const uses = usesIn(dir, (file, x) => (o.see?.(file, x), tags.see(file, x)), o.cut)
+  tags.env(o.pairs)
   const keys = new Map<string, Needs['keys'][number]>()
   const optional = new Set<string>()
   for (const [key, sample] of o.example) {
@@ -313,6 +316,6 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
 
   return {
     at: Date.now(), tools, local: localServices(dir, seen, o.pairs), keys: [...keys.values()].sort((a, b) => a.key.localeCompare(b.key)),
-    optional: [...optional].sort().slice(0, 80), commands, files: o.files, phones,
+    optional: [...optional].sort().slice(0, 80), commands, files: o.files, phones, ...(tags.found().length && { tags: tags.found() }),
   }
 }

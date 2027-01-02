@@ -26,6 +26,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Shows each app with its own icon.** A scan takes it from the project, for the web, phones and desktop apps. Or choose a picture, or take it from a website: `vibehangar icon my-app example.com`.
+- **Finds the scripts in your pages.** Google Analytics, Tag Manager, Search Console, Microsoft Clarity, Hotjar, pixels and chat windows are often pasted into a page and written down nowhere. A scan lists them with their ids, so you can search for `G-…` and see which app it belongs to.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
 - **Reminds you in your own calendar.** One file with the next 12 months of expiring domains, yearly payments and due tasks, for Google Calendar, Apple Calendar or Outlook. `vibehangar dates` lists them too.

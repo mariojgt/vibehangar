@@ -271,6 +271,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
     const p = providerForPackage(n.replace(/^(py|rb|go|rs|dart|ex|jvm):(github\.com\/)?/, ''))
     if (p) providers.add(p.id)
   }
+  for (const x of needs.tags ?? []) providers.add(x.provider)
   for (const [f, id] of HOST_FILES) if (exists(join(dir, f))) providers.add(id)
 
   const domains = new Map<string, string | undefined>()

@@ -31,6 +31,7 @@ import {
   siGitea, siGlide, siGoogledrive, siGooglesearchconsole, siGooglesheets, siHashnode, siHere, siInfluxdb, siInstatus, siLine, siMatomo, siMatrix, siMedium,
   siMilvus, siMintlify, siNextcloud, siPlatformdotsh, siPostman, siProducthunt, siReadme, siRetool, siRoblox, siSemrush, siSonar, siSoundcloud, siStackblitz,
   siStatuspage, siStrava, siSubstack, siSumup, siSuno, siTimescale, siUpcloud, siV0, siWarp, siWeblate, siWix, siWoocommerce, siZoho,
+  siGoogletagmanager, siGoogleads, siGoogleadsense, siSnapchat,
   siBitly, siChatwoot, siCloudways, siCoda, siFormspree, siHelpscout, siKofi, siMaptiler, siNhost, siPrismic, siRoboflow, siSinglestore, siSocket, siSpaceship, siTomtom, siWistia, siWpengine,
 } from 'simple-icons'
 import { useState, type CSSProperties } from 'react'
@@ -74,7 +75,7 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   raycast: siRaycast, jetbrains: siJetbrains, zed: siZedindustries, framer: siFramer, wix: siWix, glide: siGlide, retool: siRetool, suno: siSuno,
   braintrust: siBraintrust, 'brave-search': siBrave, zilliz: siMilvus, timescale: siTimescale, influxdb: siInfluxdb, 'dodo-payments': siDodopayments,
   sumup: siSumup, woocommerce: siWoocommerce, bigcommerce: siBigcommerce, etsy: siEtsy, ebay: siEbay, zoho: siZoho, line: siLine, matrix: siMatrix,
-  instatus: siInstatus, statuspage: siStatuspage, matomo: siMatomo, 'google-search-console': siGooglesearchconsole, semrush: siSemrush, postman: siPostman,
+  instatus: siInstatus, statuspage: siStatuspage, matomo: siMatomo, 'google-search-console': siGooglesearchconsole, 'google-tag-manager': siGoogletagmanager, 'google-ads': siGoogleads, 'google-adsense': siGoogleadsense, snapchat: siSnapchat, semrush: siSemrush, postman: siPostman,
   mintlify: siMintlify, gitbook: siGitbook, readme: siReadme, chromatic: siChromatic, cypress: siCypress, sonar: siSonar, buildkite: siBuildkite,
   codemagic: siCodemagic, bitrise: siBitrise, gitea: siGitea, codeberg: siCodeberg, deepl: siDeepl, crowdin: siCrowdin, weblate: siWeblate, here: siHere,
   'google-drive': siGoogledrive, 'google-sheets': siGooglesheets, medium: siMedium, substack: siSubstack, hashnode: siHashnode, 'dev-to': siDevdotto,
@@ -119,7 +120,7 @@ const COLORS: Record<string, string> = {
   electric: '#0e7490', nile: '#0f766e', creem: '#9a3412', autumn: '#7c2d12', lago: '#1e40af', superwall: '#0f766e', adapty: '#5b21b6', svix: '#1d4ed8',
   hookdeck: '#1e3a8a', plunk: '#111827', 'stack-auth': '#4338ca', logfire: '#be185d', signoz: '#b91c1c', 'microsoft-clarity': '#0f6cbd', ahrefs: '#1d4ed8',
   appsflyer: '#15803d', branch: '#0369a1', browserstack: '#b45309', depot: '#15803d', lokalise: '#1d4ed8', tolgee: '#b0336e', maptiler: '#1e40af',
-  playfab: '#c2410c',
+  playfab: '#c2410c', goatcounter: '#7c2d12', 'bing-webmaster': '#0f766e', 'yandex-metrica': '#b91c1c', mouseflow: '#1d4ed8', 'lucky-orange': '#b45309', 'crazy-egg': '#0369a1', tawk: '#15803d',
 }
 /** The provider's own color. One without a known color gets its own from a small palette, always the same. */
 export const brandHex = (id?: string): string => (!id ? '#868c90' : ICONS[id] ? `#${ICONS[id].hex}` : (COLORS[id] ?? APP_COLORS[hash(id) % APP_COLORS.length]!))
