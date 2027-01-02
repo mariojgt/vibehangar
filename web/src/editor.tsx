@@ -19,8 +19,11 @@ type Target = { id?: string; draft: Editable; after?: (id: string) => void }
 
 let target: Target | null = null
 const subs = new Set<() => void>()
+/** Whether something was typed in the form that is open. */
+let typed = false
 const set = (t: Target | null) => {
   target = t
+  typed = false
   for (const f of subs) f()
 }
 
@@ -31,6 +34,8 @@ const BLANK: { [K in Editable['kind']]: () => Editable } = {
   domain: () => ({ kind: 'domain', name: '', appIds: [], cost: null, autoRenew: true }),
   task: () => ({ kind: 'task', appId: '', title: '', done: false, priority: 'normal', createdAt: Date.now() }),
 }
+/** Locking also closes the form. */
+export const closeEditor = (): void => set(null)
 export const create = <K extends Editable['kind']>(kind: K, defaults: Partial<Extract<Editable, { kind: K }>> = {}, after?: (id: string) => void): void =>
   set({ draft: { ...BLANK[kind](), ...defaults } as Editable, after })
 export const edit = (id: string): void => {
@@ -44,7 +49,7 @@ const KIND: Record<Editable['kind'], string> = { app: 'app', environment: 'envir
 export function Editor() {
   const t = useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => target)
   return (
-    <Dialog kind="sheet" open={!!t} onClose={() => set(null)} title={t ? `${t.id ? 'Edit' : 'Add'} ${KIND[t.draft.kind]}` : ''}>
+    <Dialog kind="sheet" open={!!t} typed={() => typed} onClose={() => set(null)} title={t ? `${t.id ? 'Edit' : 'Add'} ${KIND[t.draft.kind]}` : ''}>
       {t && <EditorForm key={t.id ?? 'new'} target={t} />}
     </Dialog>
   )
@@ -57,7 +62,7 @@ function EditorForm({ target: t }: { target: Target }) {
   const [busy, run] = useBusy()
   const [id] = useState(() => t.id ?? newId())
   const data = useData()
-  const patch = (f: object) => setDraft((d) => ({ ...d, ...f }) as Editable)
+  const patch = (f: object) => ((typed = true), setDraft((d) => ({ ...d, ...f }) as Editable))
 
   const save = async () => {
     const r = finish(draft, t.draft, data, t.id)

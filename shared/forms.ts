@@ -51,16 +51,17 @@ export function changedFields(before: Fields, after: Fields, now: Fields, accept
 /** Another device saved something in between, so the version this was based on is old. */
 const outdated = (e: unknown) => e instanceof ApiError && e.status === 409
 
-/** Saves an item that a form changed. `value` is for a variable, and only sent when it was changed. */
-export async function saveChanges(vault: Vault, id: string, before: Entity, after: Entity, o: { value?: { before: string; after: string }; accept?: string[] } = {}): Promise<void> {
+/** Saves an item that a form changed. `value` is for a variable, and only sent when it was changed. Without `before` the person typed a new one without looking at the old. */
+export async function saveChanges(vault: Vault, id: string, before: Entity, after: Entity, o: { value?: { before?: string; after: string }; accept?: string[] } = {}): Promise<void> {
   for (let tries = 0; ; tries++) {
     const now = vault.get(id)
     if (!now) throw new Error('This was deleted somewhere else while the form was open. You can restore it from the trash under Activity.')
     const { fields, clash } = changedFields(before as unknown as Fields, after as unknown as Fields, now as unknown as Fields, o.accept)
     const secret = o.value && o.value.after !== o.value.before ? o.value.after : undefined
-    if (secret !== undefined && !o.accept?.includes('value')) {
+    const seen = o.value?.before
+    if (secret !== undefined && seen !== undefined && !o.accept?.includes('value')) {
       const saved = (await vault.readSecrets([id])).get(id) ?? ''
-      if (saved !== o.value!.before && saved !== secret) clash.push('value')
+      if (saved !== seen && saved !== secret) clash.push('value')
     }
     if (clash.length) throw new Conflict(clash)
     if (!Object.keys(fields).length && secret === undefined) return

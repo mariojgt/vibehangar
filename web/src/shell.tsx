@@ -1,7 +1,7 @@
 import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
-import { create, edit, Editor } from './editor.tsx'
+import { closeEditor, create, edit, Editor } from './editor.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { AccountsPage } from './pages/accounts.tsx'
 import { ActivityPage, ConnectPage, SettingsPage } from './pages/admin.tsx'
@@ -56,13 +56,15 @@ export default function Shell() {
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
   useAutoRefresh()
+  useEffect(() => closeEditor, [])
   const page = route[0] ?? ''
   useEffect(() => setMenu(false), [route])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setSearch((s) => !s)
+        // Not over a form: opening what was found would throw the form away.
+        if (!document.querySelector('dialog[open]:not(.palette)')) setSearch((s) => !s)
       }
     }
     addEventListener('keydown', key)
@@ -81,7 +83,7 @@ export default function Shell() {
         <Brand />
         <div className="flex gap-1"><IconButton icon={Search} label="Search" size={18} onClick={() => setSearch(true)} /><IconButton icon={menu ? X : Menu} label="Menu" size={20} onClick={() => setMenu(!menu)} /></div>
       </header>
-      <aside data-theme="dark" className={cx('rail w-full shrink-0 flex-col gap-0.5 p-3 max-md:max-h-[calc(100dvh-3.5rem)] max-md:overflow-y-auto md:flex md:w-[236px]', menu ? 'flex' : 'hidden')}>
+      <aside data-theme="dark" className={cx('rail w-full shrink-0 flex-col gap-0.5 p-3 overflow-y-auto max-md:max-h-[calc(100dvh-3.5rem)] md:flex md:w-[236px]', menu ? 'flex' : 'hidden')}>
         <div className="mb-3 hidden px-2 pt-2 md:block"><Brand /></div>
         <button type="button" onClick={() => setSearch(true)} className="mb-3 hidden h-10 items-center gap-2.5 shrink-0 rounded-lg bg-surface px-3 text-ink2 transition-colors hover:text-ink md:flex"><Search size={16} />Find anything<kbd className="ml-auto font-sans text-[0.82rem]">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <nav aria-label="Main" className="contents">
@@ -89,7 +91,7 @@ export default function Shell() {
           <div className="my-2 border-t border-line" />
           {NAV2.map(item)}
         </nav>
-        <nav aria-label="Your apps" className="mt-2 hidden min-h-0 flex-1 overflow-y-auto border-t border-line pt-3 md:block">
+        <nav aria-label="Your apps" className="mt-2 hidden min-h-28 flex-1 overflow-y-auto border-t border-line pt-3 md:block">
           {apps.map((a) => (
             <a key={a.id} href={`#/apps/${a.slug}`} aria-current={page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'page' : undefined} className={cx('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.95rem] transition-colors', page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
               <AppIcon app={a} size={22} /><span className="truncate">{a.name}</span>
@@ -99,7 +101,7 @@ export default function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="min-h-0 min-w-0 flex-1 overflow-y-auto"><Damaged /><NewTerms />{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Damaged /><NewTerms />{view(route)}</main>
       <Editor />
       <SearchBox open={search} onClose={() => setSearch(false)} />
     </div>

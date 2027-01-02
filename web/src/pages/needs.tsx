@@ -259,7 +259,7 @@ function FillKeys({ app, d, keys, onClose }: { app: Rec<App>; d: Data; keys: str
     if (ok) onClose()
   }
   return (
-    <Dialog kind="modal" className="wide" open onClose={onClose} title={`Missing keys of ${app.name}`} footer={<><p className="flex-1 text-ink2 max-sm:hidden">Leave empty what you do not have yet.</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" busy={busy} disabled={!pairs.length} onClick={() => void save()}>{pairs.length ? `Save ${plural(pairs.length, 'key')}` : 'Save keys'}</Button></>}>
+    <Dialog kind="modal" className="wide" open typed={() => pairs.length > 0} onClose={onClose} title={`Missing keys of ${app.name}`} footer={<><p className="flex-1 text-ink2 max-sm:hidden">Leave empty what you do not have yet.</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" busy={busy} disabled={!pairs.length} onClick={() => void save()}>{pairs.length ? `Save ${plural(pairs.length, 'key')}` : 'Save keys'}</Button></>}>
       <div className="space-y-4">
         <Field label="Save them in"><Select value={target} onChange={(e) => setTarget(e.target.value)}>
           {envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
