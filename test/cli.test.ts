@@ -126,6 +126,12 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   writeFileSync(file, `STRIPE_SECRET_KEY=changed-value\nNEW_ONE="two words"\n`)
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file)).out.trim(), '1 added, 1 changed, 0 the same, 0 removed')
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).out.trim(), '0 added, 0 changed, 2 the same, 1 removed')
+  // What the tool of a host prints comes in without a file.
+  const piped = (text: string) => cli(['env', 'push', 'shop', 'production', '-f', '-'], { VIBEHANGAR_HOME: join(project.root, 'home-full') }, text)
+  assert.deepEqual((await piped('=== shop Config Vars\n\nFROM_HOST:   one\nOTHER_ONE:   two\n')).out.trim().split('\n'), ['Read as YAML: FROM_HOST, OTHER_ONE', '2 added, 0 changed, 0 the same, 0 removed'])
+  assert.match((await piped(`sk_${'test'}_${'aZ3kQ9xV7mB2'.repeat(2)}`)).err, /a key without a name/)
+  assert.match((await piped('')).err, /The text has no variables/)
+  assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).code, 0)
 })
 
 test('env pull refuses a file that git would commit', async () => {

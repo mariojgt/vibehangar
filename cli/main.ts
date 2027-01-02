@@ -5,7 +5,8 @@ import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
-import { onlyInFile, parseDotenv, updateDotenv } from '../shared/dotenv.ts'
+import { onlyInFile, updateDotenv } from '../shared/dotenv.ts'
+import { readPasted } from '../shared/paste.ts'
 import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { find, findable, FOUND } from '../shared/find.ts'
@@ -52,6 +53,8 @@ const HELP = `Vibehangar ${VERSION}
   env update <app> <environment>  Put new values into the .env file that is there, and leave the
                                   rest of it alone. Option: -o <file>
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
+                                  JSON, YAML and tables work too, and -f - reads what another
+                                  program prints
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
   find <words>                    Where something is: a key, login, file, domain or app
   where [app]                     Where each app is: folder on every computer, code, address, host.
@@ -392,11 +395,13 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
         return
       }
       if (p[1] === 'push') {
-        const source = o.file ? expand(o.file) : envFileOf(app, env)
-        if (!source || !existsSync(source)) throw new Error('No .env file found. Say which one with -f <file>.')
-        const pairs = parseDotenv(readFileSync(source, 'utf8'))
+        const source = o.file === '-' ? '-' : o.file ? expand(o.file) : envFileOf(app, env)
+        if (!source || (source !== '-' && !existsSync(source))) throw new Error('No .env file found. Say which one with -f <file>.')
+        const { pairs, as, kind } = readPasted(readFileSync(source === '-' ? 0 : source, 'utf8'))
+        if (kind) throw new Error('This is a key without a name. Write it as NAME=value.')
+        if (as) say(`Read as ${as}: ${pairs.map((x) => x.key).join(', ')}`)
         // With --replace an empty file would delete everything.
-        if (!pairs.length) throw new Error(`${source} has no variables.`)
+        if (!pairs.length) throw new Error(`${source === '-' ? 'The text' : source} has no variables.`)
         const r = await setVariables(v, env, pairs, { replace: o.replace, newId })
         return say(`${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same, ${r.removed.length} removed`)
       }

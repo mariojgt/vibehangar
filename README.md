@@ -163,6 +163,7 @@ node ~/.vibehangar/cli.mjs guard on ~/code                   # stop commits that
 node ~/.vibehangar/cli.mjs env pull my-app production        # write the .env file
 node ~/.vibehangar/cli.mjs env update my-app production      # put new values into the one that is there
 node ~/.vibehangar/cli.mjs env push my-app production        # save the .env file
+heroku config -a shop | node ~/.vibehangar/cli.mjs env push shop production -f -   # or from the tool of a host: text, JSON, YAML
 node ~/.vibehangar/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
 node ~/.vibehangar/cli.mjs check                             # what every app still needs
 node ~/.vibehangar/cli.mjs check my-app                      # the details, and whether this computer can run it
