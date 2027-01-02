@@ -225,7 +225,11 @@ test('a key and a signing file can have a last day, and it shows before it is th
 
   // A value that says so itself needs no typing.
   await p.getByRole('button', { name: 'Edit SENTRY_DSN' }).click()
-  const token = [{ alg: 'none' }, { exp: Date.parse('2031-05-06') / 1000 }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.') + '.c2ln'
+  const token = [{ alg: 'none' }, { exp: Date.parse('2031-05-06T12:00:00') / 1000 }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.') + '.c2ln'
+  assert.equal(await form.getByLabel('Last day it works').inputValue(), soon)
+  await form.getByRole('button', { name: 'Create a random value' }).click()
+  assert.equal(await form.getByLabel('Last day it works').inputValue(), '', 'a new random value has no end')
+  await form.getByLabel('Last day it works').fill(soon)
   await form.getByLabel('Value').fill('something else')
   assert.equal(await form.getByLabel('Last day it works').inputValue(), '', 'the date belonged to the old value')
   await form.getByLabel('Value').fill(token)

@@ -54,6 +54,19 @@ test('setup steps with unusual line breaks are shown', async () => {
   await p.getByRole('listitem').filter({ hasText: /^two$/ }).waitFor()
 })
 
+test('charges without an exchange rate are named, and not shown as nothing', async () => {
+  await open(p, '/costs')
+  await p.getByText(/^Really charged in /).waitFor()
+  const { settings } = vault.data
+  await vault.commit([{ id: 'settings', put: { ...settings, currency: 'EUR', rates: {} } }])
+  await look()
+  await p.getByText('Costs in USD are not in the total').waitFor()
+  assert.equal(await p.getByText(/^Really charged in /).count(), 0)
+  await vault.commit([{ id: 'settings', put: { ...vault.data.settings, currency: 'USD', rates: settings.rates } }])
+  await look()
+  await p.getByText(/^Really charged in /).waitFor()
+})
+
 test('a page that breaks leaves the others alone', async () => {
   const start = ui.problems.length
   await open(p, '/services')

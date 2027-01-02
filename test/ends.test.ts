@@ -19,17 +19,21 @@ const CERT = '-----BEGIN CERTIFICATE-----\nMIIBVjCB/qADAgECAhRGLDSANJnsqYdH8Y001
 const token = (claims: object) => [{ alg: 'none' }, claims].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.') + '.c2ln'
 const inDays = (n: number) => Math.floor((Date.now() + n * DAY) / 1000)
 
+/** The last day on which something works that ends at this moment, on a clock of this computer. */
+const lastDay = (t: number | string) => dayOf(new Date(t).getTime() - 1)
+
 test('certificates, signed tokens and Apple profiles say when they end', () => {
-  assert.equal(endOfValue(CERT), '2031-02-03')
-  assert.equal(endOfValue(CERT.replaceAll('\n', '\\n')), '2031-02-03', 'on one line, as in many .env files')
+  const cert = lastDay('2031-02-03T04:05:06Z')
+  assert.equal(endOfValue(CERT), cert)
+  assert.equal(endOfValue(CERT.replaceAll('\n', '\\n')), cert, 'on one line, as in many .env files')
   for (const pem of rootCertificates) {
     const x = new X509Certificate(pem)
-    const day = new Date(x.validTo).toISOString().slice(0, 10)
+    const day = lastDay(x.validTo)
     assert.deepEqual([endOfValue(pem), endOfFile(x.raw), endOfValue(x.raw.toString('base64'))], [day, day, day], x.subject)
   }
-  assert.equal(endOfValue(token({ exp: Date.parse('2030-05-06T07:08:09Z') / 1000 })), '2030-05-06')
+  for (const [end, day] of [['2030-05-06T12:00:00', '2030-05-06'], ['2030-05-06T00:00:00', '2030-05-05'], ['2030-05-06T00:00:01', '2030-05-06'], ['2030-05-06T23:59:59', '2030-05-06']]) assert.equal(endOfValue(token({ exp: Date.parse(end!) / 1000 })), day, `a token that ends at ${end}, local time`)
   const profile = `\u0000\u0082binary<plist><key>CreationDate</key>\n<date>2026-01-01T00:00:00Z</date><key>ExpirationDate</key>\n\t<date>2027-01-01T10:20:30Z</date></plist>`
-  assert.equal(endOfFile(Buffer.from(profile, 'latin1')), '2027-01-01')
+  assert.equal(endOfFile(Buffer.from(profile, 'latin1')), lastDay('2027-01-01T10:20:30Z'))
 })
 
 test('what says nothing about an end gives no date, and nothing odd breaks it', () => {
@@ -88,7 +92,7 @@ test('the date is saved with the key, goes with the value, and is warned about i
     assert.equal(key(local, 'PLAIN').expiresOn, day)
 
     const file = await vault.uploadFile({ appId: shop, name: 'push.pem' }, utf8(CERT))
-    assert.equal(vault.data.files.find((f) => f.id === file)!.expiresOn, '2031-02-03')
+    assert.equal(vault.data.files.find((f) => f.id === file)!.expiresOn, lastDay('2031-02-03T04:05:06Z'))
     await vault.uploadFile({ appId: shop, name: 'dist.p12', expiresOn: dayOf(Date.now() - DAY) }, utf8('locked'))
     assert.deepEqual(findIssues(vault.data).filter((i) => i.title.startsWith('dist.p12')).map((i) => [i.level, i.title]), [['critical', 'dist.p12 of Shop no longer works']])
     await vault.patch<App>(shop, { status: 'archived' })

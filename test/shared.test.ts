@@ -230,7 +230,7 @@ test('costs are converted, split between apps, and never guessed', () => {
 })
 
 test('issues flag expiring domains, key drift and reused keys', () => {
-  const now = Date.parse('2027-01-01T12:00:00Z')
+  const now = Date.parse('2027-01-01T12:00:00')
   const secret = (id: string, appId: string, environmentId: string, key: string, fp?: string) => rec({ id, kind: 'secret', appId, environmentId, key, fp, order: 1, changedAt: now })
   const d = toData([
     rec({ id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live', repos: [{ url: 'https://x' }] }),
@@ -270,12 +270,15 @@ test('the year ahead puts yearly prices in the month they renew', () => {
     service('past', { amount: 50, currency: 'USD', interval: 'year' }, '2026-10-20'),
     service('nodate', { amount: 30, currency: 'USD', interval: 'year' }),
     service('once', { amount: 25, currency: 'USD', interval: 'once' }, '2027-12-01'),
+    rec({ id: 'paid', kind: 'domain', name: 'paid.dev', appIds: [], cost: { amount: 40, currency: 'USD', interval: 'year' }, expiresOn: '2031-02-01' }),
   ]), now)
   assert.deepEqual([months.length, months[0]!.month, months[11]!.month], [12, '2027-11', '2028-10'])
   assert.equal(months.find((m) => m.month === '2028-02')!.total, 109)
   assert.equal(months.find((m) => m.month === '2028-10')!.total, 60)
   assert.equal(months.reduce((n, m) => n + m.total, 0), 269)
   assert.deepEqual(undated, ['nodate'])
+  // The month of this computer, also in the last hours of it.
+  for (const [t, month] of [['2027-01-31T23:30:00', '2027-01'], ['2027-02-01T00:30:00', '2027-02']]) assert.equal(yearAhead(toData([]), Date.parse(t!)).months[0]!.month, month)
 })
 
 test('the keys are still the ones version 0.4 made, so its vaults open', async () => {

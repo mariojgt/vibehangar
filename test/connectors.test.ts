@@ -6,7 +6,7 @@ import { createToken, createVault } from '../shared/auth.ts'
 import { monthStart, readAccount, readValues, signAws } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
 import { actuals, addConnection, appLive, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
-import type { App, Connection, Environment, Rec, Service } from '../shared/model.ts'
+import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
 import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
@@ -125,11 +125,39 @@ test('Vercel: releases, addresses, domains and charges by project', async () => 
   assert.deepEqual(r.costs[0], { month: '2027-02', currency: 'USD', total: 30.5, items: [{ name: 'Pro', amount: 20 }, { name: 'Functions', amount: 10.5 }], projects: [{ id: 'prj_1', amount: 10.5 }] })
   const charges = () => new URL(seen.findLast((s) => s.url.includes('/charges'))!.url).searchParams
   assert.deepEqual([charges().get('from'), charges().get('teamId')], ['2026-10-01T00:00:00.000Z', 'team_1'])
-  // The next refresh asks only for months that can still change, and keeps the older ones.
+  // The next refresh starts with the last month it has, keeps the older ones, and knows that a month without charges cost nothing.
   const before = { kind: 'live' as const, connectionId: 'x', at: 1, ...r, costs: [{ month: '2026-12', currency: 'USD', total: 9, items: [], projects: [] }] }
   const again = await readAccount('vercel', 't', { now: NOW, before, fetch: fake(vercel, seen) })
+  assert.equal(charges().get('from'), '2026-12-01T00:00:00.000Z')
+  assert.deepEqual(again.costs.map((c) => [c.month, c.total]), [['2026-12', 9], ['2027-01', 0], ['2027-02', 30.5], ['2027-03', 0.25]])
+  await readAccount('vercel', 't', { now: NOW, before: { ...before, costs: r.costs }, fetch: fake(vercel, seen) })
   assert.equal(charges().get('from'), '2027-02-01T00:00:00.000Z')
-  assert.deepEqual(again.costs.map((c) => c.month), ['2026-12', '2027-02', '2027-03'])
+})
+
+test('one team that does not answer does not make the month look cheaper', async () => {
+  const two = { ...vercel, 'https://api.vercel.com/v2/teams': { teams: [{ id: 'team_1', slug: 'ana', name: 'Ana' }, { id: 'team_2', slug: 'ben', name: 'Ben' }] } }
+  const answers = (ben: Response) => {
+    const real = fake(two)
+    return ((u: string, i: RequestInit) => (u.includes('/charges') && u.includes('team_2') ? Promise.resolve(ben) : real(u, i))) as typeof fetch
+  }
+  const costs = [{ month: '2027-02', currency: 'USD', total: 120, items: [], projects: [] }]
+  const before = { kind: 'live' as const, connectionId: 'x', at: 1, account: 'x', notes: [], projects: [], events: [], domains: [], alerts: [], costs }
+  for (const broken of [refuse(500), refuse(429), new Response('{"BilledCost": 1')]) {
+    const r = await readAccount('vercel', 't', { now: NOW, before, fetch: answers(broken) })
+    assert.deepEqual([r.costs, r.notes.length], [costs, 1])
+  }
+  assert.deepEqual((await readAccount('vercel', 't', { now: NOW, fetch: answers(refuse(500)) })).costs, [], 'half a sum is not shown as the whole')
+  // A free team never shares its costs, and that must not hide those of the other.
+  assert.equal((await readAccount('vercel', 't', { now: NOW, before, fetch: answers(refuse(403)) })).costs.find((m) => m.month === '2027-02')!.total, 30.5)
+})
+
+test('AWS: an account that stopped charging, and one that was not read for months', async () => {
+  const month = (m: string, a?: string) => ({ TimePeriod: { Start: `${m}-01` }, Groups: a ? [{ Keys: ['AWS Lambda'], Metrics: { UnblendedCost: { Amount: a } } }] : [] })
+  const secret = JSON.stringify({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 's3cr3t-part' })
+  const aws = (...list: ReturnType<typeof month>[]) => fake({ 'https://ce.us-east-1.amazonaws.com/': { ResultsByTime: list } })
+  const r = await readAccount('aws', secret, { now: NOW, fetch: aws(month('2026-11'), month('2026-12', '54.2'), month('2027-01'), month('2027-02'), month('2027-03')) })
+  assert.deepEqual(r.costs.map((m) => [m.month, m.total]), [['2026-12', 54.2], ['2027-01', 0], ['2027-02', 0]])
+  assert.deepEqual((await readAccount('aws', secret, { now: NOW, fetch: aws(month('2027-02'), month('2027-03')) })).costs, [], 'an account without any costs has none to show')
 })
 
 test('Netlify: a failed release is shown even though an older one is still published', async () => {
@@ -378,6 +406,41 @@ test('connecting, refreshing, importing and real costs, end to end', async () =>
     const app = vault.get<App>(shop)!
     await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
     assert.equal((await s.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop)).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('a failed release shows although another project of the app was released later', () => {
+  const at = Date.parse('2027-01-01T00:00:00Z')
+  const DAY = 86400000
+  const state = (api: number, web: number, apiState = 'failed', webState = 'ok') => {
+    const project = (id: string, t: number, s: string) => ({ id, name: id, deploy: { state: s, at: t, title: id } })
+    return appLive(toData([
+      { id: 'a', rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [] }, { id: 'c', rev: 1, updatedAt: 0, hasSecret: true, kind: 'connection', provider: 'vercel', name: 'Vercel', projects: { api: 'a', web: 'a' } },
+      { id: 'l', rev: 1, updatedAt: 0, hasSecret: false, kind: 'live', connectionId: 'c', at, account: 'x', notes: [], projects: [project('api', api, apiState), project('web', web, webState)], events: [], costs: [], domains: [], alerts: [] },
+    ] as unknown as Rec[]), 'a')
+  }
+  assert.deepEqual([state(at, at + DAY).state, state(at, at + DAY).deploy!.name], ['failed', 'api'])
+  assert.deepEqual([state(at, at + DAY, 'ok', 'running').state, state(at, at + DAY, 'ok').state], ['running', 'ok'])
+  assert.equal(state(at, at + 100 * DAY).state, 'ok', 'nobody uses that project any more')
+})
+
+test('two repositories with the same name become two apps, and a renewed domain gets its new date', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const gh = await addConnection(vault, newId, { provider: 'github', secret: 'gh-token-value-1' })
+    const vc = await addConnection(vault, newId, { provider: 'vercel', secret: 'vc-token-value-1' })
+    await vault.commit([{ put: { kind: 'domain', name: 'shop.dev', appIds: [], expiresOn: '2026-09-01', autoRenew: true } as unknown as Domain }])
+    assert.deepEqual(findIssues(vault.data, NOW).filter((i) => i.title.includes('shop.dev')).map((i) => [i.level, i.title]), [['warning', 'Check that shop.dev was renewed']])
+    await refresh(vault, gh, { now: NOW, fetch: fake(github([repo('website'), repo('website', { nameWithOwner: 'acme/website', url: 'https://github.com/acme/website' })])) })
+    const site = { id: 'prj_9', name: 'website', updatedAt: NOW, link: null, targets: {} }
+    await refresh(vault, vc, { now: NOW, fetch: fake({ ...vercel, 'https://api.vercel.com/v10/projects': { projects: [site] } }) })
+    assert.deepEqual(vault.data.domains.map((x) => x.expiresOn), ['2027-09-01'], 'Vercel renewed it')
+    await importProjects(vault, newId, liveRows(vault.data))
+    assert.deepEqual(vault.data.apps.map((a) => [a.name, a.slug, a.repos!.map((r) => r.url)]), [['Website', 'website', ['https://github.com/ana/website']], ['Website (acme)', 'website-2', ['https://github.com/acme/website']]])
+    assert.deepEqual(liveRows(vault.data).map((r) => [r.provider, r.repo?.split('/').at(-2), r.app!.slug]), [['github', 'ana', 'website'], ['github', 'acme', 'website-2'], ['vercel', undefined, 'website']])
   } finally {
     await s.stop()
   }

@@ -9,7 +9,7 @@ import { mend } from '../shared/mend.ts'
 import type { Data, Domain } from '../shared/model.ts'
 import { cli, startServer } from './helpers.ts'
 
-const now = Date.UTC(2027, 0, 2, 12)
+const now = new Date(2027, 0, 2, 12).getTime()
 const service = (name: string, interval: string, renewsOn: string) => ({ id: name, kind: 'service', name, provider: 'custom', category: 'other', appIds: [], renewsOn, cost: { amount: 120, currency: 'USD', interval } })
 const data = {
   apps: [], environments: [], secrets: [], files: [], connections: [], live: [], computers: [], settings: { currency: 'USD', rates: {} },
