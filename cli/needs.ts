@@ -146,6 +146,9 @@ function localServices(dir: string, seen: Map<string, string>, pairs: EnvPair[])
   return [...out.values()]
 }
 
+/** The version in a file that holds nothing else, such as .nvmrc. Anything that is not clearly a version is not repeated. */
+const versionIn = (text?: string) => /^\s*(?:v|ruby-)?(\d{1,4}(?:\.[\dx*]{1,6}){0,3}(?:-[\w.]{1,12})?|lts\/[\w*-]{1,12}|node|latest|stable|pypy[\d.-]{1,12}|jruby-[\d.]{1,12})\s*(?:\n|$)/.exec(text ?? '')?.[1]
+
 const first = (re: RegExp, text?: string) => re.exec(text ?? '')?.[1]?.trim()
 
 export const packageManager = (dir: string, pkg: Record<string, unknown>): string => {
@@ -207,7 +210,7 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
   const tools: Needs['tools'] = []
   const tool = (id: string, name: string, from: string | undefined, version?: string) => void (from && !tools.some((t) => t.id === id) && tools.push({ id, name, version: version || undefined, from }))
   const pin = ['.nvmrc', '.node-version'].find((f) => seen.has(f))
-  tool('node', 'Node.js', pkgAt && (pin ?? pkgAt), pin ? text(pin)!.trim().replace(/^v/, '') : (pkg.engines as { node?: string } | undefined)?.node)
+  tool('node', 'Node.js', pkgAt && (pin ?? pkgAt), pin ? versionIn(text(pin)) : (pkg.engines as { node?: string } | undefined)?.node)
   const pm = packageManager(pkgDir, pkg)
   if (pkgAt && pm !== 'npm') tool(pm, pm === 'yarn' ? 'Yarn' : pm === 'bun' ? 'Bun' : 'pnpm', pkgAt, (/@(\d[\d.]*)/.exec(String(pkg.packageManager ?? ''))?.[1] ?? '').replace(/^(?=.)/, '>='))
   tool('php', 'PHP', seen.get('composer.json'), (composer.require as { php?: string } | undefined)?.php)
@@ -215,9 +218,9 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
   tool('rust', 'Rust', seen.get('Cargo.toml'), first(/channel\s*=\s*"([\d.]+)"/, text('rust-toolchain.toml')) ?? first(/^rust-version\s*=\s*"([\d.]+)"/m, text('Cargo.toml')))
   tool('go', 'Go', seen.get('go.mod'), first(/^go\s+([\d.]+)/m, text('go.mod')))
   const py = ['pyproject.toml', 'requirements.txt'].find((f) => seen.has(f))
-  tool('python', 'Python', py && seen.get(py), text('.python-version')?.trim() ?? first(/requires-python\s*=\s*["']([^"']+)/, text('pyproject.toml')))
+  tool('python', 'Python', py && seen.get(py), versionIn(text('.python-version')) ?? first(/requires-python\s*=\s*["']([^"']+)/, text('pyproject.toml')))
   tool('flutter', 'Flutter', seen.get('pubspec.yaml'))
-  tool('ruby', 'Ruby', seen.get('Gemfile'), text('.ruby-version')?.trim().replace(/^ruby-/, ''))
+  tool('ruby', 'Ruby', seen.get('Gemfile'), versionIn(text('.ruby-version')))
   tool('cmake', 'CMake', seen.get('CMakeLists.txt'), first(/cmake_minimum_required\s*\(\s*VERSION\s+([\d.]+)/i, text('CMakeLists.txt')))
   tool('docker', 'Docker', ['Dockerfile', 'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].map((f) => seen.get(f)).find(Boolean))
   if (under('supabase', 'config.toml')) tool('supabase', 'Supabase CLI', seen.get('config.toml'))

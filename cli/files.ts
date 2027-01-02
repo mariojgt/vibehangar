@@ -46,7 +46,7 @@ export function inFolder(folder: string, saved: string): string {
   return path
 }
 
-const ENV_FILE = /^\.env(\..+)?$|^\.dev\.vars(\..+)?$|\.env$/
+export const ENV_FILE = /^\.env(\..+)?$|^\.dev\.vars(\..+)?$|\.env$/
 /**
  * An AI tool may be talked into things by text it reads. Files that programs start from, like .zshrc, .ssh or
  * LaunchAgents, are out of its reach, and outside the app's folder it can add files but not replace them.
@@ -62,6 +62,16 @@ function checkForTools(path: string, folder?: string): void {
   // The folder is itself a saved value, so one that holds the whole home folder does not count.
   const inApp = own && own !== home && !within(own, home) && within(own, path)
   if (existsSync(path) && !inApp) throw new Error(`AI tools can only replace files inside the app's folder. Choose a new name for ${path}.`)
+}
+
+const KEY_FILE = /\.(jks|keystore|p8|p12|pfx|cer|pem|mobileprovision|provisionprofile)$/i
+/** A tool could be talked into saving your private files, to read them later. Signing keys in hidden folders are still fine. */
+export function checkReadForTools(path: string): void {
+  const home = real(homedir())
+  const target = real(path)
+  if (!within(home, target) || KEY_FILE.test(target)) return
+  const [first = ''] = relative(home, target).split(sep)
+  if (first.startsWith('.') || /^(library|appdata)$/i.test(first)) throw new Error(`AI tools cannot read from ${join(homedir(), first)}. Save that file yourself in the web app.`)
 }
 
 export interface WriteOptions {

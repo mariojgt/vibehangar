@@ -1,4 +1,5 @@
 import { CONNECTOR_NAME } from './connectors.ts'
+import { holdsValue } from './dotenv.ts'
 import { actuals, appLive, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Rec, Secret, Service } from './model.ts'
 import { appNeeds } from './needs.ts'
@@ -193,6 +194,11 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   const yearAgo = now - 365 * 86400000
   const old = d.secrets.filter((s) => looksSensitive(s.key) && s.changedAt < yearAgo)
   if (old.length) out.push({ level: 'info', title: `${old.length} ${old.length === 1 ? 'key has' : 'keys have'} not changed in over a year`, detail: list(old.map((s) => s.key)) })
+
+  // Until version 0.7.19 a variable that was commented out in a .env file became the note of the next one.
+  const loose = d.secrets.filter((s) => s.note && holdsValue(s.note))
+  const where = loose[0] && app.get(loose[0].appId)
+  if (loose.length) out.push({ level: 'critical', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
 
   const order = { critical: 0, warning: 1, info: 2 }
   return out.sort((a, b) => order[a.level] - order[b.level])

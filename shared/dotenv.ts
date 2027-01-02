@@ -5,8 +5,21 @@ export interface EnvPair {
 }
 
 /**
+ * Whether a comment or a note holds a value: a variable that is commented out, a long random word, or an address with a
+ * password. Notes are readable by every AI token, so nothing like that may become one.
+ */
+export function holdsValue(text: string): boolean {
+  // Longer than any note, and not worth a closer look.
+  if (text.length > 2000) return true
+  if (/^\s*(?:export\s+)?[A-Za-z_][\w.-]*\s*=\s*\S/.test(text)) return true
+  for (const m of text.matchAll(/\b([A-Z][A-Z0-9_]*)\s*[=:]\s*\S/g)) if (m[1]!.includes('_')) return true
+  if (/:\/\/[^\s/:@]*:[^\s/@]+@/.test(text)) return true
+  return text.split(/[\s/?&=:,;'"`()<>[\]{}]+/).some((w) => w.length >= 20 && /\d/.test(w) && /[A-Za-z]/.test(w) && !/^[a-z]+(-[a-z0-9.]{1,12})+$/.test(w))
+}
+
+/**
  * Parses a .env file. Values are kept literally: $VARS are not expanded, so what goes in comes out.
- * A comment directly above a variable becomes its note.
+ * A comment directly above a variable becomes its note, unless it holds a value itself.
  */
 export function parseDotenv(text: string): EnvPair[] {
   const out = new Map<string, EnvPair>()
@@ -21,7 +34,7 @@ export function parseDotenv(text: string): EnvPair[] {
     const m = assign.exec(line)
     if (!m) {
       const c = /^[ \t]*#+[ \t]?(.*)$/.exec(line)
-      if (c && !/^[\s\-=#*_]*$/.test(c[1]!)) comment.push(c[1]!.trim())
+      if (c && !/^[\s\-=#*_]*$/.test(c[1]!) && !holdsValue(c[1]!)) comment.push(c[1]!.trim())
       else if (!c) comment = []
       pos = eol + 1
       continue
@@ -36,6 +49,11 @@ export function parseDotenv(text: string): EnvPair[] {
       if (quote === '"') value = value.replace(/\\([nrt"\\])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
       const after = src.indexOf('\n', close)
       next = after === -1 ? src.length : after + 1
+    } else if (src.startsWith('-----BEGIN ', start) && PEM.test(src.slice(start, start + 20000))) {
+      // A key that was pasted without quotes. Its last line would otherwise look like a variable of its own.
+      value = PEM.exec(src.slice(start, start + 20000))![0]
+      const after = src.indexOf('\n', start + value.length)
+      next = after === -1 ? src.length : after + 1
     } else {
       value = line.slice(m[0].length).replace(/(^|\s)#.*$/, '').trim()
     }
@@ -46,6 +64,8 @@ export function parseDotenv(text: string): EnvPair[] {
   }
   return [...out.values()]
 }
+
+const PEM = /^-----BEGIN [A-Z0-9 ]{1,40}-----\n[^-]*-----END [A-Z0-9 ]{1,40}-----/
 
 function closingQuote(s: string, from: number, q: string): number {
   for (let i = from; i < s.length; i++) {

@@ -10,6 +10,8 @@ import { createMcpServer } from '../cli/mcp.ts'
 import { scanProject } from '../cli/scan.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Scopes } from '../shared/api.ts'
+import type { Secret } from '../shared/model.ts'
+import { findIssues } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
 
@@ -101,7 +103,7 @@ test('an agent can do the whole job without ever seeing a secret', async () => {
   assert.equal(statSync(out).mode & 0o777, 0o600)
 
   // Git would pick these up, so they are refused.
-  const unsafe = join(dir, 'config.txt')
+  const unsafe = join(dir, 'config.env')
   assert.match((await call('write_env_file', { app: 'shop', environment: 'production', path: unsafe })).text, /Git would commit/)
   assert.equal(existsSync(unsafe), false)
 
@@ -134,4 +136,65 @@ test('deleting an app removes what is inside and keeps shared services', async (
   const d = owner.data
   assert.deepEqual([d.apps.length, d.environments.length, d.secrets.length, d.files.length, d.tasks.length], [0, 0, 0, 0, 0])
   assert.ok(d.services.length >= 2 && d.services.every((x) => !x.appIds.length))
+})
+
+test('values do not slip into what a token without access to them can read', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vibehangar-leak-'))
+  const here = join(root, 'leaky')
+  const put = (file: string, text: string) => (mkdirSync(join(here, file, '..'), { recursive: true }), writeFileSync(join(here, file), text))
+  const OLD = 'sk_live_OLD_BUT_REAL_KEY', TAIL = 'kQ3xabSECRETTAIL9Zq1mN'
+  const SPOKEN = ['spoken', 'word', '1'].join('-')
+  const line = (what: string) => `-----${what} PRIVATE KEY-----`
+  put('.env', `# From the dashboard, under API keys
+# STRIPE_SECRET_KEY=${OLD}
+STRIPE_SECRET_KEY=sk_test_123
+# DATABASE_URL: postgres://admin:${SPOKEN}@db.example.net/shop
+DATABASE_URL=postgres://localhost/shop
+PRIVATE_KEY=${line('BEGIN')}
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASC
+${TAIL}==
+${line('END')}
+NEXT=1
+`)
+  try {
+    const use = await client({ write: true, secrets: 'use' })
+    const none = await client({ write: true, secrets: 'none' })
+    const ok = async (name: string, args: object) => {
+      const r = await use.call(name, args)
+      assert.ok(!r.error, r.text)
+      return r.text
+    }
+    await ok('scan_project', { path: here, save: true })
+    const app = JSON.parse((await none.call('get_app', { app: 'leaky' })).text)
+    assert.deepEqual(app.environments[0].variables.map((v: { key: string; note?: string }) => [v.key, v.note]), [['STRIPE_SECRET_KEY', 'From the dashboard, under API keys'], ['DATABASE_URL', undefined], ['PRIVATE_KEY', undefined], ['NEXT', undefined]])
+
+    // Written under a name that the scanner repeats, or as instructions, a value would come back as text.
+    for (const name of ['.python-version', '.nvmrc', 'README.md', 'requirements.txt']) assert.match((await use.call('write_env_file', { app: 'leaky', environment: 'local', path: join(root, 'x', name) })).text, /not the name of a .env file/)
+    put('notes/private.txt', 'MADE-UP PRIVATE BYTES')
+    await ok('save_file', { app: 'leaky', path: join(here, 'notes/private.txt') })
+    assert.match((await use.call('write_file', { app: 'leaky', file: 'private.txt', path: join(root, 'x/.python-version') })).text, /keeps its name/)
+    put('.python-version', 'MADE-UP PRIVATE BYTES\n')
+    put('.nvmrc', `${SPOKEN}\n`)
+    put('requirements.txt', 'flask\n')
+    put('package.json', '{}')
+    const tools = JSON.parse(await ok('scan_project', { path: here })).needs.tools as { id: string; version?: string }[]
+    assert.deepEqual(tools.filter((t) => t.version), [])
+    put('.nvmrc', 'v22.11.0\n')
+    put('.python-version', '3.12\n')
+    assert.deepEqual((JSON.parse(await ok('scan_project', { path: here })).needs.tools as typeof tools).map((t) => [t.id, t.version]), [['node', '22.11.0'], ['python', '3.12']])
+    for (const secret of [OLD, TAIL, SPOKEN, 'PRIVATE BYTES']) assert.ok(![...use.seen, ...none.seen].join().includes(secret), secret)
+
+    // A note from before this was fixed is not shown, is reported, and goes away with the next scan.
+    await owner.sync()
+    const old = owner.data.secrets.find((x) => x.key === 'STRIPE_SECRET_KEY' && x.appId === app.id)!
+    await owner.patch<Secret>(old.id, { note: `STRIPE_SECRET_KEY=${OLD}` })
+    assert.ok(!(await none.call('get_app', { app: 'leaky' })).text.includes(OLD))
+    assert.ok(findIssues(owner.data).some((i) => i.title === 'A note holds what looks like a key'))
+    put('.env', 'STRIPE_SECRET_KEY=sk_test_123\n')
+    await ok('scan_project', { path: here, save: true })
+    await owner.sync()
+    assert.equal(owner.get<Secret>(old.id)!.note, undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
