@@ -55,6 +55,30 @@ describe('every page', { concurrency: 3 }, () => {
         await p.getByRole('heading', { name: 'Account', exact: true }).waitFor()
         await check(`service ${name}`)
       }
+      for (const [page, button, title] of [
+        ['/apps/tidewatch/map', 'Edit', 'Edit app'], ['/apps/tidewatch/needs', 'Add 3 missing keys', 'Missing keys of Tidewatch'], ['/apps/tidewatch/variables', 'Paste', /./],
+        ['/services', 'Add service', 'Add service'], ['/domains', 'Add domain', 'Add domain'], ['/settings', 'Show the steps', /^Move to/],
+      ] as const) {
+        await open(p, page)
+        await p.locator('main').getByRole('button', { name: button, exact: true }).first().click()
+        const dialog = p.getByRole('dialog', { name: title })
+        await dialog.waitFor()
+        // Every field is in sight when Tab goes to it, or at least the line to write on. The last ones used to be under the bar with the buttons.
+        for (let i = 0; i < 40; i++) {
+          await p.keyboard.press('Tab')
+          const under = await p.evaluate(() => {
+            const e = document.activeElement as HTMLElement
+            const r = e.getBoundingClientRect()
+            const top = e.closest('dialog') && document.elementFromPoint(r.x + r.width / 2, Math.min(r.bottom - 4, r.top + 30))
+            return top && top.closest('.sticky') && !e.closest('.sticky') ? e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? e.tagName : ''
+          })
+          if (under) found.push(`${page}, ${button}: ${under} is under the buttons`)
+        }
+        await p.locator('.dialog-body').evaluate((e) => e.scrollTo(0, e.scrollHeight))
+        await check(`${page}, ${button}`)
+        await p.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'detached' })
+      }
       await p.keyboard.press('ControlOrMeta+k')
       await p.getByLabel(/^Find a key/).fill('cloud')
       await check('search')

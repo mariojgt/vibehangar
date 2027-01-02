@@ -151,6 +151,9 @@ export function Dialog({ kind, open, onClose, stay, typed, title, children, foot
       d.showModal()
       // Start in the first field. On a phone that would push up the keyboard, so there only the search does.
       if (className === 'palette' || matchMedia('(pointer: fine)').matches) d.querySelector<HTMLElement>('input:not([type=checkbox], [type=radio], [disabled]), textarea:not([disabled]), select')?.focus()
+      // Text alone can only be scrolled with the keyboard when it can be reached with it.
+      const body = d.querySelector<HTMLElement>('.dialog-body')
+      if (body && !body.querySelector('a[href], button, input, select, textarea, summary')) body.tabIndex = 0
     }
     if (!open && d.open) d.close()
     if (!open) return setThen(null)
@@ -185,7 +188,8 @@ export function Dialog({ kind, open, onClose, stay, typed, title, children, foot
             <h2 className="font-display text-[1.3rem] font-semibold tracking-[-0.01em]">{title}</h2>
             {!stay && <IconButton icon={X} label="Close" onClick={leave} />}
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
+          {/* The padding keeps a field that Tab goes to out from under the bar with the buttons. */}
+          <div className="dialog-body min-h-0 flex-1 scroll-pt-3 overflow-y-auto px-5 pt-1 pb-5 has-[.sticky]:scroll-pb-22">{children}</div>
           {footer && <footer className="flex items-center gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}
         </div>
       )}
