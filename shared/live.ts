@@ -1,6 +1,7 @@
 import { BY_PROGRAM, CONNECTOR_NAME, COUNTERS, HOST_OWN, NO_RELEASES, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, LiveSearch, LiveVisits, Rec, Service } from './model.ts'
 import { LEVELS, parseUrl, slugify } from './model.ts'
+import { IN_BROWSER } from './leaks.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { setVariables, uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
@@ -219,10 +220,13 @@ export function hostKeys(d: Data, app: Rec<App>): HostKeys[] {
     const hides = new Set(mine.flatMap((r) => r.keys!.filter((k) => k.hidden).map((k) => k.name)))
     const open = (names: Iterable<string>, other: Set<string>) => [...names].filter((k) => !other.has(k) && !fine.has(hostMark(k))).sort()
     const extra = open(there, here)
+    // A Worker only has what it uses while it runs. What a build puts into a page is not there, and one that only sends files has nothing at all.
+    const workers = mine.every((r) => r.id.startsWith('worker/'))
+    const elsewhere = (k: string) => HOST_OWN.test(k) || k === 'PORT' || (workers && (!there.size || IN_BROWSER.test(k) || /^(CLOUDFLARE|CF)_/.test(k)))
     return {
       provider, rows: mine, env, url: settingsPage(mine[0]!), same: [...here].filter((k) => there.has(k)).sort(), extra, hidden: extra.filter((k) => hides.has(k)),
       // These are made by the host itself, or only say how a program was started.
-      missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !HOST_OWN.test(k) && k !== 'PORT') : [],
+      missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !elsewhere(k)) : [],
     }
   })
 }

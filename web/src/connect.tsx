@@ -13,7 +13,7 @@ const GITHUB = (org: string) => `https://github.com/settings/personal-access-tok
   contents: 'read', actions: 'read', statuses: 'read', issues: 'read', pull_requests: 'read', vulnerability_alerts: 'read', secrets: 'read', ...(org ? { organization_administration: 'read' } : { plan: 'read' }),
 })}`
 /** Opens the form with these four filled in. They can only read. */
-const CLOUDFLARE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(['account_settings', 'page', 'workers_scripts', 'zone'].map((key) => ({ key, type: 'read' }))), accountId: '*', zoneId: 'all', name: 'Vibehangar' })}`
+const CLOUDFLARE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(['account_settings', 'page', 'workers_scripts', 'zone', 'billing', 'account_analytics', 'd1'].map((key) => ({ key, type: 'read' }))), accountId: '*', zoneId: 'all', name: 'Vibehangar' })}`
 const POLICY = JSON.stringify({
   Version: '2012-10-17',
   Statement: [{
@@ -47,9 +47,9 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     note: 'Netlify has no read-only tokens, so this one could also make changes. Vibehangar only reads. Netlify does not share costs, so you type those in yourself.', scope: 'Team', scopeHint: 'Only needed when the token can see several teams.',
   },
   cloudflare: {
-    gives: 'Workers, Pages projects with their releases and the names of their variables, and your domains', link: () => CLOUDFLARE, open: 'Create the token on Cloudflare',
-    steps: ['The page opens with four permissions filled in, all of them read only: Account Settings, Cloudflare Pages, Workers Scripts and Zone.', 'Choose "Continue to summary", create the token and paste it here.'],
-    note: 'With those permissions the token can only read.', scope: 'Account', scopeHint: 'Only needed when the token can see several accounts.',
+    gives: 'Workers and Pages projects with their releases, the names of their variables, failed builds, requests and databases, your domains, and what your plans cost', link: () => CLOUDFLARE, open: 'Create the token on Cloudflare',
+    steps: ['The page opens with seven permissions filled in, all of them read only: Account Settings, Cloudflare Pages, Workers Scripts, Zone, Billing, Account Analytics and D1.', 'To hear about failed builds of your Workers, add "Workers Builds Configuration: Read" yourself. The link cannot do that.', 'Choose "Continue to summary", create the token and paste it here.'],
+    note: 'With those permissions the token can only read. What you use beyond a plan is not part of the cost, because Cloudflare does not share it.', scope: 'Account', scopeHint: 'Only needed when the token can see several accounts.',
   },
   supabase: {
     gives: 'Your databases, the plan, and which free ones were paused', link: () => 'https://supabase.com/dashboard/account/tokens', open: 'Create the token on Supabase',

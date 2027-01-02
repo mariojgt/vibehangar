@@ -347,6 +347,8 @@ export interface LiveProject {
   issues?: number
   alerts?: Record<AlertLevel, number>
   errors?: { open: number; events: number; users: number }
+  /** How often it was asked for something in the last days, and how often that failed. */
+  traffic?: { requests: number; failed: number; days: number }
   /** Not there when they could not be read, or not all of them. */
   keys?: LiveKey[]
   /** Names of what GitHub Actions can use in this repository. GitHub shows the values to nobody. Not there when they could not be read. */

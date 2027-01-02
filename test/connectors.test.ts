@@ -7,7 +7,7 @@ import { signAws } from '../shared/aws.ts'
 import { looksRight, monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
 import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, replaceToken, saveDomains, usageShares } from '../shared/live.ts'
-import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
+import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service, type LiveProject } from '../shared/model.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
@@ -513,6 +513,86 @@ test('Cloudflare: Pages, Workers and domains of every account, without the value
     await assert.rejects(readAccount('cloudflare', 'tok', { fetch: fake({ [`${CF}/accounts`]: refuse(status, body) }) }), /did not accept this token/)
 })
 
+/** Two Workers that know a lot. The values in here must never come out. */
+const workers = (extra: Record<string, unknown> = {}) => cloudflare({
+  [`${CF}/accounts?`]: page([{ id: 'acc1', name: 'Ana' }], { total_pages: 1 }),
+  [`${CF}/accounts/acc1/pages/projects?page=1`]: page([]), [`${CF}/zones`]: page([]),
+  [`${CF}/accounts/acc1/workers/workers`]: page([
+    { id: 'w1', name: 'api', deployed_on: '2027-03-09T12:00:00Z', subdomain: { enabled: true, url: 'api.ana.workers.dev' }, references: { domains: [{ hostname: 'www.api.shop.dev' }, { hostname: 'api.shop.dev' }] } },
+    { id: 'w2', name: 'mailer', deployed_on: '2027-03-01T12:00:00Z', subdomain: { enabled: false } },
+  ], { total_pages: 1 }),
+  [`${CF}/accounts/acc1/workers/scripts?`]: page([{ id: 'api', tag: 'tag-api' }, { id: 'mailer', tag: 'tag-mailer' }]),
+  [`${CF}/accounts/acc1/workers/scripts/api/settings`]: { success: true, result: { bindings: [
+    { type: 'plain_text', name: 'SITE', text: 'a-value-that-must-not-be-kept' }, { type: 'secret_text', name: 'MAIL_KEY', text: 'never-this-either' }, { type: 'json', name: 'LIMITS', json: { secret: 'nor-this-one' } },
+    { type: 'd1', name: 'DB', database_id: 'db-1' }, { type: 'r2_bucket', name: 'FILES', bucket_name: 'receipts' }, { type: 'kv_namespace', name: 'CACHE', namespace_id: 'k1' }, { type: 'durable_object_namespace', name: 'ROOMS' }, { type: 'assets', name: 'ASSETS' },
+  ] } },
+  [`${CF}/accounts/acc1/workers/scripts/mailer/settings`]: { success: true, result: { bindings: [] } },
+  [`${CF}/accounts/acc1/workers/scripts/api/deployments`]: { success: true, result: { deployments: [
+    { created_on: '2027-03-09T12:00:00Z', source: 'wrangler', author_email: 'ana@example.com', annotations: { 'workers/triggered_by': 'secret' } },
+    { created_on: '2027-03-08T10:03:00Z', source: 'api', annotations: { 'workers/triggered_by': 'deployment' } },
+    { created_on: '2027-03-07T10:00:00Z', source: 'wrangler', annotations: { 'workers/message': 'Faster search\n\nmore', 'workers/triggered_by': 'deployment' } },
+  ] } },
+  [`${CF}/accounts/acc1/workers/scripts/mailer/deployments`]: { success: true, result: { deployments: [{ created_on: '2027-03-01T12:00:00Z', annotations: null }] } },
+  [`${CF}/accounts/acc1/builds/workers/tag-api/builds`]: page([
+    { build_outcome: 'fail', status: 'stopped', created_on: '2027-03-10T10:00:00Z', stopped_on: '2027-03-10T10:02:00Z', build_trigger_metadata: { branch: 'main', commit_message: 'Break it' }, trigger: { branch_includes: ['main'] } },
+    { build_outcome: 'success', status: 'stopped', created_on: '2027-03-10T11:00:00Z', stopped_on: '2027-03-10T11:02:00Z', build_trigger_metadata: { branch: 'try', commit_message: 'Try' }, trigger: { branch_includes: ['main'] } },
+    { build_outcome: 'success', status: 'stopped', created_on: '2027-03-08T10:00:00Z', stopped_on: '2027-03-08T10:03:30Z', build_trigger_metadata: { branch: 'main', commit_message: 'Add cart' }, trigger: { branch_includes: ['main'] } },
+  ]),
+  [`${CF}/accounts/acc1/builds/workers/tag-mailer/builds`]: page([]),
+  [`${CF}/accounts/acc1/d1/database`]: page([{ uuid: 'db-1', name: 'shop', file_size: 12_400_000 }]),
+  [`${CF}/graphql`]: { data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { requests: 9000, errors: 600 }, dimensions: { scriptName: 'api' } }, { sum: { requests: 1000, errors: 0 }, dimensions: { scriptName: 'api' } }, { sum: { requests: 5, errors: 5 }, dimensions: { scriptName: 'other' } }] }] } }, errors: null },
+  [`${CF}/accounts/acc1/subscriptions`]: page([
+    { price: 5, currency: 'USD', frequency: 'monthly', state: 'Paid', current_period_start: '2027-02-20T00:00:00Z', rate_plan: { public_name: 'Workers Paid' } },
+    { price: 240, currency: 'USD', frequency: 'yearly', state: 'Paid', current_period_start: '2026-08-01T00:00:00Z', rate_plan: { public_name: 'Pro' }, zone: { name: 'shop.dev' } },
+    { price: 0, currency: 'USD', frequency: 'monthly', state: 'Paid', rate_plan: { public_name: 'Free plan' } }, { price: 99, currency: 'USD', frequency: 'monthly', state: 'Cancelled', rate_plan: { public_name: 'Old' } },
+  ]),
+  ...extra,
+})
+
+test('Cloudflare: a Worker with its keys, its databases, failed builds, requests and what the plans cost', async () => {
+  const seen: Seen[] = []
+  const r = await readAccount('cloudflare', 'tok', { now: NOW, fetch: fake(workers(), seen) })
+  const [api, mailer] = r.projects as [LiveProject, LiveProject]
+  assert.deepEqual([api.url, api.domains], ['https://api.shop.dev', ['api.shop.dev', 'www.api.shop.dev']])
+  assert.equal(api.description, 'Cloudflare Worker with the D1 database shop (12 MB), the R2 storage receipts, a KV store and Durable Objects')
+  assert.deepEqual(api.keys, [{ name: 'LIMITS', at: ['production'] }, { name: 'MAIL_KEY', at: ['production'], hidden: true }, { name: 'SITE', at: ['production'] }])
+  for (const word of ['must-not-be-kept', 'never-this', 'nor-this', 'ana@example.com']) assert.ok(!JSON.stringify(r).includes(word), word)
+  // The newest build failed, and the older version is still online.
+  assert.deepEqual([api.deploy!.state, api.deploy!.title, api.deploy!.branch], ['failed', 'Break it', 'main'])
+  assert.deepEqual(r.events.filter((e) => e.projectId === api.id).map((e) => [e.title, e.state, e.preview]), [
+    ['Try', 'ok', true], ['Break it', 'failed', undefined], ['A secret was changed', 'ok', undefined], ['Add cart', 'ok', undefined], ['Faster search', 'ok', undefined],
+  ], 'what a build put online is there once')
+  assert.deepEqual([api.traffic, mailer.traffic], [{ requests: 10000, failed: 600, days: 7 }, { requests: 0, failed: 0, days: 7 }])
+  assert.deepEqual([mailer.url, mailer.description, mailer.keys, mailer.deploy?.title], [undefined, 'Cloudflare Worker', [], 'New version of the Worker'])
+  assert.equal(r.plan, 'Workers Paid, Pro for shop.dev')
+  const month = r.costs.find((x) => x.month === new Date(NOW).toISOString().slice(0, 7))!
+  assert.equal(month.total, 25, 'a year counts with a twelfth')
+  assert.deepEqual(r.notes, [])
+  const asked = JSON.parse(seen.find((s) => s.url.endsWith('/graphql'))!.body!) as { variables: { account: string; from: string; to: string } }
+  assert.deepEqual([asked.variables.account, Date.parse(asked.variables.to) - Date.parse(asked.variables.from)], ['acc1', 7 * 86400000])
+
+  // Only the Workers of an app are worth more questions.
+  const some: Seen[] = []
+  await readAccount('cloudflare', 'tok', { now: NOW, fetch: fake(workers(), some), mine: (p) => p.name === 'api' })
+  assert.ok(some.some((s) => s.url.includes('/scripts/api/settings')) && !some.some((s) => s.url.includes('/scripts/mailer/')))
+})
+
+test('Cloudflare: a token from before still works, and it is said once what it may not see', async () => {
+  const r = await readAccount('cloudflare', 'tok', { now: NOW, fetch: fake(workers({
+    [`${CF}/accounts/acc1/builds/workers/`]: refuse(403), [`${CF}/accounts/acc1/builds/workers/tag-api/builds`]: refuse(403), [`${CF}/accounts/acc1/builds/workers/tag-mailer/builds`]: refuse(403), [`${CF}/accounts/acc1/d1/database`]: refuse(403), [`${CF}/accounts/acc1/subscriptions`]: refuse(403),
+    [`${CF}/graphql`]: { data: null, errors: [{ message: 'not authorized for that account', extensions: { code: 'authz' } }] },
+  })) })
+  const api = r.projects[0]!
+  assert.deepEqual([api.deploy?.state, api.deploy?.title, api.traffic], ['ok', 'A secret was changed', undefined])
+  assert.match(api.description!, /with a D1 database, the R2 storage/)
+  assert.deepEqual([r.plan, r.costs], [undefined, []])
+  assert.equal(r.notes.length, 1)
+  for (const name of ['D1', 'Account Analytics', 'Billing', 'Workers Builds Configuration']) assert.ok(r.notes[0]!.includes(`"${name}: Read"`), name)
+  // A token of an account and not of a person gets no answer about builds, whatever it may do. Saying so would help nobody.
+  const own = await readAccount('cloudflare', 'tok', { now: NOW, fetch: fake(workers({ [`${CF}/accounts/acc1/builds/workers/tag-api/builds`]: refuse(401), [`${CF}/accounts/acc1/builds/workers/tag-mailer/builds`]: refuse(401) })) })
+  assert.deepEqual(own.notes, [])
+})
+
 const SB = 'https://api.supabase.com/v1'
 test('Supabase: a free database that was paused is said, and it is a part of an app', async () => {
   const routes = {
@@ -679,6 +759,36 @@ test('an account that only the program can read: it waits, is read when it is ti
     seen.length = 0
     await readQuietly(look, { fetch: fake(cloudflare(), seen) })
     assert.equal(seen.length, 0)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('a Worker of an app: its keys are compared, a failed build and many failed requests are told, and its plan is a cost', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const id = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live' } as App)
+    const env = await vault.create({ kind: 'environment', appId: id, name: 'production', type: 'production' } as Environment)
+    await setVariables(vault, vault.get<Environment>(env) as Rec<Environment>, [{ key: 'SITE', value: 'x' }, { key: 'MAIL_KEY', value: 'y' }, { key: 'STRIPE_KEY', value: 'z' }, { key: 'VITE_SITE', value: 'v' }, { key: 'CLOUDFLARE_API_TOKEN', value: 't' }], { newId })
+    await addConnection(vault, newId, { provider: 'cloudflare', secret: 'a' })
+    const routes = workers()
+    const c = vault.data.connections[0]!.id
+    const app = () => vault.get<App>(id) as Rec<App>
+    const row = (name: string) => liveRows(vault.data).find((r) => r.name === name)!
+    await refresh(vault, c, { now: NOW, fetch: fake(routes) })
+    await linkProject(vault, newId, row('mailer'), id)
+    await refresh(vault, c, { now: NOW, fetch: fake(routes) })
+    assert.deepEqual(hostKeys(vault.data, app())[0]!.missing, [], 'a Worker without any variable says nothing about keys')
+
+    await linkProject(vault, newId, row('api'), id)
+    await refresh(vault, c, { now: NOW, fetch: fake(routes) })
+    const [h] = hostKeys(vault.data, app())
+    assert.deepEqual([h!.missing, h!.extra, h!.same], [['STRIPE_KEY'], ['LIMITS'], ['MAIL_KEY', 'SITE']], 'what a build uses is not expected there')
+    const titles = findIssues(vault.data, NOW).map((i) => i.title)
+    assert.ok(titles.includes('Shop: 6% of the requests to api failed'), titles.join('\n'))
+    assert.ok(titles.includes('Shop: the last release failed'), titles.join('\n'))
+    assert.deepEqual(vault.data.live[0]!.costs.at(-1)!.total, 25)
   } finally {
     await s.stop()
   }

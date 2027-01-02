@@ -53,6 +53,7 @@ export function ReleasesTab({ app, d }: { app: Rec<App>; d: Data }) {
 function ProjectCard({ r }: { r: LiveRow }) {
   const facts: [string, string | number | undefined][] = [
     ['Open pull requests', r.pulls], ['Open issues', r.issues], ['Security alerts', r.alerts && LEVELS.reduce((n, l) => n + r.alerts![l], 0)], ['Open errors', r.errors?.open], ['Times seen in 14 days', r.errors?.events],
+    [`Requests in ${r.traffic?.days} days`, r.traffic?.requests.toLocaleString('en')], ['Requests that failed', r.traffic?.failed.toLocaleString('en')],
   ]
   return (
     <section className="flex min-w-0 flex-col rounded-2xl bg-surface p-5 shadow-card">

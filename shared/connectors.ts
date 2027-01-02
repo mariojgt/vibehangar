@@ -633,7 +633,16 @@ interface CfPages {
   source?: { type?: string; config?: { owner?: string; repo_name?: string } } | null
   deployment_configs?: Partial<Record<'production' | 'preview', { env_vars?: Record<string, { type?: string } | null> | null }>>
 }
-interface CfWorker { name: string; updated_on?: string; deployed_on?: string | null; subdomain?: { enabled?: boolean; url?: string } | null }
+interface CfWorker { id?: string; name: string; updated_on?: string; deployed_on?: string | null; subdomain?: { enabled?: boolean; url?: string } | null; references?: { domains?: { hostname?: string }[] } | null }
+interface CfBinding { name?: string; type?: string; database_id?: string; id?: string; bucket_name?: string; queue_name?: string }
+interface CfDeployed { created_on?: string; source?: string; annotations?: Record<string, string> | null }
+interface CfBuild { build_outcome?: string | null; status?: string; created_on?: string; running_on?: string | null; stopped_on?: string | null; pull_request?: unknown; build_trigger_metadata?: { branch?: string; commit_message?: string } | null; trigger?: { branch_includes?: string[] } | null }
+interface CfSubscription { price?: number; currency?: string; frequency?: string; state?: string; current_period_start?: string; rate_plan?: { public_name?: string } | null; zone?: { name?: string } | null }
+const CF_DAYS = 7
+const BUILDS = 'Workers Builds Configuration'
+const CF_TRAFFIC = `query($account: string, $from: string, $to: string) { viewer { accounts(filter: {accountTag: $account}) { workersInvocationsAdaptive(limit: 5000, filter: {datetime_geq: $from, datetime_leq: $to}) { sum { requests errors } dimensions { scriptName } } } } }`
+const CF_MONTHS: Record<string, number> = { weekly: 12 / 52, monthly: 1, quarterly: 3, yearly: 12 }
+const mb = (bytes: number) => (bytes >= 1e9 ? `${Math.round(bytes / 1e8) / 10} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : 'less than 1 MB')
 
 const firstLine = (s?: string) => s?.split('\n')[0]?.trim().slice(0, 200) || undefined
 const since = (s?: string | null) => Date.parse(s ?? '') || 0
@@ -644,6 +653,37 @@ function cfRun(x: CfRun | null | undefined): LiveRun | undefined {
   const state: RunState = s.status === 'failure' ? 'failed' : s.status === 'canceled' || s.status === 'skipped' ? 'stopped' : s.status === 'success' && s.name === 'deploy' ? 'ok' : 'running'
   const meta = x.deployment_trigger?.metadata
   return { state, at: since(s.ended_on) || since(s.started_on) || since(x.created_on), title: firstLine(meta?.commit_message), branch: meta?.branch, url: x.url }
+}
+
+/** What the plans cost each month. A plan for a year counts with a twelfth. What is used beyond a plan is not in there, because Cloudflare tells nobody. */
+async function cfPlans(c: Ctx, out: LiveResult, accounts: string[], all: <T>(path: string, size?: number) => Promise<T[]>, missing: Set<string>): Promise<void> {
+  const ledger = new Map<string, Ledger>()
+  const names = new Set<string>()
+  let read = 0
+  for (const id of accounts) {
+    const list = await all<CfSubscription>(`/accounts/${id}/subscriptions`, 50).catch((e: unknown) => {
+      if (!(e instanceof Refused)) throw e
+      if (e.status === 401 || e.status === 403) missing.add('Billing')
+      return undefined
+    })
+    if (!list) continue
+    read++
+    for (const x of list) {
+      const months = CF_MONTHS[x.frequency ?? 'monthly']
+      if (!x.price || !months || !/^(Paid|Provisioned|AwaitingPayment)$/.test(x.state ?? 'Paid')) continue
+      const name = [x.rate_plan?.public_name ?? 'Plan', x.zone?.name && `for ${x.zone.name}`].filter(Boolean).join(' ')
+      names.add(name)
+      const currency = /^[A-Z]{3}$/.test(x.currency ?? '') ? x.currency! : 'USD'
+      const own = ledger.get(currency) ?? new Ledger(currency)
+      ledger.set(currency, own)
+      for (const back of [0, 1]) if (!back || (x.current_period_start && since(x.current_period_start) < Date.parse(monthStart(c.now)))) own.add(monthStart(c.now, back).slice(0, 7), name, x.price / months)
+    }
+  }
+  if (!read) return void (out.costs = c.before?.costs ?? [])
+  // Costs are in one currency. Cloudflare charges in US dollars.
+  const main = ledger.get('USD') ?? [...ledger.values()][0] ?? new Ledger('USD')
+  out.costs = main.result(c.before?.costs, monthStart(c.now, 1), c.now)
+  out.plan = names.size ? cut([...names].join(', ')) : read === accounts.length ? 'Free' : undefined
 }
 
 async function cloudflare(c: Ctx, token: string): Promise<LiveResult> {
@@ -662,6 +702,9 @@ async function cloudflare(c: Ctx, token: string): Promise<LiveResult> {
   const chosen = c.scope ? seen.filter((a) => a.id === c.scope || a.name.toLowerCase() === c.scope!.toLowerCase()) : seen
   if (!chosen.length) throw new Refused(404, seen.length ? `This token sees no account called "${c.scope}". It sees ${seen.map((a) => a.name).join(', ')}.` : 'This token sees no Cloudflare account. Give it the permission "Account Settings: Read".')
   const out = empty(chosen.map((a) => a.name).join(', '))
+  const missing = new Set<string>()
+  // Cloudflare answers 1200 questions in 5 minutes, and each Worker takes three.
+  let left = 40
   for (const a of chosen) {
     const at = `https://dash.cloudflare.com/${encodeURIComponent(a.id)}`
     for (const p of (await optional(out, 'Pages projects could not be read. Give the token "Cloudflare Pages: Read".', () => all<CfPages>(`/accounts/${a.id}/pages/projects`))) ?? []) {
@@ -688,17 +731,88 @@ async function cloudflare(c: Ctx, token: string): Promise<LiveResult> {
         if (run?.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: id, title: run.title ?? p.name, branch: run.branch, url: run.url, preview: d?.environment === 'preview' || undefined })
       }
     }
-    for (const w of (await optional(out, 'Workers could not be read. Give the token "Workers Scripts: Read".', () => all<CfWorker>(`/accounts/${a.id}/workers/workers`, 100))) ?? []) {
-      const id = `worker/${a.id}/${w.name}`
-      const released = since(w.deployed_on)
-      const adminUrl = `${at}/workers/services/view/${encodeURIComponent(w.name)}/production`
-      out.projects.push({
-        id, name: w.name, description: 'Cloudflare Worker', url: w.subdomain?.enabled && w.subdomain.url ? (/^https?:/.test(w.subdomain.url) ? w.subdomain.url : `https://${w.subdomain.url}`) : undefined, adminUrl,
-        updatedAt: released || since(w.updated_on) || undefined, deploy: released ? { state: 'ok', at: released, url: adminUrl } : undefined,
-      })
-      if (released) out.events.push({ type: 'deploy', state: 'ok', at: released, projectId: id, title: 'New version of the Worker', url: adminUrl })
+    const workers = (await optional(out, 'Workers could not be read. Give the token "Workers Scripts: Read".', () => all<CfWorker>(`/accounts/${a.id}/workers/workers`, 100))) ?? []
+    const released = new Map<LiveProject, CfWorker>()
+    for (const w of workers) {
+      const own = (w.references?.domains ?? []).flatMap((x) => x.hostname ?? []).sort((x, y) => x.length - y.length)
+      const free = w.subdomain?.enabled && w.subdomain.url ? w.subdomain.url.replace(/^https?:\/\//, '') : undefined
+      const url = own[0] ?? free
+      const p: LiveProject = { id: `worker/${a.id}/${w.name}`, name: w.name, description: 'Cloudflare Worker', url: url && `https://${url}`, domains: own.length ? own : undefined, adminUrl: `${at}/workers/services/view/${encodeURIComponent(w.name)}/production`, updatedAt: since(w.deployed_on) || since(w.updated_on) || undefined }
+      released.set(p, w)
+      out.projects.push(p)
+    }
+    if (!released.size) continue
+    // Each of these is nice to have, and an older token may not know some of them. What is missing is said once, at the end.
+    const extra = async <T>(name: string, ask: () => Promise<T>): Promise<T | undefined> => ask().catch((e: unknown) => {
+      if (!(e instanceof Refused)) throw e
+      // A token that belongs to an account and to nobody gets a 401 for builds, whatever it may do.
+      if (name && (e.status === 403 || (e.status === 401 && name !== BUILDS))) missing.add(name)
+      return undefined
+    })
+    const account = `https://api.cloudflare.com/client/v4/accounts/${a.id}`
+    const to = new Date(c.now)
+    const [databases, traffic, tags] = await Promise.all([
+      extra('D1', () => all<{ uuid: string; name: string; file_size?: number }>(`/accounts/${a.id}/d1/database`, 100)),
+      extra('Account Analytics', () => json<{ data?: { viewer?: { accounts?: { workersInvocationsAdaptive?: { sum?: { requests?: number; errors?: number }; dimensions?: { scriptName?: string } }[] }[] } } | null; errors?: { message?: string; extensions?: { code?: string } }[] | null }>(c, 'https://api.cloudflare.com/client/v4/graphql', {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: CF_TRAFFIC, variables: { account: a.id, from: new Date(c.now - CF_DAYS * 86400000).toISOString(), to: to.toISOString() } }),
+      })),
+      extra('', () => all<{ id: string; tag?: string }>(`/accounts/${a.id}/workers/scripts`)),
+    ])
+    // A question that is not allowed comes back as 200 with nothing in it.
+    const rows = traffic?.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive
+    if (traffic?.errors?.some((e) => e.extensions?.code === 'authz' || /not authorized|permission|does not have access/i.test(e.message ?? ''))) missing.add('Account Analytics')
+    const worth = [...released].filter(([p]) => c.mine?.(p) ?? true).sort(([x], [y]) => (y.updatedAt ?? 0) - (x.updatedAt ?? 0)).slice(0, left)
+    left -= worth.length
+    await sixAtATime(worth, async ([p, w]) => {
+      const script = `${account}/workers/scripts/${encodeURIComponent(w.name)}`
+      const tag = tags?.find((x) => x.id === w.name)?.tag
+      const [settings, deployed, builds] = await Promise.all([
+        extra('', () => json<{ result?: { bindings?: CfBinding[] | null } | null }>(c, `${script}/settings`, { headers })),
+        extra('', () => json<{ result?: { deployments?: CfDeployed[] } | null }>(c, `${script}/deployments?per_page=10`, { headers })),
+        tag ? extra(BUILDS, () => json<CfAnswer<CfBuild>>(c, `${account}/builds/workers/${encodeURIComponent(tag)}/builds?per_page=10`, { headers })) : undefined,
+      ])
+      const bindings = settings?.result?.bindings
+      if (bindings) {
+        // The values of plain variables come along. Only the names go on from here.
+        p.keys = bindings.flatMap((b): LiveKey[] => (b.name && /^(plain_text|json|secret_\w+|secrets_store_secret)$/.test(b.type ?? '') && /^[\w.-]{1,200}$/.test(b.name) && !HOST_OWN.test(b.name) ? [{ name: b.name, at: ['production'], ...(b.type!.startsWith('secret') && { hidden: true }) }] : [])).sort((x, y) => x.name.localeCompare(y.name))
+        const has = (type: string) => bindings.filter((b) => b.type === type)
+        const uses = [
+          ...has('d1').map((b) => databases?.find((x) => x.uuid === (b.database_id ?? b.id))).map((x) => (x ? `the D1 database ${x.name}${x.file_size ? ` (${mb(x.file_size)})` : ''}` : 'a D1 database')),
+          ...has('r2_bucket').map((b) => `the R2 storage ${b.bucket_name ?? ''}`.trim()),
+          ...(has('kv_namespace').length ? [has('kv_namespace').length === 1 ? 'a KV store' : `${has('kv_namespace').length} KV stores`] : []),
+          ...(has('durable_object_namespace').length ? ['Durable Objects'] : []), ...has('queue').map((b) => `the queue ${b.queue_name ?? ''}`.trim()), ...(has('ai').length ? ['Workers AI'] : []),
+        ]
+        if (uses.length) p.description = cut(`Cloudflare Worker with ${[...new Set(uses)].join(', ').replace(/, ([^,]*)$/, ' and $1')}`, 200)
+      }
+      if (rows) {
+        const own = rows.filter((x) => x.dimensions?.scriptName === w.name)
+        const sum = (f: 'requests' | 'errors') => own.reduce((n, x) => n + (Number(x.sum?.[f]) || 0), 0)
+        p.traffic = { requests: sum('requests'), failed: sum('errors'), days: CF_DAYS }
+      }
+      const event = (run: LiveRun, title: string, preview?: boolean) => out.events.push({ ...run, type: 'deploy', projectId: p.id, title, preview: preview || undefined })
+      const made = (builds?.result ?? []).map((b): LiveRun & { preview: boolean; from: number; to: number } => ({
+        state: b.build_outcome === 'success' ? 'ok' : b.build_outcome === 'fail' || b.build_outcome === 'terminated' ? 'failed' : b.build_outcome || b.status === 'stopped' ? 'stopped' : 'running', at: since(b.stopped_on) || since(b.created_on),
+        title: firstLine(b.build_trigger_metadata?.commit_message), branch: b.build_trigger_metadata?.branch, url: p.adminUrl, preview: !!b.pull_request || (!!b.trigger?.branch_includes?.length && !b.trigger.branch_includes.includes(b.build_trigger_metadata?.branch ?? '')), from: since(b.created_on), to: since(b.stopped_on) || c.now,
+      })).filter((b) => b.at)
+      for (const { preview, from: _, to: _to, ...run } of made) event(run, run.title ?? w.name, preview)
+      const list = (deployed?.result?.deployments ?? (w.deployed_on ? [{ created_on: w.deployed_on }] : []) as CfDeployed[]).map((x) => ({ x, when: since(x.created_on) })).filter((x) => x.when).sort((x, y) => y.when - x.when)
+      const say = ({ annotations: n }: CfDeployed) => firstLine(n?.['workers/message']) ?? (n?.['workers/triggered_by'] === 'secret' ? 'A secret was changed' : n?.['workers/triggered_by'] === 'rollback' ? 'Went back to an older version' : 'New version of the Worker')
+      // What a build has put online is told by the build already.
+      for (const { x, when } of list) if (!made.some((b) => b.state === 'ok' && when >= b.from && when <= b.to + 60000)) event({ state: 'ok', at: when, url: p.adminUrl }, say(x))
+      const online = list[0]
+      const main = made.filter((b) => !b.preview).sort((x, y) => y.at - x.at)[0]
+      // A build that failed leaves the old version online, so nothing else would tell.
+      if (main && main.at >= (online?.when ?? 0) - 60000) p.deploy = { state: main.state, at: main.at, title: main.title, branch: main.branch, url: main.url }
+      else if (online) p.deploy = { state: 'ok', at: online.when, title: say(online.x), url: p.adminUrl }
+    })
+    // The others say at least when they were released.
+    for (const [p, w] of released) if (!p.deploy && since(w.deployed_on)) {
+      p.deploy = { state: 'ok', at: since(w.deployed_on), url: p.adminUrl }
+      if (!out.events.some((e) => e.projectId === p.id)) out.events.push({ type: 'deploy', state: 'ok', at: since(w.deployed_on), projectId: p.id, title: 'New version of the Worker', url: p.adminUrl })
     }
   }
+  await cfPlans(c, out, chosen.map((a) => a.id), all, missing)
+  if (missing.size) out.notes.push(`For more about your Workers, such as failed builds, requests and what your plan costs, give the token also ${[...missing].map((x) => `"${x}: Read"`).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`)
   const mine = new Set(chosen.map((a) => a.id))
   const names = new Map<string, Live['domains'][number]>()
   // The registrar knows the dates, and the zones are all domains whose DNS is here.
