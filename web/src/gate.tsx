@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type React
 import { Api, ApiError, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
+import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID, type Settings } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
@@ -34,7 +35,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
-        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab />{isShared(hosted) && <> <TermsLink newTab to="privacy">Privacy</TermsLink></>}</p>
+        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab />{isShared(hosted) && <> <TermsLink newTab to="privacy">Privacy</TermsLink></>} <TermsLink newTab to="help">Help</TermsLink></p>
       </div>
       </div>
       <Suspense fallback={<div data-theme="dark" className="board dots hidden lg:block" />}><PatchArt /></Suspense>
@@ -49,7 +50,7 @@ export function Gate() {
   const load = () => getStatus(BASE).then((s) => ((hosted = !!s.hosted), setStatus(s), setError('')), (e: unknown) => setError(message(e)))
   useEffect(() => void load(), [])
 
-  const doc = { terms: TERMS, privacy: PRIVACY }[route[0] ?? '']
+  const doc = { terms: TERMS, privacy: PRIVACY, help: HELP }[route[0] ?? '']
   if (doc)
     return (
       <main className="mx-auto min-h-dvh max-w-[760px] px-5 py-10 md:py-16">

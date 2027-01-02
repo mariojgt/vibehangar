@@ -14,7 +14,8 @@ const CONTACT = `Write to us [on GitHub](${REPO}/issues). Issues are public, so 
 export interface LegalDoc {
   title: string
   lead: string
-  version: string
+  /** The day it changed, for texts that somebody has to accept or rely on. */
+  version?: string
   sections: [title: string, body: (string | string[])[]][]
 }
 
@@ -100,6 +101,9 @@ export const PRIVACY: LegalDoc = {
     ['Contact', [CONTACT]],
   ],
 }
+
+/** The name of a part, as an address on its page. */
+export const anchor = (title: string): string => title.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')
 
 export type Inline = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'link'; text: string; href: string }
 export function inline(text: string): Inline[] {

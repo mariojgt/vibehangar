@@ -1,4 +1,4 @@
-import { Activity, Bot, Boxes, CreditCard, FolderSearch, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X } from 'lucide-react'
+import { Activity, Bot, Boxes, CircleHelp, CreditCard, FolderSearch, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
 import { closeEditor, Editor } from './editor.tsx'
@@ -19,16 +19,17 @@ import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { act, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { olderText } from '../../shared/text.ts'
+import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { closeReplace, Replace } from './replace.tsx'
 import { SearchBox, type PageLink } from './search.tsx'
-import { Legal, NewTerms } from './terms.tsx'
+import { Help, Legal, NewTerms } from './terms.tsx'
 import { Button, Crash, cx, IconButton, Page } from './ui.tsx'
 
 const NAV: PageLink[] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['tools', 'AI tools', Sparkles], ['domains', 'Domains', Globe],
 ]
-const NAV2: PageLink[] = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
+const NAV2: PageLink[] = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings], ['help', 'Help', CircleHelp]]
 /** Not in the menu, but the search finds it. */
 const SCAN: PageLink = ['scan', 'Scan a folder', FolderSearch]
 const PAGES = [...NAV, ...NAV2, SCAN]
@@ -163,6 +164,7 @@ function view(r: string[]): ReactNode {
     case 'connect': return <ConnectPage key={r[1]} cli={r[1] === 'cli'} />
     case 'activity': return <ActivityPage />
     case 'settings': return <SettingsPage />
+    case 'help': return <Page title={HELP.title} sub={HELP.lead}><Help at={r[1]} /></Page>
     case 'terms': return <Page title={TERMS.title}><Legal doc={TERMS} /></Page>
     case 'privacy': return <Page title={PRIVACY.title}><Legal doc={PRIVACY} /></Page>
     default: return <DashboardPage />

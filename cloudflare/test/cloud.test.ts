@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { Api, type AuditCount, type Status } from '../../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
 import { makeBackup, restoreBackup } from '../../shared/backup.ts'
+import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { SECURITY } from '../security-page.ts'
 import { utf8 } from '../../shared/crypto.ts'
@@ -249,7 +250,7 @@ test('the public pages can be found and shared, and the app itself stays out of 
   try {
     const titles = new Set<string>()
     const menus = new Set<string>()
-    for (const path of ['/', '/how-it-works', '/terms', '/privacy', '/security']) {
+    for (const path of ['/', '/how-it-works', '/help', '/terms', '/privacy', '/security']) {
       const html = await (await get(path)).text()
       const one = (re: RegExp) => {
         const all = [...html.matchAll(re)]
@@ -271,16 +272,16 @@ test('the public pages can be found and shared, and the app itself stays out of 
       for (const [, to] of (html + css).matchAll(/(?:href=|src=|url\()"?(\/[^"#)]*)/g)) await (await get(to!)).arrayBuffer()
       for (const [, id] of html.matchAll(/href="\/how-it-works#([a-z]+)"/g)) assert.ok((await (await get('/how-it-works')).text()).includes(`id="${id}"`), id)
     }
-    assert.equal(titles.size, 5)
+    assert.equal(titles.size, 6)
     assert.equal(menus.size, 1, 'every page has the same menu')
-    for (const [path, doc] of [['/terms', TERMS], ['/privacy', PRIVACY], ['/security', SECURITY]] as const) {
+    for (const [path, doc] of [['/help', HELP], ['/terms', TERMS], ['/privacy', PRIVACY], ['/security', SECURITY]] as const) {
       const html = await (await get(path)).text()
       for (const [title] of doc.sections) assert.ok(html.includes(`>${title}</h2>`), title)
       assert.ok(!/\*\*|\]\(|`/.test(html), 'no marks are left over')
     }
     assert.match(await (await get('/.well-known/security.txt')).text(), /^Contact: https:/m)
     const map = await (await get('/sitemap.xml')).text()
-    const pages = readdirSync(join(import.meta.dirname, '../../site')).filter((f) => f.endsWith('.html')).length + 3
+    const pages = readdirSync(join(import.meta.dirname, '../../site')).filter((f) => f.endsWith('.html')).length + 4
     assert.equal(map.match(/<loc>https:\/\/vibehangar\.com\//g)!.length, pages)
     assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/vibehangar\.com\/sitemap\.xml/)
     for (const path of ['/login', '/v/ana/']) assert.match(await (await get(path)).text(), /<meta name="robots" content="noindex"/, path)
