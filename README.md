@@ -180,6 +180,8 @@ It refuses to write secrets where git would commit them.
 
 **Settings > Download backup** gives you one encrypted file. **Set up daily backups**, right below it, lets your computer or server save the same file every day. The program for that gets a token that can only download the encrypted file and opens nothing. It keeps two weeks of backups, and one of each month for a year. To restore it, start an empty Vibehangar and choose **Restore from a backup file**. AI tokens come back turned off, in case you revoked one since, so turn on the ones you still use under **Connect AI**. Without your master password or recovery key nobody can open it, including you, so keep the recovery key somewhere else.
 
+The same file moves your vault between your own server and a hosted one, in both directions: **Settings > Backup** shows the steps. Apps, keys, files, accounts and costs come along. The log, older values and deleted items stay behind, and you add passkeys and the code from your phone again, because those belong to one address.
+
 ## Coming from App Tracker
 
 Vibehangar was called App Tracker until version 0.4. Your vault, password, recovery key, AI tokens and backups keep working.

@@ -187,6 +187,30 @@ export function ActivityPage() {
 // ------------------------------------------------------------------ settings
 
 /** Tokens that can only fetch the encrypted backup, for a program that does it every day. */
+/** The same file works on your own server and on a hosted one, so nobody is stuck where they started. */
+function Move() {
+  const [open, setOpen] = useState(false)
+  const hosted = FRONT !== BASE
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <h3 className="font-medium">{hosted ? 'Move to your own server' : 'Move to another server'}</h3>
+      <p className="mt-1 mb-3 text-ink2">{hosted ? 'Vibehangar also runs on your own computer, with the same features.' : 'This vault also works on another computer, or on a hosted Vibehangar.'} A backup takes your apps, keys and files along.</p>
+      <Button onClick={() => setOpen(true)}>Show the steps</Button>
+      <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title={hosted ? 'Move to your own server' : 'Move to another server'} footer={<><span className="flex-1" /><Button look="primary" onClick={() => setOpen(false)}>Done</Button></>}>
+        <ol className="list-decimal space-y-2.5 pl-5 marker:text-ink3">
+          <li>Download a backup here, and change nothing here after that.</li>
+          <li>{hosted ? <>Start Vibehangar on your own server. <a className="underline underline-offset-3" href="https://github.com/mariojgt/vibehangar#install" target="_blank" rel="noreferrer">How to start it</a></> : 'Open the other Vibehangar, and go to the page that asks for a new master password.'}</li>
+          <li>Choose "Restore from a backup file instead" there, and pick the file.</li>
+          <li>Sign in with the master password you have now. Look whether your apps, keys and files are there.</li>
+          <li>Turn your AI tools on again under Connect AI, and connect them to the new address.</li>
+          <li>Add your passkeys and the code from your phone again. They belong to one address, so they stay behind. So do the log, older values and deleted items.</li>
+          <li>{hosted ? 'When everything works, delete this vault below.' : 'When everything works, you can stop this server. Keep its data until you are sure.'}</li>
+        </ol>
+      </Dialog>
+    </div>
+  )
+}
+
 function DailyBackup() {
   const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
   const [token, setToken] = useState<string | null>(null)
@@ -252,6 +276,7 @@ export function SettingsPage() {
             <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty Vibehangar and choose "Restore from a backup file". You need your master password.</p>
             <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={Download} onClick={() => void backup()}>Download backup</Button><p className="text-ink2">{last ? `Last one ${ago(last)}` : last === null && 'No backup yet'}</p></div>
             <DailyBackup />
+            <Move />
           </Card>
           <Card title="Currency">
             <div className="space-y-4">
