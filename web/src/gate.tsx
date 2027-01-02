@@ -1,5 +1,5 @@
 import { Download, KeyRound, LockKeyhole } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
@@ -160,10 +160,12 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   const [sent, setSent] = useState(false)
   const to = email.trim().toLowerCase()
   const api = new Api(FRONT)
-  const send = () => api.json('POST', '/code', { email: to, fresh, ...(fresh && { invite }) })
+  /** Belongs to the last code, so that only this page can use it. */
+  const ticket = useRef('')
+  const send = async () => void (ticket.current = (await api.json<{ ticket: string }>('POST', '/code', { email: to, fresh, ...(fresh && { invite }) })).ticket)
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (!sent) return void (await send(), setSent(true))
-    const r = await api.json<{ path: string; setupCode?: string }>('POST', '/account', { email: to, code })
+    const r = await api.json<{ path: string; setupCode?: string }>('POST', '/account', { email: to, code, ticket: ticket.current })
     const at = vaultAt(r.path, r.setupCode)
     account.set(to, r.path)
     location.assign(`${FRONT}${at}`)

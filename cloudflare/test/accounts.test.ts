@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Api, ApiError, type Status } from '../../shared/api.ts'
+import { sha } from '../../server/http.ts'
 import { createVault, passwordProof, unlock } from '../../shared/auth.ts'
 import { fakeResend } from './resend.ts'
 import { startShared, type SharedOptions } from './server.ts'
@@ -14,10 +15,16 @@ async function start(o: Omit<SharedOptions, 'mail'>) {
   const mail = await fakeResend()
   const s = await startShared({ ...o, mail: mail.url })
   const api = new Api(s.url)
+  /** What the page that asked for a code remembers. */
+  const tickets = new Map<string, string>()
   return {
     ...s, mail,
-    send: (email: string, more: object = {}) => api.json('POST', '/code', { email, ...more }),
-    use: (email: string, code: string) => api.json<{ path: string; setupCode?: string }>('POST', '/account', { email, code }),
+    send: async (email: string, more: object = {}) => {
+      const r = await api.json<{ ok: boolean; ticket: string }>('POST', '/code', { email, ...more })
+      tickets.set(email.trim().toLowerCase(), r.ticket)
+      return r
+    },
+    use: (email: string, code: string, ticket = tickets.get(email.toLowerCase())) => api.json<{ path: string; setupCode?: string }>('POST', '/account', { email, code, ticket }),
     /** As if the last codes were sent a while ago. */
     wait: () => s.sql('UPDATE mails SET at = at - 31000'),
     stop: () => Promise.all([s.stop(), mail.stop()]),
@@ -77,7 +84,8 @@ test('nobody can find out who has an account, or guess a code', async () => {
 
     // The same answers for an address with and without an account.
     const before = s.mail.mails.length
-    assert.deepEqual(await s.send('ana@example.com'), await s.send('nobody@example.com'))
+    const [a, b] = [await s.send('ana@example.com'), await s.send('nobody@example.com')]
+    assert.deepEqual([Object.keys(a), a.ticket.length], [Object.keys(b), b.ticket.length])
     for (const who of ['ana', 'nobody']) await assert.rejects(s.send(`${who}@example.com`), fails(429, /on its way/))
     const code = await s.mail.code('ana@example.com', before)
     assert.equal(s.mail.mails.length, before + 1, 'strangers get no email')
@@ -122,6 +130,59 @@ test('with invitations, only an invited person can sign up, and an email that fa
     await assert.rejects(s.use('cleo@example.com', await s.mail.code('cleo@example.com')), fails(403, /invitation is not valid/), 'an invitation is used up')
     // Nobody set this one up, so a day later the name and the address are free again.
     assert.equal((await s.sql('SELECT * FROM accounts')).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('a stranger cannot keep someone from signing in', async () => {
+  const s = await start({ signups: 'open' })
+  try {
+    await s.send('ana@example.com', { fresh: true })
+    await s.use('ana@example.com', await s.mail.code('ana@example.com'))
+    await s.wait()
+    const own = await s.send('ana@example.com')
+    const code = await s.mail.code('ana@example.com', 1)
+    // Without what the page of Ana keeps, the right code opens nothing, and wrong ones use up nothing.
+    for (let i = 0; i < 7; i++) {
+      await s.sql('DELETE FROM attempts')
+      await assert.rejects(s.use('ana@example.com', i ? '000000' : code, i % 2 ? undefined! : 'x'.repeat(22)), fails(403, /not right/))
+    }
+    // Asking again elsewhere does not replace the code. A stranger is somewhere else, so their limit is not that of Ana.
+    await s.wait()
+    await s.send('ana@example.com')
+    await s.sql('DELETE FROM attempts')
+    assert.ok((await s.use('ana@example.com', code, own.ticket)).path)
+    const rows = await s.sql('SELECT who, COUNT(*) AS n FROM mails GROUP BY who ORDER BY n')
+    assert.deepEqual(rows.map((r) => r.n), [3, 3, 3, 3], 'the pair, the address, the visitor and everyone')
+    await s.sql(`UPDATE mails SET who = 'stranger' WHERE who NOT IN ('*', '${sha('ana@example.com')}')`)
+    for (let i = 0; i < 4; i++) await s.sql(`INSERT INTO mails (who, at) SELECT who, at FROM mails WHERE who = '${sha('ana@example.com')}' LIMIT 3`)
+    await s.send('ana@example.com')
+    for (let i = 0; i < 2; i++) await s.sql(`INSERT INTO mails (who, at) SELECT who, at FROM mails WHERE who = '${sha('ana@example.com')}' LIMIT 3`)
+    await s.wait()
+    await assert.rejects(s.send('ana@example.com'), fails(429, /Too many codes/), 'an address gets no flood of emails either')
+  } finally {
+    await s.stop()
+  }
+})
+
+test('the emails of a day are not used up by new accounts', async () => {
+  const s = await start({ signups: 'open', mailsPerDay: 5 })
+  try {
+    for (const who of ['ana', 'ben', 'cleo']) await s.send(`${who}@example.com`, { fresh: true })
+    await assert.rejects(s.send('dan@example.com', { fresh: true }), fails(429, /No more emails can be sent today/))
+    await s.use('ana@example.com', await s.mail.code('ana@example.com'))
+    // An address without an account costs nothing.
+    for (let i = 0; i < 6; i++) await s.send(`nobody${i}@example.com`)
+    for (let i = 0; i < 2; i++) await s.wait(), await s.send('ana@example.com')
+    await s.wait()
+    for (const who of ['ana', 'nobody']) await assert.rejects(s.send(`${who}@example.com`), fails(429, /No more emails/))
+    // Yesterday's do not count, while who asked is forgotten after an hour.
+    await s.sql('UPDATE mails SET at = at - 7200000')
+    await assert.rejects(s.send('ana@example.com'), fails(429, /No more emails/))
+    assert.deepEqual((await s.sql('SELECT DISTINCT who FROM mails')).map((r) => r.who), ['*'])
+    await s.sql('UPDATE mails SET at = at - 86400000')
+    await s.send('ana@example.com')
   } finally {
     await s.stop()
   }
