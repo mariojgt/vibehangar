@@ -15,7 +15,7 @@ import { appLive } from '../shared/live.ts'
 import { testKeys, type Tested } from '../shared/alive.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
-import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../shared/report.ts'
+import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
@@ -45,6 +45,8 @@ const HELP = `Vibehangar ${VERSION}
   connect --all                   Connect every AI tool found here
   status                          Check the connection
   apps                            List apps with their monthly cost
+  todo [app]                      What needs attention now: dead keys, failed releases, domains
+                                  about to end, security alerts, leaks, and your open tasks
   scan [folder]                   Show what is in your projects. Saves nothing.
   scan [folder] --save            Save it, encrypted. Add --files for signing keys too
   guard on [folder]               Stop commits with a key in them, in every repository there.
@@ -299,6 +301,23 @@ async function main(argv: string[]): Promise<void> {
       const lines = await syncAccounts(await connect(), { account: p[1], now: o.now })
       for (const l of lines) say(l)
       if (lines.some((l) => l.includes(': failed'))) process.exitCode = 1
+      return
+    }
+
+    case 'todo': {
+      const { data: d } = await connect()
+      const app = p[1] ? findApp(d, p[1]) ?? findApp(d, expand(p[1])) : undefined
+      if (p[1] && !app) throw new Error(`No app called "${p[1]}".`)
+      const issues = findIssues(d).filter((i) => !app || i.appId === app.id)
+      const tasks = d.tasks.filter((t) => !t.done && (!app || t.appId === app.id)).sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high') || (a.due ?? '9999').localeCompare(b.due ?? '9999'))
+      const part = (title: string, lines: string[]) => lines.length && say(`${title}\n${lines.map((l) => `  ${l}`).join('\n')}\n`)
+      const of = (level: string) => issues.filter((i) => i.level === level).map((i) => `${i.title}\n    ${i.detail}`)
+      part('NOW', of('critical'))
+      part('SOON', of('warning'))
+      part('GOOD TO KNOW', of('info'))
+      part('OPEN TASKS', tasks.map((t) => `${t.title}${app ? '' : ` (${d.apps.find((a) => a.id === t.appId)?.name ?? 'no app'})`}${t.due ? `, due ${t.due}` : ''}${t.priority === 'high' ? ', high priority' : ''}`))
+      if (!issues.length && !tasks.length) say('Nothing needs attention.')
+      if (issues.some((i) => i.level === 'critical')) process.exitCode = 1
       return
     }
 

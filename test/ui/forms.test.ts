@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
 import { PASSWORD } from '../../scripts/demo-data.ts'
+import { dayOf } from '../../shared/report.ts'
 import type { Domain, Secret, Service } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
@@ -214,7 +215,7 @@ test('a key and a signing file can have a last day, and it shows before it is th
   const before = ui.problems.length
   const p = await ui.page()
   const { url, vault } = await demo(ui)
-  const soon = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10)
+  const soon = dayOf(Date.now() + 9 * 86400000)
   await unlock(p, url)
   await open(p, '/apps/tidewatch/variables')
   await p.getByRole('button', { name: 'Edit SENTRY_DSN' }).click()

@@ -13,7 +13,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
-      matrix: { node: [22, 24, 26] }
+      matrix:
+        # Each on a clock somewhere else, because dates go wrong in places far from London.
+        include:
+          - { node: 22, clock: America/Los_Angeles }
+          - { node: 24, clock: UTC }
+          - { node: 26, clock: Pacific/Auckland }
+    env: { TZ: '${{ matrix.clock }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

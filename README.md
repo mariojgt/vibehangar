@@ -169,6 +169,7 @@ heroku config -a shop | node ~/.vibehangar/cli.mjs env push shop production -f -
 node ~/.vibehangar/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
 node ~/.vibehangar/cli.mjs check                             # what every app still needs
 node ~/.vibehangar/cli.mjs check my-app                      # the details, and whether this computer can run it
+node ~/.vibehangar/cli.mjs todo                              # what needs attention now, the most urgent first
 node ~/.vibehangar/cli.mjs live                              # releases, builds, alerts and errors of each app
 node ~/.vibehangar/cli.mjs sync                              # read connected accounts again
 ```
