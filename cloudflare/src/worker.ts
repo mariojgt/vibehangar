@@ -141,6 +141,9 @@ export class VaultObject extends DurableObject<Env> {
   /** Called by the registry. Returns false when there is already a vault here. */
   make(name: string, setupCode: string): boolean {
     if (this.about()) return false
+    // Its name is free, so the one before is out of the list. What it left for `retry` must not touch this one.
+    void this.ctx.storage.delete('deleted')
+    void this.ctx.storage.deleteAlarm()
     this.db.run('CREATE TABLE about (name TEXT NOT NULL, setup_code TEXT NOT NULL, schema INTEGER NOT NULL, tidied_at INTEGER NOT NULL) STRICT')
     this.db.run('INSERT INTO about (name, setup_code, schema, tidied_at) VALUES (?, ?, 0, ?)', name, setupCode, Date.now())
     return true
@@ -158,7 +161,21 @@ export class VaultObject extends DurableObject<Env> {
   private async remove(name: string): Promise<void> {
     // The data first: a name that stays taken is a smaller problem than a vault that stays.
     await this.wipe()
+    // This object remembers its name until the list has answered. Otherwise an email address could stay taken for good.
+    await this.ctx.storage.put('deleted', name)
+    await this.retry()
+  }
+  /** Takes a deleted vault out of the list. Looks again in an hour for as long as the list does not answer. */
+  async retry(): Promise<void> {
+    const name = await this.ctx.storage.get<string>('deleted')
+    if (!name || this.about()) return
+    await this.ctx.storage.setAlarm(Date.now() + 60 * 60000)
     await this.env.REGISTRY.getByName('registry').forget(name)
+    // By now somebody else can have the name.
+    if (!this.about()) await this.ctx.storage.deleteAll()
+  }
+  async alarm(): Promise<void> {
+    await this.retry()
   }
 
   async fetch(request: Request): Promise<Response> {
