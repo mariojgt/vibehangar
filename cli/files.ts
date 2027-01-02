@@ -187,9 +187,10 @@ export function readSmallFile(path: string, maxMb = 25): Uint8Array<ArrayBuffer>
 
 /** Variables that make other programs load code when they start. A .env file has no reason to set them, apart from harmless Node options. */
 export function startsCode(key: string, value: string): boolean {
-  // Plain words such as ENV=production and BROWSER=none are fine. A path is not.
-  if (/^(ENV|BROWSER|EDITOR|VISUAL|PAGER)$/i.test(key)) return /[/$`~\\]/.test(value)
-  if (/^(PATH|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_\w+|BASH_ENV|ZDOTDIR|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PERL5(OPT|LIB|DB)|PYTHON(STARTUP|INSPECT|PATH|HOME|BREAKPOINT|WARNINGS)|RUBY(OPT|LIB)|NODE_PATH|NODE_REPL_EXTERNAL_MODULE|GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|CONFIG\w*|EXEC_PATH|TEMPLATE_DIR|EDITOR|SEQUENCE_EDITOR|PAGER|ASKPASS|PROXY_COMMAND)|(NPM|YARN|PNPM|BUN)_CONFIG_\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|PHPRC|PHP_INI_SCAN_DIR|DOTNET_STARTUP_HOOKS)$/i.test(key)) return true
+  // One plain word, such as ENV=production and BROWSER=none, is fine. A path or a command is not.
+  if (/^(ENV|VISUAL|SHELL)$|(^|_|MAN)(PAGER|EDITOR|BROWSER)$/i.test(key)) return !/^[\w.-]*$/.test(value)
+  if (/^(PATH|LD_PRELOAD|LD_AUDIT|LD_LIBRARY_PATH|DYLD_\w+|BASH_ENV|ZDOTDIR|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PERL5(OPT|LIB|DB)|PYTHON(STARTUP|INSPECT|PATH|HOME|BREAKPOINT|WARNINGS)|RUBY(OPT|LIB)|NODE_PATH|NODE_REPL_EXTERNAL_MODULE|GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|CONFIG\w*|EXEC_PATH|TEMPLATE_DIR|EDITOR|SEQUENCE_EDITOR|PAGER|ASKPASS|PROXY_COMMAND)|(NPM|YARN|PNPM|BUN)_CONFIG_\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|PHPRC|PHP_INI_SCAN_DIR|DOTNET_STARTUP_HOOKS|\w+_ASKPASS|LESS(OPEN|CLOSE)?|HOME|XDG_CONFIG_(HOME|DIRS)|IFS|PS[014]|RUSTC(_\w+)?|CARGO_(HOME|BUILD_RUSTC\w*)|GOFLAGS|(GNU)?MAKEF(LAGS|ILES))$/i.test(key)) return true
+  if (/^(JAVA|GRADLE|MAVEN|CATALINA|SBT)_OPTS$/i.test(key)) return /-(javaagent|agentpath|agentlib|XX:On|cp|classpath|Xbootclasspath)|@/i.test(value)
   // Node takes _ for - in the names of its options.
   return /^(NODE_OPTIONS|BUN_OPTIONS)$/i.test(key) && /(^|[\s"'])(-r|--require|--import|--loader|--experimental-loader|--preload|--env-file|--inspect)/.test(value.replace(/_/g, '-'))
 }

@@ -19,6 +19,7 @@ export interface Caught {
 }
 /** For a line with something that only looks like a key. The second one is what Gitleaks uses. */
 const ALLOWED = /\b(?:vibehangar|gitleaks):allow\b/
+const MEDIA = 'png jpg jpeg gif webp avif heic ico icns bmp tiff psd mp4 mov webm mkv mp3 wav ogg flac m4a woff woff2 ttf otf eot zip gz tgz bz2 xz br zst 7z rar jar aar apk aab ipa dmg iso pdf blend glb fbx obj stl wasm so dylib dll exe a o lib'.split(' ')
 const MARK = '# Vibehangar looks for keys in every commit.'
 
 const git = (dir: string, args: string[]) => ask(dir, args, { commit: true })
@@ -39,7 +40,8 @@ export function addedLines(diff: string): Map<string, { text: string[]; at: numb
     if (old > 0 && l.startsWith('-')) old--
     else if (added > 0 && l.startsWith('+')) {
       added--
-      file?.text.push(l.slice(1).replace(/\r$/, ''))
+      // Windows saves some files with a zero after every letter, and a mark at the start.
+      file?.text.push(l.slice(1).replace(/\0/g, '').replace(/\r$/, '').replace(/^[\uFFFD\uFEFF]+/, ''))
       file?.at.push(at++)
     } else if (l.startsWith('@@ ')) {
       const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l)
@@ -56,10 +58,15 @@ export function addedLines(diff: string): Map<string, { text: string[]; at: numb
 
 export function keysInCommit(repo: string): Caught[] {
   const names = git(repo, ['diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A', '-z'])
-  const diff = git(repo, [
-    '-c', 'core.quotePath=false', 'diff', '--cached', '-U0', '-M', '--inter-hunk-context=0', '--diff-filter=ACMRT', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/',
+  const lines = (...more: string[]) => git(repo, [
+    '-c', 'core.quotePath=false', 'diff', '--cached', '-U0', '-M', '--inter-hunk-context=0', '--diff-filter=ACMRT', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', ...more,
   ])
-  if (!names.ok || !diff.ok) throw new Error('Git could not say what is in this commit, or there is too much of it.')
+  // A project can tell git to show nothing of a file, and git itself does so when there is a zero byte in it. Pictures and the like only count when they are text.
+  let diff = lines('--text', '--', ':/', ...MEDIA.map((x) => `:(top,exclude,icase)*.${x}`))
+  const media = lines('--', ...MEDIA.map((x) => `:(top,icase)*.${x}`))
+  // Too much of it. Then at least what git takes for text.
+  if (!diff.ok) diff = lines()
+  if (!names.ok || !diff.ok || !media.ok) throw new Error('Git could not say what is in this commit, or there is too much of it.')
   const caught: Caught[] = []
   for (const file of names.out.toString('utf8').split('\0')) {
     const purpose = file && !SHIPS_WITH_APP.test(basename(file)) && keyFileFor(basename(file))
@@ -69,7 +76,7 @@ export function keysInCommit(repo: string): Caught[] {
   const { envs, example } = envsOf(repo)
   const keys = keyFinder(envs, example)
   const mine = new Set(keys.mine.values())
-  for (const [file, { text, at }] of addedLines(diff.out.toString('utf8'))) {
+  for (const [file, { text, at }] of addedLines(`${diff.out.toString('utf8')}\n${media.out.toString('utf8')}`)) {
     const fine = text.map((l) => ALLOWED.test(l))
     const kept = text.filter((_, i) => !fine[i])
     const lines = at.filter((_, i) => !fine[i])
