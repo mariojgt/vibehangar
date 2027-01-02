@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/api.ts'
+import { fromB64, toB64, type Bytes } from '../../shared/crypto.ts'
 import { EDITORS, type Editor } from '../../shared/editors.ts'
 import { readAsking, type Asking } from '../../shared/handoff.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
@@ -65,7 +66,7 @@ export function enter(login: string, path: string): void {
   ADDRESS = (ELSEWHERE ?? location.origin) + BASE
   account.set(login, path)
   // What this browser kept for the vault when its address was the username.
-  for (const kept of ['seen:', 'known:', 'passkey ']) {
+  for (const kept of ['seen:', 'known:', 'passkey ', BROWSER]) {
     const value = localStorage.getItem(kept + old)
     if (value !== null && localStorage.getItem(kept + HERE) === null) localStorage.setItem(kept + HERE, value)
     localStorage.removeItem(kept + old)
@@ -78,6 +79,38 @@ export const knownHere = {
   get: (): string | undefined => localStorage.getItem(KNOWN()) ?? undefined,
   set: (x: string) => localStorage.setItem(KNOWN(), x),
   clear: () => localStorage.removeItem(KNOWN()),
+}
+
+/** What this browser mixes into the password, when that only works in browsers that were used before. */
+const BROWSER = 'browser-key:'
+const readKey = (at: string): { key: Bytes; login?: string } | undefined => {
+  try {
+    const x = JSON.parse(localStorage.getItem(at) ?? 'null') as { key: string; login?: string } | null
+    return x ? { key: fromB64(x.key), login: x.login } : undefined
+  } catch {
+    return undefined
+  }
+}
+export const browserKeys = {
+  here: (): Bytes | undefined => readKey(BROWSER + HERE)?.key,
+  /** On the page where everybody signs in, which does not know yet where the vault is. */
+  of: (login: string): Bytes | undefined =>
+    Object.keys(localStorage).filter((k) => k.startsWith(`${BROWSER}${ELSEWHERE ?? ''}/`)).map(readKey).find((x) => x?.login?.toLowerCase() === login)?.key,
+  /** Keeps the one of an open vault, or forgets it when that has none any more. */
+  keep(v: Vault): void {
+    if (v.browserKey === null) localStorage.removeItem(BROWSER + HERE)
+    else if (v.browserKey) localStorage.setItem(BROWSER + HERE, JSON.stringify({ key: toB64(v.browserKey), login: accountHere()?.login }))
+  },
+  clear: (): void => localStorage.removeItem(BROWSER + HERE),
+  possible(): boolean {
+    try {
+      localStorage.setItem(`${BROWSER}test`, '1')
+      localStorage.removeItem(`${BROWSER}test`)
+      return true
+    } catch {
+      return false
+    }
+  },
 }
 
 /** How new the vault was when this browser saw it last, so that an old copy is noticed. Encrypted with a key of the vault. */
@@ -130,6 +163,11 @@ export function openVault(v: Vault): void {
   vault = v
   whyLocked = ''
   lastActive = Date.now()
+  try {
+    browserKeys.keep(v)
+  } catch {
+    // No room, or not allowed. Then this browser is a new one the next time.
+  }
   emit()
   v.onOlder = emit
   void v.lookBack(seen.get()).then(() => (emit(), seen.save(v)))

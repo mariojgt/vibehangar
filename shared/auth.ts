@@ -1,8 +1,8 @@
 import { argon2id } from 'hash-wasm'
 import { Api, ApiError, type SessionInfo, type SetupBody, type Status, type Scopes } from './api.ts'
 import {
-  assertKdf, DEFAULT_KDF, fromB64, newRecoveryKey, newToken, newVaultKeys, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys,
-  wrapKeys, type Bytes, type KdfParams, type WrappedKeys,
+  assertKdf, browserKeyOff, DEFAULT_KDF, fromB64, mixBrowserKey, newBrowserKey, newRecoveryKey, newToken, newVaultKeys, openBrowserKey, randomBytes, recoveryKeyBytes,
+  sealBrowserKey, splitSecret, toB64, unwrapKeys, wrapKeys, type Bytes, type KdfParams, type WrappedKeys,
 } from './crypto.ts'
 import { Vault } from './vault.ts'
 
@@ -18,7 +18,12 @@ async function stretch(password: string, salt: string, k: KdfParams): Promise<By
   })
   return new Uint8Array(out)
 }
-export const fromPassword = async (password: string, salt: string, k: KdfParams) => splitSecret(await stretch(password, salt, k), 'password')
+export async function fromPassword(password: string, salt: string, k: KdfParams, browserKey?: Bytes | null) {
+  const stretched = await stretch(password, salt, k)
+  return splitSecret(browserKey ? await mixBrowserKey(stretched, browserKey) : stretched, 'password')
+}
+/** The key this browser kept, unless the owner turned that off on another device. */
+const stillOn = async (key: Bytes | undefined, off: string | undefined): Promise<Bytes | undefined> => (key && off && off === (await browserKeyOff(key)) ? undefined : key)
 
 export const getStatus = (base = '') => new Api(base).json<Status>('GET', '/status')
 
@@ -45,7 +50,7 @@ export async function createVault(base: string, setupCode: string, password: str
   return { vault, recoveryKey }
 }
 
-interface LoginAnswer { session: string; wrong?: number; stopped?: number; terms?: string | null; keys: WrappedKeys }
+interface LoginAnswer { session: string; wrong?: number; stopped?: number; terms?: string | null; keys: WrappedKeys; browserKey?: string }
 type Method = 'password' | 'recovery' | 'passkey'
 const login = async (base: string, method: Method, auth: string, wrapKey: Bytes, { id, ...second }: { id?: string } & Second = {}): Promise<Vault> =>
   opened(base, await new Api(base).json<LoginAnswer>('POST', '/login', { method, auth, id, ...second }), method, wrapKey, id)
@@ -55,6 +60,7 @@ async function opened(base: string, res: LoginAnswer, method: Method, wrapKey: B
   vault.wrongTries = res.wrong ?? 0
   vault.stoppedTries = res.stopped ?? 0
   vault.terms = res.terms ?? null
+  vault.browserKey = res.browserKey ? await openBrowserKey(vault.keys.secret!, res.browserKey).catch(() => undefined) : null
   await vault.sync()
   return vault
 }
@@ -65,23 +71,41 @@ export interface Second {
   device?: string
 }
 
-export async function unlock(base: string, password: string, second?: Second): Promise<Vault> {
+/** `browserKey` is what this browser kept, when it was told to. */
+export async function unlock(base: string, password: string, second?: Second, browserKey?: Bytes): Promise<Vault> {
   const s = await getStatus(base)
   if (!s.initialized) throw new Error('This Vibehangar is not set up yet.')
-  const { auth, wrapKey } = await fromPassword(password, s.salt!, s.kdf!)
+  const { auth, wrapKey } = await fromPassword(password, s.salt!, s.kdf!, await stillOn(browserKey, s.browserOff))
   return login(base, 'password', auth, wrapKey, second)
+}
+/**
+ * For a browser that does not have the key that belongs to the password yet. The recovery key gets it out of the
+ * vault, and then the password has to be right as well.
+ */
+export const unlockNewBrowser = async (base: string, password: string, recoveryKey: string, second?: Second): Promise<Vault> => withPassword(await unlockWithRecovery(base, recoveryKey), password, second)
+export async function signInNewBrowser(front: string, username: string, password: string, recoveryKey: string, second?: Second): Promise<{ vault: Vault; path: string }> {
+  const { vault, path } = await signIn(front, username, { recoveryKey })
+  return { vault: await withPassword(vault, password, second), path }
+}
+async function withPassword(by: Vault, password: string, second?: Second): Promise<Vault> {
+  try {
+    return await unlock(by.api.base, password, second, by.browserKey ?? undefined)
+  } finally {
+    // That sign-in may do more than this one needs, such as choosing a new password.
+    await by.api.json('POST', '/logout').catch(() => {})
+  }
 }
 
 /** How somebody shows who they are on a server with many vaults. */
-export type Proof = { password: string } & Second | { recoveryKey: string } | { passkey: { id: string; secret: Bytes } }
+export type Proof = { password: string; browserKey?: Bytes } & Second | { recoveryKey: string } | { passkey: { id: string; secret: Bytes } }
 /** Signs in with a username. The server only says where the vault is when the rest is right as well. */
 export async function signIn(front: string, username: string, by: Proof): Promise<{ vault: Vault; path: string }> {
   const api = new Api(front)
   const method: Method = 'password' in by ? 'password' : 'recoveryKey' in by ? 'recovery' : 'passkey'
   let keys: { auth: string; wrapKey: Bytes }
   if ('password' in by) {
-    const s = await api.json<{ salt: string; kdf: KdfParams }>('POST', '/salt', { login: username })
-    keys = await fromPassword(by.password, s.salt, s.kdf)
+    const s = await api.json<{ salt: string; kdf: KdfParams; browserOff?: string }>('POST', '/salt', { login: username })
+    keys = await fromPassword(by.password, s.salt, s.kdf, await stillOn(by.browserKey, s.browserOff))
   } else keys = await splitSecret('recoveryKey' in by ? recoveryKeyBytes(by.recoveryKey) : by.passkey.secret, method)
   const id = 'passkey' in by ? by.passkey.id : undefined
   const res = await api.json<LoginAnswer & { path: string }>('POST', '/login', { login: username, method, auth: keys.auth, id, ...('password' in by && { code: by.code, device: by.device }) })
@@ -115,16 +139,35 @@ export const turnOffSecond = async (vault: Vault, password: string): Promise<unk
 /** Shows the server that someone knows the password, without sending it. */
 export async function passwordProof(vault: Vault, password: string): Promise<string> {
   const s = await getStatus(vault.api.base)
-  return (await fromPassword(password, s.salt!, s.kdf!)).auth
+  return (await fromPassword(password, s.salt!, s.kdf!, vault.browserKey)).auth
 }
 
 /** `current` is not needed right after signing in with the recovery key. Other browsers have to give a code again, `device` does not. */
 export async function changePassword(vault: Vault, current: string | null, next: string, device?: string): Promise<void> {
-  const s = await getStatus(vault.api.base)
-  const currentAuth = current === null ? undefined : (await fromPassword(current, s.salt!, s.kdf!)).auth
+  await setPassword(vault, current, next, { device, key: vault.browserKey })
+}
+/**
+ * Where the password works. `known`: only in browsers that have the key, which is this one until others get it.
+ * Done again, it makes a new key, so all others are new again. `all`: everywhere.
+ */
+export async function setBrowsers(vault: Vault, password: string, where: 'known' | 'all', o: { device?: string; recoveryKey?: string } = {}): Promise<void> {
+  const recoveryAuth = o.recoveryKey === undefined ? undefined : (await splitSecret(recoveryKeyBytes(o.recoveryKey), 'recovery')).auth
+  await setPassword(vault, password, password, { device: o.device, key: where === 'known' ? newBrowserKey() : null, recoveryAuth })
+}
+async function setPassword(vault: Vault, current: string | null, next: string, o: { device?: string; key: Bytes | null | undefined; recoveryAuth?: string }): Promise<void> {
+  const { api, browserKey: had } = vault
+  const s = await getStatus(api.base)
+  const currentAuth = current === null ? undefined : (await fromPassword(current, s.salt!, s.kdf!, had)).auth
   const salt = toB64(randomBytes(16))
-  const { auth, wrapKey } = await fromPassword(next, salt, DEFAULT_KDF)
-  await vault.api.json('POST', '/password', { currentAuth, device, kdf: DEFAULT_KDF, salt, auth, keys: await wrapKeys(vault.keys, wrapKey, 'password') })
+  const { auth, wrapKey } = await fromPassword(next, salt, DEFAULT_KDF, o.key)
+  await api.json('POST', '/password', {
+    currentAuth, device: o.device, kdf: DEFAULT_KDF, salt, auth, keys: await wrapKeys(vault.keys, wrapKey, 'password'), recoveryAuth: o.recoveryAuth,
+    browserKey: o.key ? await sealBrowserKey(vault.keys.secret!, o.key) : undefined, newKey: (o.key && o.key !== had) || undefined, browserOff: had && !o.key ? await browserKeyOff(had) : undefined,
+  }).catch(async (e: unknown) => {
+    // Only this try knows the salt, so when the vault has it, just the answer got lost.
+    if (!(e instanceof ApiError) || e.status !== 0 || (await getStatus(api.base).catch(() => null))?.salt !== salt) throw e
+  })
+  vault.browserKey = o.key
 }
 
 export async function replaceRecoveryKey(vault: Vault, password: string): Promise<string> {

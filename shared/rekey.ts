@@ -1,6 +1,6 @@
 import { ApiError } from './api.ts'
 import { fromPassword, getStatus } from './auth.ts'
-import { Box, fingerprint, fromUtf8, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type Bytes, type WrappedKeys } from './crypto.ts'
+import { Box, sealBrowserKey, fingerprint, fromUtf8, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type Bytes, type WrappedKeys } from './crypto.ts'
 import { SETTINGS_ID, type Settings } from './model.ts'
 import type { Vault } from './vault.ts'
 
@@ -22,7 +22,7 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   const old = vault.keys
   if (!old.secret) throw new Error('Only the owner can do this.')
   const s = await getStatus(api.base)
-  const pw = await fromPassword(password, s.salt!, s.kdf!)
+  const pw = await fromPassword(password, s.salt!, s.kdf!, vault.browserKey)
   const { rows: total, fileIds } = await api.json<{ rows: number; fileIds: string[] }>('POST', '/rekey/start', { currentAuth: pw.auth })
 
   const next = newVaultKeys()
@@ -97,8 +97,9 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     const recoveryKey = newRecoveryKey()
     const rec = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
     const passwordKeys = await wrapKeys(next, pw.wrapKey, 'password')
+    const browserKey = vault.browserKey ? await sealBrowserKey(next.secret, vault.browserKey) : undefined
     finishing = true
-    await api.json('POST', '/rekey/finish', { passwordKeys, recoveryKeys: await wrapKeys(next, rec.wrapKey, 'recovery'), recoveryAuth: rec.auth }).catch(async (e: unknown) => {
+    await api.json('POST', '/rekey/finish', { passwordKeys, browserKey, recoveryKeys: await wrapKeys(next, rec.wrapKey, 'recovery'), recoveryAuth: rec.auth }).catch(async (e: unknown) => {
       // When only the answer got lost, the vault has its new keys already. So ask, instead of guessing.
       const now = await api.json<{ keys: WrappedKeys }>('GET', '/session').catch(() => null)
       const keys = now && (await unwrapKeys(now.keys, pw.wrapKey, 'password').catch(() => null))

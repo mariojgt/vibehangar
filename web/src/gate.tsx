@@ -1,7 +1,7 @@
 import { Download, Fingerprint, KeyRound, LockKeyhole, MonitorCheck } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, ApiError, type Status } from '../../shared/api.ts'
-import { changePassword, createVault, getStatus, signIn, unlock, unlockWithRecovery, type Proof } from '../../shared/auth.ts'
+import { changePassword, createVault, getStatus, signIn, signInNewBrowser, unlock, unlockNewBrowser, unlockWithRecovery, type Proof } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
 import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
@@ -11,9 +11,9 @@ import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { askPasskey, canUsePasskeys, openWithPasskey, passkeyHere, plain } from './passkey.ts'
-import { account, accountHere, ADDRESS, BASE, computer, enter, FRONT, go, isOwnCopy, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
+import { account, accountHere, ADDRESS, BASE, browserKeys, computer, enter, FRONT, go, isOwnCopy, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
-import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
+import { Button, CodeInput, LITERAL, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
 
@@ -80,7 +80,7 @@ export function Gate() {
     return <First signups={status.hosted.signups} invite={route[0] === 'new' ? route[1] : undefined} start={route[0] === 'new'} />
   }
   if (!status.initialized) return <Setup code={route[0] === 'setup' ? route[1] : undefined} onRestored={load} />
-  return <Unlock passkeys={!!status.passkeys} second={!!status.second} />
+  return <Unlock passkeys={!!status.passkeys} second={!!status.second} known={!!status.browserKey} />
 }
 
 function useSubmit(fn: () => Promise<void>) {
@@ -213,17 +213,20 @@ function SignIn({ name: initial = '', children }: { name?: string; children?: Re
   const [code, setCode] = useState('')
   const [device] = useState(newDevice)
   const [recovered, setRecovered] = useState<Vault | null>(null)
+  /** The password works only in browsers that were used before, and this is not one of them yet. */
+  const [fresh, setFresh] = useState(false)
+  const [recoveryKey, setRecoveryKey] = useState('')
   const open = async (by: Proof) => {
     const login = name.trim().toLowerCase()
     if (!login) throw new Error('Enter your username first.')
-    const r = await signIn(FRONT, login, by)
+    const r = 'password' in by && fresh ? await signInNewBrowser(FRONT, login, by.password, recoveryKey, { code: by.code, device: by.device }) : await signIn(FRONT, login, 'password' in by ? { ...by, browserKey: browserKeys.of(login) } : by)
     enter(login, r.path)
     return r.vault
   }
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (recovery) return setRecovered(await open({ recoveryKey: value }))
     const v = await open({ password: value, ...(withCode && code && { code, device }) }).catch((e: unknown) => {
-      if (e instanceof ApiError && e.status === 401) setWithCode(true)
+      if (e instanceof ApiError && (e.status === 401 || e.status === 428)) setWithCode(true)
       setCode('')
       throw e
     })
@@ -243,9 +246,10 @@ function SignIn({ name: initial = '', children }: { name?: string; children?: Re
         <Field label="Username"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus={!initial} required autoComplete="username" maxLength={60} /></Field>
         <Field key={`${recovery}`} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery
-            ? <Input value={value} onChange={(e) => setValue(e.target.value)} required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
+            ? <Input value={value} onChange={(e) => setValue(e.target.value)} required {...LITERAL} className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
             : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus={!!initial} required />}
         </Field>
+        {fresh && !recovery && <RecoveryField value={recoveryKey} onChange={setRecoveryKey} />}
         {withCode && !recovery && <Field label="Code from your authenticator app" hint="Only if you turned it on in Settings. This browser is then not asked again for 30 days."><CodeInput optional value={code} onChange={setCode} /></Field>}
         <Button type="submit" look="primary" icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Sign in'}</Button>
       </form>
@@ -256,6 +260,7 @@ function SignIn({ name: initial = '', children }: { name?: string; children?: Re
         </>
       )}
       {!recovery && !withCode && <button type="button" className={LINK} onClick={() => setWithCode(true)}>I use a code from my phone</button>}
+      {!recovery && withCode && <button type="button" className={LINK} onClick={() => (setFresh(!fresh), setError(null))}>{fresh ? 'I used this browser before' : 'My password only works in browsers I used before'}</button>}
       <button type="button" className={LINK} onClick={() => (setRecovery(!recovery), setValue(''), setError(null))}>{recovery ? 'Use my password' : 'I forgot my password'}</button>
       {children}
     </Frame>
@@ -380,7 +385,11 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
   )
 }
 
-function Unlock({ passkeys, second }: { passkeys: boolean; second: boolean }) {
+const RecoveryField = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+  <Field label="Recovery key" hint="Only this once. After that, your password is enough in this browser."><Input value={value} onChange={(e) => onChange(e.target.value)} required {...LITERAL} className="font-mono" placeholder="XXXX-XXXX-XXXX-…" /></Field>
+)
+
+function Unlock({ passkeys, second, known }: { passkeys: boolean; second: boolean; known: boolean }) {
   // Asked for when this browser has not given one lately.
   // The same for each try on this page, so that the owner is not warned of their own typing mistakes.
   const [fresh] = useState(newDevice)
@@ -389,13 +398,18 @@ function Unlock({ passkeys, second }: { passkeys: boolean; second: boolean }) {
   const [mode, setMode] = useState<'password' | 'recovery'>('password')
   const [value, setValue] = useState('')
   const [recovered, setRecovered] = useState<Vault | null>(null)
+  const [isNew, setIsNew] = useState(() => known && !browserKeys.here())
+  const [recoveryKey, setRecoveryKey] = useState('')
+  const [failed, setFailed] = useState(false)
   const mine = accountHere()
   const shared = isShared(hosted)
   const username = mine && !mine.login.includes('@') ? mine.login : undefined
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (mode === 'recovery') return setRecovered(await unlockWithRecovery(BASE, value))
     const device = withCode ? fresh : knownHere.get()
-    const v = await unlock(BASE, value, { code: withCode ? code : undefined, device }).catch((e: unknown) => {
+    const step = { code: withCode ? code : undefined, device }
+    const v = await (isNew ? unlockNewBrowser(BASE, value, recoveryKey, step) : unlock(BASE, value, step, browserKeys.here())).catch((e: unknown) => {
+      setFailed(true)
       // What this browser shows is too old, or was taken back.
       if (e instanceof ApiError && e.status === 428) (knownHere.clear(), setWithCode(true))
       setCode('')
@@ -410,7 +424,7 @@ function Unlock({ passkeys, second }: { passkeys: boolean; second: boolean }) {
   if (recovered) return <NewPassword vault={recovered} />
   const recovery = mode === 'recovery'
   return (
-    <Frame title={recovery ? 'Use your recovery key' : username ? `Sign in as ${username}` : shared ? 'Unlock your vault' : 'Unlock Vibehangar'} intro={recovery ? 'You will choose a new password next.' : username ? undefined : mine?.login}>
+    <Frame title={recovery ? 'Use your recovery key' : isNew ? 'This browser is new here' : username ? `Sign in as ${username}` : shared ? 'Unlock your vault' : 'Unlock Vibehangar'} intro={recovery ? 'You will choose a new password next.' : isNew ? `Your password only works in browsers you used before. Enter your recovery key next to it${offer ? ', or use a passkey' : ''}.` : username ? undefined : mine?.login}>
       {whyLocked && !recovery && <p role="status" className="mb-5 rounded-xl bg-warn-soft px-4 py-3">{whyLocked}</p>}
       {first && !recovery && (
         <>
@@ -423,9 +437,10 @@ function Unlock({ passkeys, second }: { passkeys: boolean; second: boolean }) {
         {mine && !recovery && <Username login={mine.login} />}
         <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery
-            ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
+            ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required {...LITERAL} className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
             : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus={!first} required />}
         </Field>
+        {isNew && !recovery && <RecoveryField value={recoveryKey} onChange={setRecoveryKey} />}
         {withCode && !recovery && <Field label="Code from your authenticator app" hint="This browser is then not asked again for 30 days."><CodeInput value={code} onChange={setCode} /></Field>}
         <Button type="submit" look={first && !recovery ? 'plain' : 'primary'} icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : shared ? 'Sign in' : 'Unlock'}</Button>
       </form>
@@ -435,6 +450,7 @@ function Unlock({ passkeys, second }: { passkeys: boolean; second: boolean }) {
           {touch.error && <p role="alert" className="mt-2 text-danger">{touch.error}</p>}
         </>
       )}
+      {(known || browserKeys.here()) && !isNew && failed && !recovery && <button type="button" className={LINK} onClick={() => (setIsNew(true), setError(null))}>My password is right, but this browser is not known any more</button>}
       <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(recovery ? 'password' : 'recovery'), setValue(''), setError(null))}>
         {recovery ? 'Use my password' : withCode ? 'I lost my phone, or forgot my password' : 'I forgot my password'}
       </button>

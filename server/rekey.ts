@@ -114,6 +114,10 @@ export function createRekey(db: Db, t: RekeyTools) {
     if (route === 'POST /rekey/finish') {
       const b = await readJson(req)
       const keys = { password: JSON.stringify(t.wrapped(b.passwordKeys, true)), recovery: JSON.stringify(t.wrapped(b.recoveryKeys, true)), auth: sha(t.auth(b.recoveryAuth)) }
+      // Sealed with the new keys too, or no browser could ever get it out again.
+      const browser = b.browserKey === undefined ? null : b.browserKey
+      if (browser !== null && !t.isBox(browser)) throw new HttpError(400, 'Invalid browser key.')
+      if (!browser !== !db.get<{ k: string | null }>('SELECT browser_key AS k FROM vault')?.k) throw new HttpError(409, 'The protection of your password changed in the meantime. Nothing was changed. Start again.')
       db.tx(() => {
         // Anything that is missing now would be lost, so every single piece must be here.
         const all = (kind: keyof typeof TABLES) =>
@@ -126,7 +130,7 @@ export function createRekey(db: Db, t: RekeyTools) {
         }
         db.run(`DELETE FROM blobs WHERE id NOT LIKE '${NEW}%'`)
         for (const table of ['blobs', 'blob_parts']) db.run(`UPDATE ${table} SET id = SUBSTR(id, ${NEW.length + 1})`)
-        db.run('UPDATE vault SET password_keys = ?, recovery_hash = ?, recovery_keys = ?', keys.password, keys.auth, keys.recovery)
+        db.run('UPDATE vault SET password_keys = ?, recovery_hash = ?, recovery_keys = ?, browser_key = ?', keys.password, keys.auth, keys.recovery, browser)
         // Their copies of the old keys are of no use any more.
         db.run('DELETE FROM tokens')
         db.run('DELETE FROM passkeys')

@@ -68,6 +68,7 @@ export function SecurityPage() {
   const checks: [ok: boolean, title: string, text: string, to: string][] = [
     [!!backup && backup > monthAgo, 'Backup', backup ? `The last one was ${ago(backup)}.` : backup === null ? 'You have not made one yet.' : 'Looking it up.', 'settings'],
     [!!second?.on, 'A stolen password', second?.on ? 'Not enough to get in. A new browser needs a code from your phone too.' : second ? 'Would open this vault. Ask for a code from your phone too.' : 'Looking it up.', 'settings'],
+    [!!getVault().browserKey, 'A stolen backup', getVault().browserKey ? 'Nobody can try passwords on it. It also needs a key that only your browsers keep.' : 'Somebody could try passwords on it. Let your password work only in browsers you used.', 'settings'],
     [!open.length, 'AI tools that can show keys', open.length ? `${open.map((t) => t.name).join(', ')} can put keys into a conversation.` : 'None can show a key in a conversation.', 'connect'],
     [!forever.length, 'Tokens that never end', forever.length ? `${forever.map((t) => t.name).join(', ')}. Give them an end date.` : 'Every token has an end date.', 'connect'],
     ...(isOwnCopy ? [[true, 'This page', 'Comes from your own copy of the code, so the server of your vault cannot change it.', 'help/what-the-server-can-see'] as [boolean, string, string, string]] : []),

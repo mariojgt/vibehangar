@@ -83,6 +83,7 @@ export const HELP: LegalDoc = {
     ]],
     ['Make signing in safer', [
       'In **Settings**, turn on **Code from your phone**. A new browser then needs the password and a code, so a stolen password is not enough. Add a **passkey** to open the vault with your fingerprint or face.',
+      'For the strongest lock, choose **Only in browsers I used** under **Where your password works**. A random key that only your browsers keep is then mixed into your password, so nobody can try passwords on a stolen backup. In a new browser you need your recovery key once, or a passkey.',
       'Keep the recovery key away from the computer, for example on paper.',
     ]],
     ['Make a backup', [

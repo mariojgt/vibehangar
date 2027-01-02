@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Api, type Status } from '../shared/api.ts'
-import { createToken, createVault, signIn, turnOnSecond, unlock } from '../shared/auth.ts'
+import { createToken, createVault, setBrowsers, signIn, signInNewBrowser, turnOnSecond, unlock } from '../shared/auth.ts'
 import { newCodeSecret } from '../shared/second.ts'
 import type { App } from '../shared/model.ts'
 import { Vault } from '../shared/vault.ts'
@@ -14,7 +14,7 @@ const ask = async (url: string, path: string, body?: object, headers: Record<str
   const r = await fetch(`${url}/api${path}`, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'Content-Type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) })
   return { status: r.status, text: await r.text() }
 }
-const shape = (text: string) => text.replace(/"salt":"[\w-]{22}"/, '"salt":"…"')
+const shape = (text: string) => text.replace(/"salt":"[\w-]{22}"/, '"salt":"…"').replace(/"browserOff":"[\w-]{43}"/, '"browserOff":"…"')
 
 /** Needs open sign-ups. Nobody without the password finds out who has an account, or where the vault is. */
 export async function strangersLearnNothing(url: string): Promise<void> {
@@ -50,6 +50,26 @@ export async function strangersLearnNothing(url: string): Promise<void> {
   const wrong = await ask(url, '/login', { login: 'nobody', method: 'password', auth })
   await assert.rejects(signIn(url, 'ana', { password: PASSWORD }), (e: Error) => JSON.stringify({ error: e.message }) === wrong.text)
   assert.ok((await signIn(url, 'ana', { password: PASSWORD, code: codeAt(secret, step + 1) })).vault)
+}
+
+/** By username, for a password that only works in browsers that were used before. */
+export async function newBrowsersNeedMore(url: string): Promise<void> {
+  const made = await new Api(url).json<{ path: string; setupCode: string }>('POST', '/vaults', { name: 'ana' })
+  const { vault, recoveryKey } = await createVault(url + made.path.slice(0, -1), made.setupCode, PASSWORD)
+  await vault.create(app('Shop'))
+  await setBrowsers(vault, PASSWORD, 'known', { recoveryKey })
+  const key = vault.browserKey!
+  const wrong = await ask(url, '/login', { login: 'nobody', method: 'password', auth: 'A'.repeat(43) })
+  await assert.rejects(signIn(url, 'ana', { password: PASSWORD }), (e: Error) => JSON.stringify({ error: e.message }) === wrong.text, 'nothing says that it is turned on')
+  const first = await signInNewBrowser(url, 'ana', PASSWORD, recoveryKey)
+  assert.deepEqual([first.path, first.vault.browserKey, first.vault.data.apps.length], [made.path, key, 1])
+  assert.ok((await signIn(url, 'ana', { password: PASSWORD, browserKey: key })).vault)
+
+  // Turned off somewhere else. This browser finds out by itself, and to others it looks like any other account.
+  await setBrowsers(vault, PASSWORD, 'all')
+  const answers = await Promise.all(['ana', 'nobody'].map((login) => ask(url, '/salt', { login })))
+  assert.equal(shape(answers[0]!.text), shape(answers[1]!.text))
+  assert.equal((await signIn(url, 'ana', { password: PASSWORD, browserKey: key })).vault.browserKey, null)
 }
 
 /** Guessing gets slow for one username from one place, and for a name that does not exist in the same way. */

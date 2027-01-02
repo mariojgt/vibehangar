@@ -12,9 +12,10 @@ import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, loadCounts, loadTrash, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { ActivityLog } from '../timeline.tsx'
+import { BrowsersCard } from '../browsers.tsx'
 import { SecondStepCard } from '../second.tsx'
 import { canUsePasskeys, makePasskey, passkeyHere } from '../passkey.ts'
-import { account, accountHere, act, ADDRESS, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
+import { account, accountHere, act, ADDRESS, BASE, browserKeys, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { CLI } from './connect.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, Dialog, download, Empty, Field, Input, Page, PasswordInput, Segmented, Select, useBusy } from '../ui.tsx'
@@ -142,7 +143,7 @@ export function SettingsPage() {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           <Card title="Backup">
-            <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty Vibehangar and choose "Restore from a backup file". You need your master password.</p>
+            <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty Vibehangar and choose "Restore from a backup file". You need your master password{getVault().browserKey ? ' and your recovery key' : ''}.</p>
             <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={Download} onClick={() => void backup()}>Download backup</Button><p className="text-ink2">{last ? `Last one ${ago(last)}` : last === null && 'No backup yet'}</p></div>
             <DailyBackup />
             <Move />
@@ -172,6 +173,7 @@ export function SettingsPage() {
             {changed && <StillOpen />}
           </Card>
           <SecondStepCard state={second ?? undefined} reload={reloadSecond} />
+          <BrowsersCard reload={reloadSecond} />
           <Passkeys />
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>
@@ -358,6 +360,7 @@ function DeleteVault() {
   const remove = async () => {
     if (await act(async (v) => v.api.json('DELETE', '/vault', { currentAuth: await passwordProof(v, password) }))) {
       if (accountHere()) account.clear()
+      browserKeys.clear()
       seen.clear()
       location.assign(`${FRONT}/`)
     }
