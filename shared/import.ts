@@ -32,6 +32,8 @@ export interface Scan {
   /** Links called .env that lead to something outside of the project. What is there was not read. */
   left: { file: string; to: string }[]
   needs: Needs
+  /** Older versions of files could not be looked at, so what was found there before still counts. */
+  historyUnseen: boolean
 }
 
 /** Where a project is. */
@@ -58,40 +60,55 @@ export function byFolder(d: Data, place: Place, repo?: string): Rec<App> | undef
 
 /**
  * The app that a folder belongs to. Its name alone says little, since many folders are called "app" or "api": it only
- * counts for an app that was typed in by hand, without a folder, and not when the repositories are different.
+ * counts for an app that was typed in by hand, without a folder, and not when the repositories are different. A page
+ * cannot tell where a folder is. There the name also finds an app that has no repository, if the project has none either.
+ * `taken` are the apps that other folders of the same scan belong to.
  */
-export function appFor(d: Data, s: Scan, place: Place): Rec<App> | undefined {
+export function appFor(d: Data, s: Scan, place?: Place, taken?: Set<string>): Rec<App> | undefined {
   const byRepo = s.repo ? d.apps.filter((a) => a.repos?.some((r) => r.url === s.repo)) : []
   const name = s.name.toLowerCase()
-  return byFolder(d, place, s.repo) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
+  const noRepo = !s.repo && !place
+  return (place && byFolder(d, place, s.repo)) ?? byRepo[0]
+    ?? d.apps.find((a) => a.name.toLowerCase() === name && !taken?.has(a.id) && (!a.localPath || (noRepo && !a.repos?.length)) && !(s.repo && a.repos?.length))
+}
+
+export interface SaveOptions {
+  place?: Place
+  readFile?: (path: string) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>
+  taken?: Set<string>
 }
 
 /**
  * Saves a scan. Safe to run again: it updates what it created and never clears what you typed in. A value that is
  * different from the saved one only replaces it when the file is the newer of the two. Signing keys and the like are
- * only saved when `readFile` is there to read them.
+ * only saved when `readFile` is there to read them. Without a `place`, where the app is stays as it was.
  */
-export async function saveScan(vault: Vault, s: Scan, place: Place, readFile?: (path: string) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>): Promise<string[]> {
+export async function saveScan(vault: Vault, s: Scan, { place, readFile, taken }: SaveOptions): Promise<{ appId: string; log: string[] }> {
   const log: string[] = []
   const d = vault.data
-  const existing = appFor(d, s, place)
+  const existing = appFor(d, s, place, taken)
   const moved = existing ? undefined : d.apps.find((a) => a.name.toLowerCase() === s.name.toLowerCase())
   const secrets = vault.scopes.secrets !== 'none'
   const appId = existing?.id ?? newId()
   const changes: Change[] = []
   // A second copy of the same repository on one computer does not take over from the first.
-  const here = existing?.copies?.find((c) => c.computer === place.computer)
+  const here = place && existing?.copies?.find((c) => c.computer === place.computer)
   const first = existing?.copies?.length ? here?.path : existing?.localPath
-  const path = first && place.exists(first) ? first : place.path
-  const copies: Copy[] = [...(existing?.copies ?? []).filter((c) => c !== here), { computer: place.computer, path, seen: Date.now(), worked: Math.max(here?.worked ?? 0, s.worked ?? 0) || undefined }]
+  const path = !place ? existing?.localPath : first && place.exists(first) ? first : place.path
+  const copies: Copy[] | undefined = !place ? existing?.copies : [
+    ...(existing?.copies ?? []).filter((c) => c !== here),
+    { computer: place.computer, path: path!, seen: Date.now(), worked: Math.max(here?.worked ?? 0, s.worked ?? 0) || undefined },
+  ]
+  const older = s.historyUnseen ? existing?.needs?.leaks?.filter((x) => x.where === 'history') : undefined
+  const needs: Needs = older?.length ? { ...s.needs, leaks: [...(s.needs.leaks ?? []), ...older] } : s.needs
   const app: App = existing
     ? {
-        ...existing, localPath: path, copies, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
+        ...existing, localPath: path, copies, needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
         stack: existing.stack?.length ? existing.stack : s.stack, repos: existing.repos?.length || !s.repo ? existing.repos : [{ url: s.repo }],
       }
     : {
         kind: 'app', name: s.name, slug: uniqueSlug(d, s.name), status: s.envs.some((e) => e.type === 'production') || s.domains.length ? 'live' : 'building',
-        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: path, copies, setup: s.setup, needs: s.needs, phones: s.needs.phones,
+        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: path, copies, setup: s.setup, needs, phones: s.needs.phones,
       }
   changes.push({ id: appId, put: app })
   const pending = new Map<string, string>()
@@ -122,7 +139,7 @@ export async function saveScan(vault: Vault, s: Scan, place: Place, readFile?: (
     for (const e of s.envs) {
       const r = await setVariables(vault, vault.get(envIds.get(e.name)!)!, e.pairs, { newId, keep: (p, saved) => !p.value || e.changed <= saved.changedAt })
       log.push(`${e.file}: ${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same`)
-      if (r.kept.length) log.push(`${e.file}: kept the saved value of ${r.kept.join(', ')}, because the file is older or has it empty. To take over the file, use env push`)
+      if (r.kept.length) log.push(`${e.file}: kept the saved value of ${r.kept.join(', ')}, because the file is older or has it empty. To take over the file, paste it under Variables or use env push`)
     }
     if (readFile)
       for (const f of s.files) {
@@ -132,5 +149,5 @@ export async function saveScan(vault: Vault, s: Scan, place: Place, readFile?: (
         log.push(`Saved ${f.path}`)
       }
   }
-  return log
+  return { appId, log }
 }

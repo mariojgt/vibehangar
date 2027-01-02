@@ -77,6 +77,8 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 
 [`cli/needs.ts`](../cli/needs.ts) reads a project folder and lists variables the code uses, tools, databases, commands and phone apps. A variable counts as needed when a `.env.example` lists it, or when the code has no default for it and its name looks like a credential or belongs to a known provider. It records names and file paths, never values.
 
+The scanner asks for files only through [`cli/disk.ts`](../cli/disk.ts) and [`cli/git.ts`](../cli/git.ts). When the web page is built, [`web/src/scan/`](../web/src/scan) takes their place, so the page has the same scanner for a folder that somebody chooses. A browser hands out files with a delay, and the scanner does not wait. So whatever is not loaded yet counts as missing, gets loaded, and the scan starts again until nothing is missing. A page cannot start Git: it reads the index and the `.gitignore` files itself, and leaves the history to the command line.
+
 [`shared/needs.ts`](../shared/needs.ts) compares that list with the vault. The web app, the command line and the MCP tools all use this one function. [`cli/machine.ts`](../cli/machine.ts) checks the tools on a computer with a fixed list of version commands.
 
 ## Writing safely

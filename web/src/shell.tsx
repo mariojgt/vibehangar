@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, FolderSearch, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
 import { closeEditor, create, edit, Editor } from './editor.tsx'
@@ -12,6 +12,7 @@ import { KeysPage } from './pages/keys.tsx'
 import { CostsPage } from './pages/money.tsx'
 import { NeedsPage } from './pages/needs.tsx'
 import { ReleasesPage } from './pages/releases.tsx'
+import { ScanPage } from './pages/scan.tsx'
 import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { ToolsPage } from './pages/tools.tsx'
@@ -28,6 +29,8 @@ const NAV: [path: string, label: string, icon: LucideIcon][] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['tools', 'AI tools', Sparkles], ['domains', 'Domains', Globe],
 ]
 const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
+/** Not in the menu, but the search finds it. */
+const SCAN: (typeof NAV)[number] = ['scan', 'Scan a folder', FolderSearch]
 
 /** Shown while something in the vault does not open, which only a program that saves nonsense can cause. */
 function Damaged() {
@@ -133,6 +136,7 @@ function view(r: string[]): ReactNode {
   switch (r[0]) {
     case 'apps': return r[1] ? <AppPage slug={r[1]} tab={r[2]} /> : <AppsPage />
     case 'keys': return <KeysPage />
+    case 'scan': return <ScanPage />
     case 'needs': return <NeedsPage />
     case 'map': return <MapPage />
     case 'services': return r[1] ? <ServicePage id={r[1]} /> : <ServicesPage />
@@ -175,7 +179,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
         open: () => (f.kind === 'tool' && !app ? go('tools') : f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : f.kind === 'service' ? go(`services/${f.id}`) : edit(f.id)),
       }
     }
-    const pages = [...NAV, ...NAV2].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))
+    const pages = [...NAV, ...NAV2, SCAN].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))
     if (!q.trim()) return [...all.filter((f) => f.kind === 'app').map(show), ...pages]
     const add = findNew(q, d).map((p): Hit => ({ id: `new-${p.id}`, title: `Add ${p.name}`, sub: 'Not in your vault yet', kind: 'New service', icon: <ProviderIcon id={p.id} size={30} />, link: p.dashboard, open: () => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard }) }))
     return [...find(all, q, 40).map(show), ...pages, ...add]

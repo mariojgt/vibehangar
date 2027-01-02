@@ -5,6 +5,7 @@ import { repoUrl, type EnvType, type Needs } from '../shared/model.ts'
 import { providerForKey, providerForPackage } from '../shared/providers.ts'
 import { findAi } from './ai.ts'
 import { basename, dirname, exists, home, join, readEnd, realPath, relative, resolve, sep, stat, within } from './disk.ts'
+import { SEES_HISTORY } from './git.ts'
 import { findLeaks, keyFinder } from './leaks.ts'
 import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS, texts } from './needs.ts'
 
@@ -187,9 +188,9 @@ export function remoteOf(dir: string): string | undefined {
 export function scanProject(dir: string): Scan {
   const folders = homeOf(dir)
   const git = { repo: remoteOf(dir), worked: lastCommit(dir) }
-  return { ...inside(folders, () => readProject(dir, folders)), ...git }
+  return { ...inside(folders, () => readProject(dir, folders)), ...git, historyUnseen: !SEES_HISTORY }
 }
-function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worked'> {
+function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worked' | 'historyUnseen'> {
   const pkg = json(join(dir, 'package.json'))
   const composer = json(join(dir, 'composer.json'))
   const packages = new Set<string>()
