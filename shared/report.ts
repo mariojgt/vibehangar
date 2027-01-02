@@ -2,7 +2,7 @@ import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
-import { actuals, appLive, hostKeys, usageShares } from './live.ts'
+import { actionsSecrets, actuals, appLive, hostKeys, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Environment, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
@@ -241,6 +241,8 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       if (h.missing.length) out.push({ level: 'warning', title: `${a.name}: ${h.missing.length} ${h.missing.length === 1 ? 'key' : 'keys'} saved for ${h.env!.name} ${h.missing.length === 1 ? 'is' : 'are'} not on ${name}`, detail: list(h.missing), appId: a.id, link: `apps/${a.slug}/variables` })
       if (h.extra.length) out.push({ level: 'info', title: `${a.name}: ${h.extra.length} ${h.extra.length === 1 ? 'key is' : 'keys are'} only on ${name}`, detail: list(h.extra), appId: a.id, link: `apps/${a.slug}/variables` })
     }
+    for (const { row, extra } of actionsSecrets(d, a))
+      if (extra.length) out.push({ level: 'info', title: `${a.name}: ${extra.length} ${extra.length === 1 ? 'key is' : 'keys are'} only on GitHub Actions`, detail: `${list(extra)}, in ${row.id}. GitHub shows the values to nobody.`, appId: a.id, link: `apps/${a.slug}/variables` })
     if (prod && local) {
       // What the host has is not missing in production. It is only not written down here, which is said above.
       const have = new Set([...keys(prod.id), ...hosts.filter((h) => h.env === prod).flatMap((h) => h.extra)])

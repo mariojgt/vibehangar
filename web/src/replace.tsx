@@ -104,6 +104,8 @@ function Left({ value, places, left, inside, issuer, onClose }: { value: string;
         {inside.map((p) => item(p.secret.id, <AppIcon app={p.app} size={30} />, <span className="font-mono text-[0.92rem]">{p.secret.key}</span>, <>{p.app.name}, {p.env.name}: the old value is inside this one too. <a href={`#/apps/${p.app.slug}/variables`} onClick={onClose} className="font-medium text-ink underline underline-offset-3">Change it there</a>.</>))}
         {left.map((x, i) => x.kind === 'file'
           ? item(`${i}`, <Glyph icon={FileText} />, <span className="font-mono text-[0.88rem] font-normal [overflow-wrap:anywhere]">{x.path}</span>, <>Put the new value into this file{x.computer ? ` on ${x.computer}` : ''}. The rest of it stays as it is.</>, <div className="mt-2"><CodeBlock wrap code={x.command} /></div>)
+          : x.kind === 'actions'
+          ? item(`${i}`, <ProviderIcon id="github" size={30} />, `GitHub Actions, ${x.name}`, <>Set {x.keys.join(' and ')} to the new value, or the next build still uses the old one. <Ext href={x.url} className="font-medium">Open</Ext></>)
           : item(`${i}`, <ProviderIcon id={x.provider} size={30} />, x.kind === 'host' ? `${CONNECTOR_NAME[x.provider]}, ${x.name}` : x.name, <>Set {x.keys.join(' and ')} to the new value{x.kind === 'server' ? ` for ${x.app.name}, ${x.env.name}` : ', then release the app again'}. <Ext href={x.url} className="font-medium">Open</Ext></>))}
         {item('old', <Glyph icon={Trash2} />, 'Switch the old key off', <>Until you do, whoever has it can still use it. {issuer.url && <Ext href={issuer.url} className="font-medium">Open {issuer.name}</Ext>}</>)}
       </ul>

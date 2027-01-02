@@ -261,6 +261,8 @@ export interface LiveProject {
   errors?: { open: number; events: number; users: number }
   /** Not there when they could not be read, or not all of them. */
   keys?: LiveKey[]
+  /** Names of what GitHub Actions can use in this repository. GitHub shows the values to nobody. Not there when they could not be read. */
+  secrets?: string[]
 }
 export interface LiveEvent {
   type: 'deploy' | 'push' | 'error'

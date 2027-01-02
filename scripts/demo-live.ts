@@ -32,7 +32,7 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
   add({ provider: 'github', name: 'GitHub', serviceId: github, updatePrice: true }, {
     plan: 'Pro',
     projects: [
-      repo('tidewatch', { stack: 'TypeScript', pulls: 3, issues: 7, alerts: { critical: 0, high: 1, medium: 1, low: 0 } }, ['ok', 2.1, 'Show the next high tide on the map']),
+      repo('tidewatch', { stack: 'TypeScript', pulls: 3, issues: 7, secrets: ['EXPO_TOKEN', 'RESEND_API_KEY', 'STORE_UPLOAD_KEY'], alerts: { critical: 0, high: 1, medium: 1, low: 0 } }, ['ok', 2.1, 'Show the next high tide on the map']),
       repo('invoice-fox', { stack: 'PHP', pulls: 1, issues: 2, alerts: { critical: 0, high: 0, medium: 1, low: 1 } }, ['failed', 5.4, 'Round VAT per line']),
       repo('panela', { stack: 'TypeScript', pulls: 0, issues: 4 }, ['running', 0.1, 'Scale baking times too']),
       repo('pingboard', { stack: 'Astro', pulls: 2, issues: 1 }, ['ok', 49, 'Weekly dependency update']),

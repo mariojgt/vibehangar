@@ -107,6 +107,16 @@ export interface HostKeys {
   /** The page on which the variables are set. */
   url?: string
 }
+/** Where the secrets of GitHub Actions are set. */
+export const actionsPage = (r: LiveRow): string | undefined => r.repo && `${r.repo.replace(/\/$/, '')}/settings/secrets/actions`
+/** What GitHub Actions uses in the repositories of an app: names that are saved here too, and names that are only there. */
+export function actionsSecrets(d: Data, app: Rec<App>): { row: LiveRow; same: string[]; extra: string[] }[] {
+  const here = new Set(variablesOf(d, app.id).map((s) => s.key.toUpperCase()))
+  const fine = new Set(app.notNeeded)
+  return liveRows(d).filter((r) => r.app?.id === app.id && r.secrets?.length).map((row) => ({
+    row, same: row.secrets!.filter((k) => here.has(k.toUpperCase())), extra: row.secrets!.filter((k) => !here.has(k.toUpperCase()) && !fine.has(hostMark(k))),
+  }))
+}
 /** The page on which a host lets you change the variables of a project. */
 export const settingsPage = (r: LiveRow): string | undefined => r.adminUrl && (r.adminUrl.endsWith('/dashboard') ? r.adminUrl : `${r.adminUrl.replace(/\/$/, '')}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
 /** What a mark under "not needed" is called for a key that one side does not have. */
