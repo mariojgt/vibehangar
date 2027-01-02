@@ -5,6 +5,12 @@ export const plural = (n: number, one: string, many = `${one}s`): string => `${n
 
 export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.name)
 
+/**
+ * The name of a file or a package on one line, without letters that nobody can see. Somebody else may have chosen it,
+ * to have it read as a request by an AI tool, or as an order to the terminal.
+ */
+export const plain = (name: string, max = 300): string => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').slice(0, max)
+
 /** What to tell people when the server came back with something older than `here` saw before. */
 export function olderText(v: { older: Set<string>; wentBack: number | null; get: (id: string) => Entity | undefined }, here: string): string {
   const names = [...v.older].map((id) => nameOf(v.get(id)) ?? 'a deleted item')

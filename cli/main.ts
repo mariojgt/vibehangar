@@ -98,7 +98,8 @@ async function main(argv: string[]): Promise<void> {
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
-  const say = (s = '') => console.log(s)
+  // Names of files and projects may come from somebody else, and a terminal takes orders.
+  const say = (s = '') => console.log(s.replace(/[^\P{Cc}\n\t]/gu, '?'))
   if (o.version) return say(VERSION)
   if (o.help || !p.length) return say(HELP)
 
