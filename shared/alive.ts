@@ -1,3 +1,4 @@
+import { signAws } from './aws.ts'
 import type { Data, Rec, Secret } from './model.ts'
 import { providerForKey } from './providers.ts'
 import type { Change, Vault } from './vault.ts'
@@ -50,7 +51,7 @@ const SERVICES: Service[] = [
   { id: 'npm', name: 'npm', looks: /^npm_[A-Za-z0-9]{36}$/, url: 'https://registry.npmjs.org/-/whoami' },
 ]
 /** Names of all services that can be asked. */
-export const ASKABLE = SERVICES.map((s) => s.name)
+export const ASKABLE = [...SERVICES.map((s) => s.name), 'AWS']
 /** The key is known, and may only do something else. */
 const LIMITED = /scope|permission|restricted|insufficient/i
 
@@ -90,6 +91,32 @@ export async function askService(id: string, value: string, o: { fetch?: typeof 
   return 'unsure'
 }
 
+const AWS_ID = /^AKIA[A-Z2-7]{16}$/
+/** The other half of an AWS key has no look of its own, so its name has to fit: AWS_ACCESS_KEY_ID goes with AWS_SECRET_ACCESS_KEY. */
+const halfOf = (key: string) => key.toUpperCase().replace(/SECRET|ACCESS|KEY|ID|_|-/g, '')
+/** Other companies copied these names for their own storage. Then an address of theirs is next to the key. */
+const ELSEWHERE = /^(?!.*amazonaws\.com)https?:\/\//i
+/** AWS has separate clouds for China and for the government of the US, and each only knows its own keys. */
+const OTHER_CLOUD = /^(cn|us-gov)-/
+
+/**
+ * AWS gives out a key in two parts. Only the first one travels, because the second one signs the question and stays here.
+ * This question is allowed for every key, whatever else it may do.
+ */
+async function askAws(accessKeyId: string, secretAccessKey: string, o: { fetch?: typeof fetch; now?: number }): Promise<{ id: Verdict; secret?: Verdict }> {
+  const [url, body] = ['https://sts.amazonaws.com/', 'Action=GetCallerIdentity&Version=2011-06-15']
+  try {
+    const headers = await signAws({ method: 'POST', url, body, headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' } }, { accessKeyId, secretAccessKey }, 'us-east-1', 'sts', o.now ?? Date.now())
+    const res = await (o.fetch ?? fetch)(url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(20000) })
+    const text = (await res.text()).slice(0, 20000)
+    if (res.ok) return { id: 'works', secret: 'works' }
+    if (/InvalidClientTokenId|UnrecognizedClient/.test(text)) return { id: 'refused' }
+    // A computer with a wrong clock gets the same answer, but then the text is about the time.
+    if (/SignatureDoesNotMatch/.test(text) && !/expired|not yet current/i.test(text)) return { id: 'works', secret: 'refused' }
+  } catch {}
+  return { id: 'unsure' }
+}
+
 /** What a service said about a value holds until the value changes. */
 export const isDead = (s: Secret): boolean => s.works === false && (s.checkedAt ?? 0) >= s.changedAt
 
@@ -108,16 +135,33 @@ export interface TestResult {
 export async function testKeys(vault: Vault, secrets: readonly Rec<Secret>[], o: { fetch?: typeof fetch; now?: number } = {}): Promise<TestResult> {
   const filled = secrets.filter((s) => s.hasSecret)
   const values = await vault.readSecrets(filled.map((s) => s.id))
-  const jobs = new Map<string, { id: string; name: string; value: string; in: Rec<Secret>[] }>()
+  const valueOf = (s: Secret & { id: string }) => (values.get(s.id) ?? '').trim()
+  interface Job { name: string; ask: () => Promise<(s: Rec<Secret>) => Verdict | undefined>; in: Rec<Secret>[] }
+  const jobs = new Map<string, Job>()
+  const around = new Map<string, Rec<Secret>[]>()
+  for (const s of filled) around.set(s.environmentId, [...(around.get(s.environmentId) ?? []), s])
+  const pairs = new Set<string>()
+  for (const s of filled) {
+    if (!AWS_ID.test(valueOf(s))) continue
+    const near = around.get(s.environmentId)!
+    const other = near.find((x) => x !== s && /SECRET/i.test(x.key) && halfOf(x.key) === halfOf(s.key) && /^[A-Za-z0-9/+]{40}$/.test(valueOf(x)))
+    if (!other || near.some((x) => (/ENDPOINT|URL/i.test(x.key) && /AWS|S3/i.test(x.key) && ELSEWHERE.test(valueOf(x))) || (/REGION/i.test(x.key) && OTHER_CLOUD.test(valueOf(x))))) continue
+    const [id, secret] = [valueOf(s), valueOf(other)]
+    const job = jobs.get(`${id} ${secret}`) ?? { name: 'AWS', in: [], ask: () => askAws(id, secret, o).then((r) => (x: Rec<Secret>) => (valueOf(x) === id ? r.id : r.secret)) }
+    job.in.push(s, other)
+    jobs.set(`${id} ${secret}`, job)
+    pairs.add(s.id).add(other.id)
+  }
   let skipped = 0
   for (const s of filled) {
-    const value = (values.get(s.id) ?? '').trim()
+    if (pairs.has(s.id)) continue
+    const value = valueOf(s)
     const at = askedAt(s.key, value)
     if (!at) {
       if (value) skipped++
       continue
     }
-    const job = jobs.get(value) ?? { ...at, value, in: [] }
+    const job = jobs.get(value) ?? { name: at.name, in: [], ask: () => askService(at.id, value, o).then((says) => () => says) }
     job.in.push(s)
     jobs.set(value, job)
   }
@@ -125,8 +169,11 @@ export async function testKeys(vault: Vault, secrets: readonly Rec<Secret>[], o:
   const left = [...jobs.values()]
   await Promise.all(Array.from({ length: 5 }, async () => {
     for (let j = left.shift(); j; j = left.shift()) {
-      const says = await askService(j.id, j.value, o)
-      for (const secret of j.in) tested.push({ secret, service: j.name, says })
+      const answer = await j.ask()
+      for (const secret of j.in) {
+        const says = answer(secret)
+        if (says) tested.push({ secret, service: j.name, says })
+      }
     }
   }))
   tested.sort((a, b) => a.secret.appId.localeCompare(b.secret.appId) || a.secret.environmentId.localeCompare(b.secret.environmentId) || a.secret.order - b.secret.order)

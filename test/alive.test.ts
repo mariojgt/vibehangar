@@ -45,7 +45,7 @@ test('what the answer of a service means', async () => {
     ['linear', 200, { data: { viewer: { id: '1' } } }, 'works'], ['figma', 403, { err: 'Invalid scope(s): files:read' }, 'works'], ['figma', 403, { err: 'Invalid token' }, 'refused'],
     ['github', 429, '', 'unsure'], ['github', 500, 'Oops', 'unsure'], ['github', 0, '', 'unsure'],
   ] as const) assert.equal(await say(id, status, body), want, `${id} ${status} ${JSON.stringify(body)}`)
-  assert.equal(ASKABLE.length, 24)
+  assert.equal(ASKABLE.length, 25)
 })
 
 async function shop(run: (v: Vault, url: string) => Promise<void>) {
@@ -130,3 +130,45 @@ globalThis.fetch = async (u, i) => String(u).startsWith('http://127.0.0.1') || S
     rmSync(dir, { recursive: true, force: true })
   }
 }))
+
+test('AWS is asked about both halves of a key, and never gets the second one', async () => {
+  const s = await startServer()
+  try {
+    const { vault: v } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const appId = await v.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [] } as unknown as App)
+    const id = (c: string) => `AK${'IA'}${c.repeat(16)}`
+    const half = (c: string) => `${c}7/+`.repeat(10)
+    const add = async (name: string, all: Record<string, string>) => {
+      const env = await v.create({ kind: 'environment', appId, name, type: 'local' } as Environment)
+      await setVariables(v, v.get<Environment>(env)!, Object.entries(all).map(([key, value]) => ({ key, value })), { newId })
+    }
+    await add('good', { AWS_ACCESS_KEY_ID: id('A'), AWS_SECRET_ACCESS_KEY: half('a'), AWS_DEFAULT_REGION: 'eu-west-1', S3_KEY: id('B'), S3_SECRET: half('b'), OTHER_SECRET: half('z') })
+    await add('mixed up', { AWS_ACCESS_KEY_ID: id('C'), AWS_SECRET_ACCESS_KEY: half('c') })
+    await add('wrong clock', { AWS_ACCESS_KEY_ID: id('D'), AWS_SECRET_ACCESS_KEY: half('d') })
+    await add('another company', { AWS_ACCESS_KEY_ID: id('E'), AWS_SECRET_ACCESS_KEY: half('e'), AWS_ENDPOINT_URL: 'https://storage.example.com' })
+    await add('china', { AWS_ACCESS_KEY_ID: id('F'), AWS_SECRET_ACCESS_KEY: half('f'), AWS_REGION: 'cn-north-1' })
+    await add('half', { AWS_ACCESS_KEY_ID: id('G') })
+
+    const calls: string[] = []
+    const no = (code: string, text: string) => new Response(`<Error><Code>${code}</Code><Message>${text}</Message></Error>`, { status: 403 })
+    const r = await testKeys(v, v.data.secrets, { fetch: (async (url: string, init: RequestInit) => {
+      const sent = JSON.stringify([url, init.headers, init.body])
+      calls.push(sent)
+      assert.equal(url, 'https://sts.amazonaws.com/')
+      if (sent.includes(id('A'))) return new Response('<GetCallerIdentityResponse/>')
+      if (sent.includes(id('B'))) return no('InvalidClientTokenId', 'The security token included in the request is invalid.')
+      if (sent.includes(id('C'))) return no('SignatureDoesNotMatch', 'The request signature we calculated does not match the signature you provided.')
+      return no('SignatureDoesNotMatch', 'Signature expired: 20270102T034758Z is now earlier than 20270102T043258Z')
+    }) as typeof fetch })
+    assert.equal(calls.length, 4, 'not the other company, China, or half a key')
+    for (const c of 'abcdefz') assert.ok(!calls.join().includes(`${c}7/+`), 'the secret half stays here')
+    const env = (x: { environmentId: string }) => v.get<Environment>(x.environmentId)!.name
+    assert.deepEqual(r.tested.map((t) => `${env(t.secret)} ${t.secret.key} ${t.says}`).sort(), [
+      'good AWS_ACCESS_KEY_ID works', 'good AWS_SECRET_ACCESS_KEY works', 'good S3_KEY refused',
+      'mixed up AWS_ACCESS_KEY_ID works', 'mixed up AWS_SECRET_ACCESS_KEY refused', 'wrong clock AWS_ACCESS_KEY_ID unsure',
+    ])
+    assert.deepEqual(deadKeys(v.data).map((k) => k.key).sort(), ['AWS_SECRET_ACCESS_KEY', 'S3_KEY'])
+  } finally {
+    await s.stop()
+  }
+})
