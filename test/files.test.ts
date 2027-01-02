@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { checkReadForTools, envFileOf, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
+import { checkFolderForTools, checkReadForTools, envFileOf, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 
 const HOME = process.env.HOME
@@ -52,16 +52,19 @@ test('AI tools cannot write where programs start from, or replace files outside 
   assert.throws(() => write(join(app, '.env.nowhere')), /link to something that does not exist/)
   assert.equal(readFileSync(join(home, '.profile'), 'utf8'), 'mine')
 
-  const mine = join(other, 'letter.txt')
+  // Anything that is not a key could be a program, or read by one.
+  for (const path of ['dist/server.js', 'package.json', 'tasks.json', 'Makefile', 'keys/notes.txt']) assert.throws(() => write(join(app, path)), /only write .env files and key files/, path)
+  const mine = join(other, '.env')
   writeFileSync(mine, 'mine')
   assert.throws(() => write(mine), /only replace files inside/)
   // The folder is a saved value, so calling the whole computer the app does not help.
-  for (const folder of ['/', join(home, '..'), home]) assert.throws(() => write(folder === home ? join(home, 'code/notes.txt') : mine, true, (writeFileSync(join(home, 'code/notes.txt'), 'mine'), { folder })), /only replace files inside/)
+  for (const folder of ['/', join(home, '..'), home]) assert.throws(() => write(folder === home ? join(home, 'code/.env') : mine, true, (writeFileSync(join(home, 'code/.env'), 'mine'), { folder })), /only replace files inside/)
   assert.equal(readFileSync(mine, 'utf8'), 'mine')
 
   // What they are for still works.
   write(join(app, 'keys/upload.jks'))
-  write(join(app, 'keys/upload.jks'))
+  // The one on the disk may be the only copy.
+  assert.throws(() => write(join(app, 'keys/upload.jks')), /do not replace key files/)
   write(join(other, 'upload.jks'), false)
   write(join(other, '.env.copy'), false)
   // The .env file of another project is not the tool's to replace.
@@ -78,12 +81,17 @@ test('another spelling of a path does not get around the guard, and projects kee
   const write = (path: string, t: { folder?: string } = tool) => writeSecretFile(path, 'x', { overwrite: true, tool: t })
   // On a Mac these are the same folder as the home folder.
   for (const twin of [join(home, '..', 'HOME'), `/System/Volumes/Data${home}`]) if (existsSync(twin)) assert.throws(() => write(join(twin, '.ssh/authorized_keys')), /AI tools cannot write/, twin)
-  for (const path of ['.git/hooks/pre-commit', '.vscode/tasks.json', '.husky/pre-commit', 'node_modules/x/index.js']) assert.throws(() => write(join(app, path)), /because programs start from there/, path)
+  // Whatever the app's folder is said to be, and with other capitals, which are the same folder on a Mac.
+  for (const path of ['.git/x.pem', '.vscode/x.key', 'node_modules/x/cacert.pem', 'Node_Modules/x/cacert.pem', 'VENDOR/x/ca.crt'])
+    for (const folder of [app, dirname(join(app, path))]) assert.throws(() => write(join(app, path), { folder }), /because programs start from there/, path)
   // Coding tools keep whole projects in hidden folders.
   const tree = join(home, '.tool/worktrees/one')
   mkdirSync(join(tree, '.git'), { recursive: true })
   write(join(tree, 'web/.env'), { folder: tree })
+  write(join(tree, 'android/upload.jks'), { folder: tree })
   assert.throws(() => write(join(tree, '.git/config'), { folder: tree }), /AI tools cannot write/)
+  // The settings of a program are not such a project, also when they are kept in git.
+  assert.throws(() => write(join(tree, 'plugin/start.lua'), { folder: tree }), /AI tools cannot write/)
 })
 
 test('a saved place for a .env file must be one', () => {
@@ -98,6 +106,15 @@ test('AI tools cannot pick up private files, but still find signing keys', () =>
   symlinkSync(join(home, '.ssh/id_ed25519'), join(app, 'notes.txt'))
   for (const path of [join(home, '.ssh/id_ed25519'), join(app, 'notes.txt'), join(home, '.aws/credentials'), join(home, 'Library/Keychains/x.db')]) assert.throws(() => checkReadForTools(path), /AI tools cannot read from/, path)
   for (const path of [join(home, '.android/debug.keystore'), join(home, 'Library/AuthKey_1.p8'), join(app, 'service-account.json'), join(other, 'x')]) checkReadForTools(path)
+  // A link may be called .env and lead somewhere else.
+  mkdirSync(join(home, '.aws'), { recursive: true })
+  writeFileSync(join(home, '.aws/credentials'), 'x')
+  symlinkSync(join(home, '.aws/credentials'), join(app, '.env.cloud'))
+  assert.throws(() => checkReadForTools(join(app, '.env.cloud')), /AI tools cannot read from .*\.aws/)
+  assert.throws(() => checkFolderForTools(join(home, '.aws')), /AI tools cannot read from/)
+  for (const dir of [app, join(home, '.tool/worktrees/one')]) checkFolderForTools(dir)
+  // And the owner's own command does not take a .env file from there because of a saved place.
+  assert.throws(() => envFileOf({ localPath: app }, { envFile: '.env.cloud' }), /is saved as the place/)
 })
 
 test('a saved file name cannot lead out of the app folder', () => {

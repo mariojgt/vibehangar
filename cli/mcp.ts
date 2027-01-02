@@ -21,7 +21,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkFolderForTools, checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
@@ -388,7 +388,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   }, async ({ app, environment, path, replace }, v) => {
     const a = appOf(v, app)
     const file = expand(path)
-    if (!ENV_FILE.test(basename(file))) checkReadForTools(file)
+    checkReadForTools(file)
     const pairs = parseDotenv(readFileSync(file, 'utf8'))
     if (!pairs.length) throw new Error('That file has no variables.')
     return summary(await setVariables(v, envOf(v, a, environment), pairs, { replace, newId }))
@@ -464,12 +464,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     return `Saved ${basename(full)} (id ${id}).`
   })
 
-  tool('write_file', { title: 'Write a key file to disk' }, 'Writes a stored file back to this computer. Refuses to write where git would commit it.', {
+  tool('write_file', { title: 'Write a key file to disk' }, 'Writes a stored key file back to this computer. Refuses to write where git would commit it, and never replaces a file that is there.', {
     app: AppRef,
     file: z.string().describe('File name or id'),
     path: z.string().optional().describe('Defaults to its original place in the app folder'),
-    overwrite: z.boolean().optional(),
-  }, async ({ app, file, path, overwrite }, v) => {
+  }, async ({ app, file, path }, v) => {
     const a = appOf(v, app)
     const f = v.data.files.find((x) => x.appId === a.id && (x.id === file || x.name === file))
     if (!f) throw new Error(`${a.name} has no file called "${file}".`)
@@ -477,7 +476,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const target = path ? expand(path) : folder && f.path ? inFolder(folder, f.path) : undefined
     if (!target) throw new Error('This file has no saved location, so pass a path.')
     if (basename(target) !== f.name) throw new Error(`The file keeps its name. Write it to a folder as ${f.name}.`)
-    writeSecretFile(target, await v.downloadFile(f.id), { overwrite, tool: { folder } })
+    if (existsSync(target)) throw new Error(`${target} is already there, and AI tools do not replace key files. Download it yourself in the web app.`)
+    writeSecretFile(target, await v.downloadFile(f.id), { tool: { folder } })
     return `Wrote ${target}.`
   })
 
@@ -488,10 +488,12 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   }, async ({ path, save, includeFiles }, v) => {
     const dir = expand(path)
     if (!existsSync(dir)) throw new Error(`${dir} does not exist.`)
+    checkFolderForTools(dir)
     const s = scanProject(dir)
     const report = {
       name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
       environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, neededButNotSet: s.missing,
+      linksLeftOut: s.left.length ? s.left.map((x) => `${x.file} leads to ${x.to}, outside of this project`) : undefined,
       needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }
     return save ? { saved: await importScan(v, s, { files: includeFiles }), ...report } : report

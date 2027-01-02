@@ -87,8 +87,9 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
   await fails('reveal_secret', { app: 'shop', environment: 'staging', key: 'SESSION_SECRET' }, /not show them/)
 
   await ok('save_file', { app: 'shop', path: join(project.dir, 'android/upload.jks'), purpose: 'Upload key' })
-  await fails('write_file', { app: 'shop', file: 'upload.jks' }, /already exists/)
-  await ok('write_file', { app: 'shop', file: 'upload.jks', overwrite: true })
+  await fails('write_file', { app: 'shop', file: 'upload.jks' }, /already there, and AI tools do not replace/)
+  rmSync(join(project.dir, 'android/upload.jks'))
+  await ok('write_file', { app: 'shop', file: 'upload.jks' })
   assert.equal(readFileSync(join(project.dir, 'android/upload.jks'), 'utf8'), 'KEYSTORE-BYTES-77')
 
   // What is still missing, and where to get it.

@@ -1,18 +1,36 @@
-import { existsSync, readdirSync, statSync, type Dirent } from 'node:fs'
+import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import type { EnvPair } from '../shared/dotenv.ts'
 import type { Needs, Phones } from '../shared/model.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
-import { readAtMost } from './files.ts'
+import { readAtMost, within } from './files.ts'
 
 export const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'Pods', 'venv', '__pycache__', 'coverage', 'out'])
 const TESTS = /^(tests?|__tests__|e2e|specs?|fixtures|examples?|docs?|storage|backups?|archived?|artifacts)$/i
 const CODE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.vue', '.svelte', '.astro', '.php', '.py', '.rs', '.go', '.rb', '.prisma'])
 const MAX_FILES = 12000
 
+let fence: string[] | undefined
+/** While `read` runs, links that lead out of these folders are as good as not there. A project from somebody else could point them at anything. */
+export function inside<T>(folders: string[], read: () => T): T {
+  const before = fence
+  fence = folders
+  try {
+    return read()
+  } finally {
+    fence = before
+  }
+}
+const isInside = (path: string, folders = fence): boolean => {
+  if (!folders) return true
+  const to = realpathSync(path)
+  return folders.some((f) => to === f || within(f, to))
+}
+
 export const ls = (dir: string): Dirent[] => {
   try {
+    if (!isInside(dir)) return []
     return readdirSync(dir, { withFileTypes: true })
   } catch {
     return []
@@ -20,7 +38,7 @@ export const ls = (dir: string): Dirent[] => {
 }
 export const read = (path: string): string | undefined => {
   try {
-    return readAtMost(path, 2_000_000)?.toString('utf8')
+    return isInside(path) ? readAtMost(path, 2_000_000)?.toString('utf8') : undefined
   } catch {
     return undefined
   }

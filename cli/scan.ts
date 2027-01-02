@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
@@ -9,10 +10,10 @@ import { linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { PROVIDER, providerForKey, providerForPackage } from '../shared/providers.ts'
 import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
-import { computerName, expand, folderOf, readEnd, readSmallFile } from './files.ts'
+import { computerName, expand, folderOf, readEnd, readSmallFile, within } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findAi } from './ai.ts'
-import { findNeeds, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
+import { findNeeds, inside, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
 
 export interface ScanEnv {
   file: string
@@ -38,6 +39,8 @@ export interface Scan {
   files: { path: string; purpose: string }[]
   /** Keys the code or a .env.example asks for that no real .env file has. */
   missing: string[]
+  /** Links called .env that lead to something outside of the project. What is there was not read. */
+  left: { file: string; to: string }[]
   needs: Needs
 }
 
@@ -55,20 +58,43 @@ export function findProjects(root: string, depth = 2): string[] {
     .flatMap((e) => findProjects(join(root, e.name), depth - 1))
 }
 
-/** Some projects link their .env to one that several folders share. A link to any other kind of file is left alone. */
-function sharedEnv(path: string, name: string): boolean {
-  try {
-    return isEnvFile(name) && isEnvFile(basename(realpathSync(path))) && statSync(path).isFile()
-  } catch {
-    return false
-  }
+/**
+ * Where the links in a project may lead: the project, the repository it is a part of, and when it is a worktree, the
+ * repository that one belongs to. Both of those have to name each other, because anybody can write a file called .git.
+ */
+function homeOf(dir: string): string[] {
+  const me = realpathSync(dir)
+  const roots = [me]
+  const git = gitOf(me)
+  const back = read(join(git.own, 'gitdir'))?.trim()
+  if (git.own !== git.shared && back && existsSync(back) && realpathSync(back) === join(me, '.git')) roots.push(dirname(realpathSync(git.shared)))
+  if (!existsSync(join(me, '.git')))
+    for (let at = dirname(me); dirname(at) !== at; at = dirname(at))
+      if (existsSync(join(at, '.git'))) {
+        // Some people keep their whole home folder in git.
+        if (at !== realpathSync(homedir()) && !within(at, realpathSync(homedir()))) roots.push(at)
+        break
+      }
+  return roots
 }
 
-function walk(dir: string, depth: number, visit: (path: string, name: string) => void): void {
+/** Some projects link their .env to one that several folders share. Says where a link leads that is not that. */
+function envLink(path: string, folders: string[]): string | undefined {
+  const to = realpathSync(path)
+  return statSync(to).isFile() && isEnvFile(basename(to)) && folders.some((f) => within(f, to)) ? undefined : to
+}
+
+function walk(dir: string, depth: number, folders: string[], visit: (path: string, name: string) => void, left: (path: string, to: string) => void): void {
   for (const e of ls(dir)) {
+    const path = join(dir, e.name)
     if (e.isDirectory()) {
-      if (depth > 0 && !e.name.startsWith('.') && !SKIP.has(e.name)) walk(join(dir, e.name), depth - 1, visit)
-    } else if (e.isFile() || (e.isSymbolicLink() && sharedEnv(join(dir, e.name), e.name))) visit(join(dir, e.name), e.name)
+      if (depth > 0 && !e.name.startsWith('.') && !SKIP.has(e.name)) walk(path, depth - 1, folders, visit, left)
+    } else if (e.isFile()) visit(path, e.name)
+    else if (e.isSymbolicLink() && isEnvFile(e.name) && existsSync(path)) {
+      const to = envLink(path, folders)
+      if (to) left(path, to)
+      else visit(path, e.name)
+    }
   }
 }
 
@@ -162,6 +188,11 @@ function remoteOf(dir: string): string | undefined {
 
 /** Reads one project folder. Nothing leaves this process until importScan saves it, encrypted. */
 export function scanProject(dir: string): Scan {
+  const folders = homeOf(dir)
+  const git = { repo: remoteOf(dir), worked: lastCommit(dir) }
+  return { ...inside(folders, () => readProject(dir, folders)), ...git }
+}
+function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worked'> {
   const pkg = json(join(dir, 'package.json'))
   const composer = json(join(dir, 'composer.json'))
   const packages = new Set<string>()
@@ -172,7 +203,9 @@ export function scanProject(dir: string): Scan {
   const paths: string[] = []
   const rel = (p: string) => relative(dir, p).split(sep).join('/')
 
-  walk(dir, 5, (path, name) => {
+  const left: Scan['left'] = []
+
+  walk(dir, 5, folders, (path, name) => {
     const at = rel(path)
     paths.push(at)
     if (!seen.has(name) || at.split('/').length < seen.get(name)!.split('/').length) seen.set(name, at)
@@ -188,7 +221,7 @@ export function scanProject(dir: string): Scan {
       const kind = KEY_FILES.find(([re]) => re.test(name))
       if (kind) files.push({ path: rel(path), purpose: kind[1] })
     }
-  })
+  }, (path, to) => left.push({ file: rel(path), to }))
   envs.sort((a, b) => a.file.length - b.file.length || a.file.localeCompare(b.file))
   const used = new Set<string>()
   for (const e of envs) {
@@ -226,7 +259,7 @@ export function scanProject(dir: string): Scan {
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
 
   return {
-    dir, name: basename(dir), description, repo: remoteOf(dir), worked: lastCommit(dir), stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description, left, stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }

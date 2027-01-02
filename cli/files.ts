@@ -18,7 +18,7 @@ export const folderOf = (a: { localPath?: string; copies?: { computer: string; p
 }
 
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
-const within = (folder: string, path: string) => {
+export const within = (folder: string, path: string) => {
   const r = relative(folder, path)
   return !!r && r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r)
 }
@@ -77,36 +77,53 @@ function belowRepo(path: string): string[] | undefined {
   }
   return undefined
 }
-/** Folders in a home folder that programs keep their own things in, and start from. Coding tools also keep whole projects there, and those do not count. */
+/** Files that hold a key for an app, and that no program runs. */
+const KEY_NAME = /\.(jks|keystore|p8|p12|pfx|cer|crt|pem|key|mobileprovision|provisionprofile)$|^(google-services|.*(service[-_]?account|credentials?|client[-_]?secrets?).*)\.json$|^GoogleService-Info\.plist$|^key(store)?\.properties$/i
+/**
+ * Folders in a home folder that programs keep their own things in, and start from. Coding tools also keep whole projects
+ * there. The .env and key files of those do not count, but the settings of an editor that somebody keeps in git do.
+ */
 function privateFolder(path: string): string | undefined {
   const names = below(homedir(), path) ?? []
   const first = names[0] ?? ''
   if (!first.startsWith('.') && !/^(library|appdata)$/i.test(first)) return undefined
-  const project = belowRepo(path)
+  const project = ENV_FILE.test(basename(path)) || KEY_NAME.test(basename(path)) ? belowRepo(path) : undefined
   return project && project.length < names.length - 1 ? undefined : join(homedir(), first)
 }
 
 /**
- * An AI tool may be talked into things by text it reads. Files that programs start from, like .zshrc, .ssh or
- * LaunchAgents, are out of its reach. It can add files elsewhere, and replace them only inside the app's folder.
+ * An AI tool may be talked into things by text it reads. So it can only write .env files and key files, which no program
+ * runs, and only outside of the folders that programs start from. It can replace a .env file inside the app's folder,
+ * and never a key file: the one on the disk may be the only copy there is.
  */
 function checkForTools(path: string, folder?: string): void {
+  const name = basename(path)
   const closed = privateFolder(path)
   if (closed) throw new Error(`AI tools cannot write to ${closed}. Do it yourself in the web app or with the vibehangar command.`)
-  // The folder is itself a saved value, so one that holds the whole home folder does not count.
+  if (!ENV_FILE.test(name)) {
+    if (!KEY_NAME.test(name)) throw new Error(`AI tools can only write .env files and key files, such as .jks, .p8 or a service account. Download ${name} yourself in the web app.`)
+    // The app's folder is a saved value that a tool can change, so it does not decide which part of a path counts.
+    const runs = (belowRepo(path) ?? below(homedir(), path) ?? path.split(sep)).find((x) => x.startsWith('.') || /^(node_modules|vendor)$/i.test(x))
+    if (runs) throw new Error(`AI tools cannot write to ${runs}, because programs start from there. Do it yourself in the web app.`)
+    if (existsSync(path)) throw new Error(`${path} is already there, and AI tools do not replace key files. Download it yourself in the web app.`)
+    return
+  }
+  // One that holds the whole home folder does not count either.
   const inApp = folder && !below(folder, real(homedir())) ? below(folder, path) : undefined
-  // Editors, git hooks and package managers run what is in these.
-  const runs = !ENV_FILE.test(basename(path)) && (inApp ?? belowRepo(path) ?? below(homedir(), path) ?? path.split(sep)).find((x) => x.startsWith('.') || x === 'node_modules' || x === 'vendor')
-  if (runs) throw new Error(`AI tools cannot write to ${runs}, because programs start from there. Do it yourself in the web app.`)
   if (existsSync(path) && !inApp?.length) throw new Error(`AI tools can only replace files inside the app's folder. Choose a new name for ${path}.`)
 }
 
 const KEY_FILE = /\.(jks|keystore|p8|p12|pfx|cer|pem|mobileprovision|provisionprofile)$/i
-/** A tool could be talked into saving your private files, to read them later. Signing keys in hidden folders are still fine. */
+/** A tool could be talked into saving your private files, to read them later. Signing keys in hidden folders are still fine. The name that counts is the one behind a link. */
 export function checkReadForTools(path: string): void {
   const target = real(path)
   const closed = !KEY_FILE.test(target) && privateFolder(target)
-  if (closed) throw new Error(`AI tools cannot read from ${closed}. Save that file yourself in the web app.`)
+  if (closed) throw new Error(`AI tools cannot read from ${closed}. Save that file yourself in the web app, or with the vibehangar command.`)
+}
+/** The same for a whole project. */
+export function checkFolderForTools(dir: string): void {
+  const closed = privateFolder(join(real(dir), '.env'))
+  if (closed) throw new Error(`AI tools cannot read from ${closed}. Scan that folder yourself with the vibehangar command.`)
 }
 
 /** Where a variable file of an app goes. The folder and the name are saved values that a tool may have changed, so nothing but a .env file in a normal folder is written from them. */
