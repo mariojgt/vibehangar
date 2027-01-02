@@ -275,6 +275,8 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
 
 function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; second: boolean }) {
   // Asked for when this browser has not given one lately.
+  // The same for each try on this page, so that the owner is not warned of their own typing mistakes.
+  const [fresh] = useState(newDevice)
   const [withCode, setWithCode] = useState(() => second && !knownHere.get())
   const [code, setCode] = useState('')
   const [mode, setMode] = useState<'password' | 'recovery'>('password')
@@ -285,7 +287,7 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
   const called = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : name ? 'your vault' : 'Vibehangar'
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (mode === 'recovery') return setRecovered(await unlockWithRecovery(BASE, value))
-    const device = withCode ? newDevice() : knownHere.get()
+    const device = withCode ? fresh : knownHere.get()
     const v = await unlock(BASE, value, { code: withCode ? code : undefined, device }).catch((e: unknown) => {
       // What this browser shows is too old, or was taken back.
       if (e instanceof ApiError && e.status === 428) (knownHere.clear(), setWithCode(true))

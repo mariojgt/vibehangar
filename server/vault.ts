@@ -34,7 +34,9 @@ const TRASH_PAGE = 1000
 const SESSION_STEP = 5 * 60 * 1000
 const ID = /^[a-z0-9]{1,40}$/
 /** One answer for both, so that nobody learns which of the two was right. */
-const WRONG_CODE = 'The password or the code is not right.'
+const WRONG_CODE = 'The password or the code is not right. After a few wrong ones, wait some minutes before you try again.'
+/** Stands for the page that gave a code, to know its tries from the ones of somebody else. */
+const tryOf = (device: unknown): string[] => (typeof device === 'string' ? [sha(device).slice(0, 16)] : [])
 
 export interface VaultOptions {
   /** Made up when missing. */
@@ -377,7 +379,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       }
       if (withCode && !second.codeIsRight(b.code, b.device)) {
         failed(ip)
-        audit('Unknown', 'login.stopped', [], from)
+        audit('Unknown', 'login.stopped', tryOf(b.device), from)
         throw new HttpError(401, WRONG_CODE)
       }
       passed(ip)
@@ -385,8 +387,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       // From the last time somebody got in until now.
       const since = (what: string) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit WHERE ${what} AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery', 'login.passkey')), 0)`)!.n
       const wrong = since("action = 'login.failed'")
-      // Somebody who knows the password. The last minutes are left out, since that was probably a typing mistake just now.
-      const stopped = since(`action = 'login.stopped' AND at < ${Date.now() - 5 * 60000}`)
+      // Somebody who knows the password. Typing mistakes on the page that got in now do not count.
+      const stopped = since(`action = 'login.stopped' AND record_ids <> '${JSON.stringify(tryOf(b.device))}'`)
       audit('You', via === 'password' ? 'login' : `login.${via}`, [], from)
       return { session: startSession(via, from), wrong, stopped, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
     }

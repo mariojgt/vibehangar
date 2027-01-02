@@ -78,7 +78,7 @@ const VAULT = [
   // A passkey opens the vault like the password does: its secret is turned into a sign-in value, of which only the hash is here, and a key that the server never sees.
   'CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, name TEXT NOT NULL, auth_hash TEXT NOT NULL, keys TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER) STRICT',
   // The second step for the password. The server has to know the secret, or it could not check a code.
-  'CREATE TABLE IF NOT EXISTS second (id INTEGER PRIMARY KEY CHECK (id = 1), secret TEXT NOT NULL, last INTEGER NOT NULL, at INTEGER NOT NULL) STRICT',
+  'CREATE TABLE IF NOT EXISTS second (id INTEGER PRIMARY KEY CHECK (id = 1), secret TEXT NOT NULL, last INTEGER NOT NULL, at INTEGER NOT NULL, wrong INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0) STRICT',
   // Browsers that gave a code lately, by the hash of what they show instead.
   'CREATE TABLE IF NOT EXISTS trusted (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL) STRICT',
   // While a vault gets new keys: who is doing it, and what has been encrypted again so far.
@@ -110,7 +110,7 @@ const REGISTRY = [
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 11
+export const SCHEMA = 12
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)
@@ -121,6 +121,7 @@ export function prepareVault(db: Db): void {
   if (!has('vault', 'terms')) for (const c of ['terms TEXT', 'terms_at INTEGER']) db.run(`ALTER TABLE vault ADD COLUMN ${c}`)
   if (!has('revisions', 'until')) db.run('ALTER TABLE revisions ADD COLUMN until INTEGER NOT NULL DEFAULT 0')
   for (const table of ['sessions', 'audit']) if (!has(table, 'device')) db.run(`ALTER TABLE ${table} ADD COLUMN device TEXT`)
+  if (!has('second', 'wrong')) for (const c of ['wrong', 'until']) db.run(`ALTER TABLE second ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`)
   if (!has('sessions', 'started')) db.run('ALTER TABLE sessions ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
 }
 export function prepareRegistry(db: Db): void {

@@ -33,6 +33,8 @@ function checkWords(data: number[], n: number): number[] {
   }
   return rest.slice(data.length)
 }
+/** So many bytes fit in. */
+export const QR_ROOM = 213
 /** The bits of a number, followed by what is left after dividing it. */
 function withRest(value: number, by: number, bits: number): number {
   let rest = value << bits
