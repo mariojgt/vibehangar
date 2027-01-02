@@ -13,6 +13,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { computerName, expand, folderOf, readEnd, readSmallFile, within } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findAi } from './ai.ts'
+import { findLeaks, keyFinder } from './leaks.ts'
 import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS, texts } from './needs.ts'
 
 export interface ScanEnv {
@@ -46,7 +47,7 @@ export interface Scan {
 
 const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile', 'mix.exs', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Package.swift', 'deno.json', 'deno.jsonc', 'project.godot', 'hugo.toml', 'Pipfile']
 
-const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|dist|vault|keys|schema)$/.test(n)
+const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|tpl|stub|defaults?|dist|vault|keys|schema)$/.test(n)
 const isProject = (dir: string) => MARKERS.some((m) => existsSync(join(dir, m))) || ls(dir).some((f) => f.isFile() && isEnvFile(f.name))
 
 /** Folders of a person in which nobody keeps projects. A Mac also asks for permission before a program may look into some of them. */
@@ -262,7 +263,10 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
     used.add(e.name)
   }
 
-  const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files }), ai: findAi(dir) }
+  const keys = keyFinder(envs, example)
+  const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files, see: keys.see }), ai: findAi(dir) }
+  const leaks = findLeaks(dir, { envs, files, keys, named: new Set(needs.ai?.exposed.map((x) => x.file)), isEnvFile })
+  if (leaks.length) needs.leaks = leaks
   const providers = new Set<string>()
   for (const k of [...envs.flatMap((e) => e.pairs.map((p) => p.key)), ...example.keys(), ...needs.keys.map((x) => x.key)]) {
     const p = providerForKey(k)

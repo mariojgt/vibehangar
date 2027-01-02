@@ -1,10 +1,12 @@
 import { ArrowUpRight, Check, ClipboardCopy, KeyRound, OctagonAlert, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { TokenInfo } from '../../../shared/api.ts'
+import { allLeaks } from '../../../shared/leaks.ts'
 import { LEVELS, liveAlerts, liveRows } from '../../../shared/live.ts'
 import { safeUrl, type AlertLevel, type Data } from '../../../shared/model.ts'
 import { keyReview } from '../../../shared/report.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
+import { Leaks } from '../leaks.tsx'
 import { loadCounts, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { ago, Button, Card, copy, cx, Empty, Page, Segmented } from '../ui.tsx'
@@ -67,7 +69,8 @@ export function SecurityPage() {
     [!wrong, 'Wrong passwords', wrong ? `${plural(wrong, 'wrong try', )} in the last 30 days.`.replace('trys', 'tries') : 'None in the last 30 days.', 'activity'],
   ]
   return (
-    <Page title="Security" sub="Known weak spots in the packages you use, keys worth replacing, and who can get into this vault.">
+    <Page title="Security" sub="Keys that others may see, known weak spots in the packages you use, and who can get into this vault.">
+      <Leaks list={allLeaks(d)} apps />
       <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">{LEVELS.map((l) => {
         const n = alerts.filter((a) => a.level === l).length
         const { Icon, name, number } = LEVEL[l]

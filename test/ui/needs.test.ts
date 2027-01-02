@@ -46,6 +46,19 @@ test('what does not apply can be hidden and brought back', async () => {
   assert.equal((await inPlace())[1], all)
 })
 
+test('a key that others may see is reported with what to do, and can be marked as fine', async () => {
+  await open(p, '/')
+  await p.getByText('Invoice Fox: a key that is still in use is in the history of the repository').waitFor()
+  await open(p, '/security')
+  const card = p.getByRole('region', { name: 'Written out in the code' })
+  await card.getByText('VAT_CHECK_TOKEN in app/Services/Vat.php:14').waitFor()
+  await card.getByRole('button', { name: 'This is fine: app/Services/Vat.php' }).click()
+  await card.waitFor({ state: 'detached' })
+  await p.getByRole('region', { name: 'In the history of the repository' }).getByRole('link', { name: 'Invoice Fox' }).click()
+  await p.getByRole('button', { name: 'Show again' }).click()
+  await card.getByText('VAT_CHECK_TOKEN').waitFor()
+})
+
 test('a phone app: signing passwords, a new signing key, and a test channel', async () => {
   await open(p, '/apps/panela/needs')
   const android = p.getByRole('region', { name: 'Android' })

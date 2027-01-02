@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { scanProject } from '../cli/scan.ts'
+import { keysIn, leaksOf, leakTask, sayLeak, sentToBrowser } from '../shared/leaks.ts'
+import type { App, Data, Rec } from '../shared/model.ts'
+import { findIssues } from '../shared/report.ts'
+
+// Made up here, in pieces, so that no program takes them for keys that leaked.
+const letters = 'aZ3kQ9xW7mB2vT5nR8cL4jH6gF1dS0pYeUiOo'
+const made = (start: string, n: number, from = 0) => start + (letters + letters + letters).slice(from, from + n)
+const stripe = made(['sk', 'live', ''].join('_'), 24)
+const openai = made(['sk', 'proj', ''].join('-'), 60)
+const mail = made(['re', letters.slice(3, 11), ''].join('_'), 24)
+const session = made('', 36, 5)
+
+function repo(t: TestContext) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vh-leaks-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=A', '-c', 'user.email=a@b.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' }).toString()
+  const write = (name: string, text: string) => (mkdirSync(dirname(join(dir, name)), { recursive: true }), writeFileSync(join(dir, name), text))
+  const commit = () => (git('add', '-A'), git('commit', '-q', '-m', 'x'))
+  const leaks = () => (scanProject(dir).needs.leaks ?? []).map((x) => `${x.where} ${sayLeak(x)}`)
+  git('init', '-q')
+  return { dir, git, write, commit, leaks }
+}
+
+test('a key in git is found while the file is there, and afterwards for as long as the key is in use', (t) => {
+  const r = repo(t)
+  r.write('.env', `STRIPE_SECRET_KEY=${stripe}\nSESSION_SECRET=${session}\nAPP_NAME=Shop\n`)
+  assert.deepEqual(r.leaks(), ['next .env (STRIPE_SECRET_KEY, SESSION_SECRET)'])
+  r.commit()
+  assert.deepEqual(r.leaks(), ['repo .env (STRIPE_SECRET_KEY, SESSION_SECRET)'])
+  r.git('rm', '-q', '--cached', '.env')
+  r.write('.gitignore', '.env\n')
+  r.commit()
+  assert.deepEqual(r.leaks(), ['history .env (STRIPE_SECRET_KEY, SESSION_SECRET)'])
+  // One is replaced, the other is not.
+  r.write('.env', `STRIPE_SECRET_KEY=${made(['sk', 'live', ''].join('_'), 24, 9)}\nSESSION_SECRET=${session}\n`)
+  assert.deepEqual(r.leaks(), ['history .env (SESSION_SECRET)'])
+  r.write('.env', `SESSION_SECRET=${made('', 36, 11)}\n`)
+  assert.deepEqual(r.leaks(), [])
+})
+
+test('a key that only another branch has is found too', (t) => {
+  const r = repo(t)
+  r.write('.gitignore', '.env\n')
+  r.write('config/app.env.js', '')
+  r.commit()
+  r.git('checkout', '-q', '-b', 'try')
+  r.write('apps/web/.env.production', `SESSION_SECRET=${session}\n`)
+  r.commit()
+  r.git('checkout', '-q', '-')
+  r.write('.env', `SESSION_SECRET=${session}\n`)
+  assert.deepEqual(r.leaks(), ['history apps/web/.env.production (SESSION_SECRET)'])
+})
+
+test('keys in the code are found by their value and by what they look like', (t) => {
+  const r = repo(t)
+  const odd = `${letters.slice(4, 20)}%${letters.slice(1, 6)}`
+  r.write('.gitignore', '.env\nlocal.json\n')
+  r.write('.env', `DB_PASSWORD='${odd}'\nRESEND_API_KEY=${mail}\nSENTRY_DSN=https://${session.toLowerCase()}@o1.ingest.sentry.io/1\n`)
+  r.write('src/pay.ts', `import x from 'y'\n\nconst key = '${stripe}'\n`)
+  r.write('deploy/values.yml', `db:\n  password: "${odd}"\n`)
+  r.write('.github/workflows/ci.yml', `env:\n  KEY: ${mail}\n`)
+  r.write('src/sentry.ts', `init({ dsn: 'https://${session.toLowerCase()}@o1.ingest.sentry.io/1' })`)
+  r.write('local.json', `{"key":"${stripe}"}`)
+  r.write('src/pay.test.ts', `const key = '${stripe}'`)
+  r.write('docs/example.md', `Use ${['sk', 'live', 'your-key-goes-here-1234567'].join('_')}`)
+  r.write('src/lib.rs', `fn a() {}\n#[cfg(test)]\nmod tests { const K: &str = "${stripe}"; }\n`)
+  r.commit()
+  assert.deepEqual(r.leaks().sort(), ['code .github/workflows/ci.yml:2 (RESEND_API_KEY)', 'code deploy/values.yml:2 (DB_PASSWORD)', 'code src/pay.ts:3 (Stripe secret key)'])
+  const all = JSON.stringify(scanProject(r.dir).needs)
+  for (const value of [stripe, odd, mail, session]) assert.ok(!all.includes(value) && !all.includes(value.slice(0, 12)), 'only names and places')
+})
+
+test('files for an example, for tests, and files that belong to the app are left alone', (t) => {
+  const r = repo(t)
+  r.write('.env.example', `SESSION_SECRET=${session}\n`)
+  r.write('.env.stub', `STRIPE_SECRET_KEY=${stripe}\n`)
+  r.write('.env.testing', `APP_KEY=${made('base64:', 43)}=\n`)
+  r.write('.env', `SESSION_SECRET=${session}\nDB_PASSWORD=password\nDATABASE_URL=postgres://app:${letters.slice(0, 16)}@localhost:5432/app\nTOKEN_TYPE=${letters.slice(0, 20)}\nGITHUB_URL=https://github.com/someone/project\n`)
+  r.write('android/app/google-services.json', '{}')
+  r.commit()
+  assert.deepEqual(r.leaks(), [])
+})
+
+test('a signing key in git is found, also after it was deleted there', (t) => {
+  const r = repo(t)
+  r.write('android/upload.jks', letters)
+  r.commit()
+  assert.deepEqual(r.leaks(), ['repo android/upload.jks (Android signing key)'])
+  r.git('rm', '-q', '--cached', 'android/upload.jks')
+  r.write('.gitignore', '*.jks\n')
+  r.commit()
+  assert.deepEqual(r.leaks(), ['history android/upload.jks (Android signing key)'])
+})
+
+test('a project from somebody else cannot start a program through the settings of git', (t) => {
+  const r = repo(t)
+  r.write('.env', `SESSION_SECRET=${session}\n`)
+  r.commit()
+  const mark = join(r.dir, 'ran')
+  const run = `touch ${mark}; true`
+  for (const [k, v] of [['core.fsmonitor', run], ['log.showSignature', 'true'], ['gpg.program', run], ['core.pager', run], ['diff.external', run], ['core.sshCommand', run], ['credential.helper', `!${run}`]]) r.git('config', k!, v!)
+  assert.deepEqual(r.leaks(), ['repo .env (SESSION_SECRET)'])
+  assert.throws(() => realpathSync(mark), 'nothing was started')
+})
+
+test('names that send a key to every visitor', () => {
+  for (const k of ['NEXT_PUBLIC_OPENAI_API_KEY', 'VITE_ANTHROPIC_API_KEY', 'REACT_APP_STRIPE_SECRET_KEY', 'EXPO_PUBLIC_SUPABASE_SERVICE_ROLE_KEY', 'NUXT_PUBLIC_RESEND_API_KEY', 'PUBLIC_DATABASE_URL', 'VITE_GITHUB_TOKEN']) assert.ok(sentToBrowser(k), k)
+  for (const k of ['OPENAI_API_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'VITE_PUSHER_APP_KEY', 'NEXT_PUBLIC_POSTHOG_KEY', 'NEXT_PUBLIC_FIREBASE_API_KEY', 'VITE_GITLAB_TOKEN_TYPE', 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', 'NEXT_PUBLIC_SENTRY_DSN', 'VITE_APP_NAME', 'PUBLIC_URL', 'NEXT_PUBLIC_VAPI_PUBLIC_KEY', 'VITE_RECAPTCHA_SITE_KEY']) assert.ok(!sentToBrowser(k), k)
+})
+
+test('a long text without keys takes no time, and strange ones do not either', () => {
+  const t = performance.now()
+  for (const x of ['a'.repeat(4e5), 'sk-'.repeat(1e5), 'eyJ'.repeat(1e5), `${'eyJabcdefghijk.'.repeat(3e4)}`, '://a:'.repeat(8e4), `postgres://${'a:'.repeat(1e5)}`, '-----BEGIN PRIVATE KEY-----'.repeat(1e4), 'SG.'.repeat(1e5), 'https://discord.com/api/webhooks/'.repeat(1e4)]) keysIn(x)
+  assert.ok(performance.now() - t < 1500, `${Math.round(performance.now() - t)} ms`)
+  assert.deepEqual(keysIn(`a ${openai} b`).map((x) => x.what), ['OpenAI API key'])
+})
+
+test('the owner is told once for each kind, can say that one is fine, and can hand the rest to an AI tool', () => {
+  const app = { kind: 'app', id: 'a', rev: 1, updatedAt: 0, hasSecret: false, name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'x' }], needs: { leaks: [{ where: 'code', file: 'a.ts', line: 3, what: ['Stripe secret key'] }, { where: 'repo', file: '.env', what: ['A_KEY', 'B_KEY'] }] } } as unknown as Rec<App>
+  const d = { apps: [app], computers: [], domains: [], services: [], tasks: [], files: [], connections: [], live: [], settings: { currency: 'USD' },
+    environments: [{ id: 'e', appId: 'a', name: 'production', type: 'production' }], secrets: [{ id: 's', appId: 'a', environmentId: 'e', key: 'VITE_OPENAI_API_KEY', hasSecret: true, changedAt: Date.now() }] } as unknown as Data
+  const mine = () => findIssues(d).filter((x) => x.link === 'apps/shop/variables').map((x) => `${x.level} ${x.title}`)
+  assert.deepEqual(mine(), ['critical Shop: 2 keys are in the Git repository', 'critical Shop: a key is written out in the code', 'critical Shop: a secret key is sent to every visitor'])
+  app.notNeeded = ['leak:code:a.ts', 'leak:browser:production']
+  assert.deepEqual(mine(), ['critical Shop: 2 keys are in the Git repository'])
+  const task = leakTask(leaksOf(d, app).map((leak) => ({ app, leak })))
+  assert.match(task, /- Shop: \.env \(A_KEY, B_KEY\)/)
+  assert.match(task, /Never print a key/)
+})

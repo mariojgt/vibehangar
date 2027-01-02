@@ -55,6 +55,18 @@ export interface Needs {
   files: { path: string; purpose: string }[]
   phones: Phones
   ai?: AiSetup
+  /** Places where others may see a key. */
+  leaks?: Leak[]
+}
+
+/** A key in a place where others may see it. Names and places, never the key. */
+export interface Leak {
+  /** In the repository, only in its history, written out in the code, copied into the page that visitors get, or about to be committed. */
+  where: 'repo' | 'history' | 'code' | 'browser' | 'next'
+  file: string
+  line?: number
+  /** Names of variables, or the kinds of keys. */
+  what: string[]
 }
 
 /** How AI tools are set up in the project: names and places only. */

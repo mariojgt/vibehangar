@@ -8,7 +8,7 @@ import { newId, randomBytes } from '../shared/crypto.ts'
 import { holdsValue, parseDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
 import {
-  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Rec,
+  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
   type Service, type Task,
 } from '../shared/model.ts'
 import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
@@ -23,6 +23,7 @@ import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
+import { LEAK_TEXT, leaksOf, sayLeak } from '../shared/leaks.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 import { olderText } from '../shared/text.ts'
 
@@ -40,6 +41,7 @@ More:
 - Use reveal_secret only when the user asks to see a value.
 - If a call says that access is turned off, the user did that on purpose. Say so and stop. Do not look for the same values elsewhere.`
 
+const tellLeak = (x: Leak): string => `${LEAK_TEXT[x.where].title}: ${sayLeak(x)}. ${LEAK_TEXT[x.where].fix}`
 const clean = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 
 export function createMcpServer(open: () => Promise<Vault>, version: string): McpServer {
@@ -143,9 +145,10 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const d = v.data
     const service = new Map(d.services.map((s) => [s.id, s]))
     const r = costReport(d)
+    const leaks = leaksOf(d, a)
     return {
       id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
-      onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
+      onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
         variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, empty: s.hasSecret ? undefined : true })),
@@ -501,6 +504,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const report = {
       name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
       environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, neededButNotSet: s.missing,
+      keysOthersMaySee: s.needs.leaks?.map(tellLeak),
       linksLeftOut: s.left.length ? s.left.map((x) => `${x.file} leads to ${x.to}, outside of this project`) : undefined,
       needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }
