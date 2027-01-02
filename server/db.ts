@@ -94,7 +94,8 @@ const VAULT = [
     actor TEXT NOT NULL,
     action TEXT NOT NULL,
     record_ids TEXT NOT NULL,
-    device TEXT
+    device TEXT,
+    n INTEGER
   ) STRICT`,
   "CREATE INDEX IF NOT EXISTS audit_failed ON audit (id) WHERE action = 'login.failed'",
 ]
@@ -110,7 +111,7 @@ const REGISTRY = [
 ]
 
 /** Goes up when a table or column is added, so Cloudflare only prepares a vault again when there is something to do. */
-export const SCHEMA = 12
+export const SCHEMA = 13
 
 export function prepareVault(db: Db): void {
   for (const sql of VAULT) db.run(sql)
@@ -121,6 +122,7 @@ export function prepareVault(db: Db): void {
   if (!has('vault', 'terms')) for (const c of ['terms TEXT', 'terms_at INTEGER']) db.run(`ALTER TABLE vault ADD COLUMN ${c}`)
   if (!has('revisions', 'until')) db.run('ALTER TABLE revisions ADD COLUMN until INTEGER NOT NULL DEFAULT 0')
   for (const table of ['sessions', 'audit']) if (!has(table, 'device')) db.run(`ALTER TABLE ${table} ADD COLUMN device TEXT`)
+  if (!has('audit', 'n')) db.run('ALTER TABLE audit ADD COLUMN n INTEGER')
   if (!has('second', 'wrong')) for (const c of ['wrong', 'until']) db.run(`ALTER TABLE second ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`)
   if (!has('sessions', 'started')) db.run('ALTER TABLE sessions ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
 }

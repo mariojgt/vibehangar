@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Api, type Status } from '../../shared/api.ts'
+import { Api, type AuditCount, type Status } from '../../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
 import { makeBackup, restoreBackup } from '../../shared/backup.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
@@ -123,6 +123,21 @@ test('a vault has a size limit, can be deleted by its owner, and its name is fre
     await assert.rejects(new Api(`${c.url}/v/ana`).json('GET', '/status'), /no vault/)
     assert.deepEqual(await c.sql('VaultObject', 'ana', "SELECT name FROM sqlite_master WHERE name IN ('vault', 'records', 'blobs', 'about')"), [], 'nothing of it is left')
     assert.equal((await open(c, 'ana', 'someone else entirely')).data.apps.length, 0)
+  } finally {
+    await c.stop()
+  }
+})
+
+test('a token that reads in a loop cannot fill a vault', async () => {
+  const c = await startCloud({ SIGNUPS: 'open', MAX_VAULT_MB: '10' })
+  try {
+    const ana = await open(c, 'ana', 'ana has a long password')
+    const ids = await ana.commit(Array.from({ length: 500 }, (_, i) => ({ put: { kind: 'secret', appId: 'a', environmentId: 'e', key: `K_${i}`, order: 0, changedAt: 1 }, secret: 'made-up' })))
+    const reader = await Vault.fromToken(`${c.url}/v/ana`, await createToken(ana, 'reader', { write: false, secrets: 'use' }, null))
+    for (let i = 0; i < 50; i++) await Promise.all(Array.from({ length: 20 }, () => reader.api.json('POST', '/secrets/read', { ids })))
+    await ana.create(app('Still room'))
+    const counts = await ana.api.json<AuditCount[]>('GET', '/audit/counts')
+    assert.equal(counts.filter((x) => x.action === 'secret.read').reduce((n, x) => n + x.n, 0), 1000 * 500)
   } finally {
     await c.stop()
   }

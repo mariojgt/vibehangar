@@ -5,7 +5,7 @@ import { toData, type Data, type Entity, type Rec } from './model.ts'
 
 export type Change =
   | { put: Entity; id?: string; secret?: string | null; live?: true }
-  | { remove: string }
+  | { remove: string; live?: true }
 
 const PAGE = 500
 
@@ -203,7 +203,7 @@ export class Vault {
     for (const c of changes) {
       if ('remove' in c) {
         ids.push(c.remove)
-        ops.push({ op: 'delete', id: c.remove, baseRev: this.records.get(c.remove)?.rev ?? this.unreadable.get(c.remove) ?? 0 })
+        ops.push({ op: 'delete', id: c.remove, baseRev: this.records.get(c.remove)?.rev ?? this.unreadable.get(c.remove) ?? 0, ...(c.live && { live: true as const }) })
         continue
       }
       const id = c.id ?? newId()
