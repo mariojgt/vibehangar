@@ -71,6 +71,10 @@ export function Textarea({ className, ...p }: TextareaHTMLAttributes<HTMLTextAre
 export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select id={useContext(LabelId)} className={cx(control, 'h-10 pr-8', className)} {...p}>{children}</select>
 }
+/** The field for a code, at sign-in and when this is set up. */
+export const CodeInput = ({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) => (
+  <Input value={value} onChange={(e) => onChange(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" title="Six numbers" maxLength={7} required autoFocus={autoFocus} placeholder="123 456" className="font-mono tracking-[0.12em]" />
+)
 export function PasswordInput(p: InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false)
   return (

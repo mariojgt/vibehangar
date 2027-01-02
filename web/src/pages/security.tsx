@@ -1,6 +1,6 @@
 import { ArrowUpRight, Check, ClipboardCopy, KeyRound, OctagonAlert, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
-import type { TokenInfo } from '../../../shared/api.ts'
+import type { SecondStep, TokenInfo } from '../../../shared/api.ts'
 import { allLeaks } from '../../../shared/leaks.ts'
 import { LEVELS, liveAlerts, liveRows } from '../../../shared/live.ts'
 import { safeUrl, type AlertLevel, type Data } from '../../../shared/model.ts'
@@ -62,8 +62,10 @@ export function SecurityPage() {
   const open = live.filter((t) => t.scopes.secrets === 'reveal')
   const forever = live.filter((t) => t.expiresAt === null)
   const backup = useLastBackup()
+  const second = useLive(() => getVault().api.json<SecondStep>('GET', '/second'))
   const checks: [ok: boolean, title: string, text: string, to: string][] = [
     [!!backup && backup > monthAgo, 'Backup', backup ? `The last one was ${ago(backup)}.` : backup === null ? 'You have not made one yet.' : 'Looking it up.', 'settings'],
+    [!!second?.on, 'A stolen password', second?.on ? 'Not enough to get in. A new browser needs a code from your phone too.' : second ? 'Would open this vault. Ask for a code from your phone too.' : 'Looking it up.', 'settings'],
     [!open.length, 'AI tools that can show keys', open.length ? `${open.map((t) => t.name).join(', ')} can put keys into a conversation.` : 'None can show a key in a conversation.', 'connect'],
     [!forever.length, 'Tokens that never end', forever.length ? `${forever.map((t) => t.name).join(', ')}. Give them an end date.` : 'Every token has an end date.', 'connect'],
     [!wrong, 'Wrong passwords', wrong ? `${plural(wrong, 'wrong try', )} in the last 30 days.`.replace('trys', 'tries') : 'None in the last 30 days.', 'activity'],

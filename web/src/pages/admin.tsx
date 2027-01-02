@@ -1,7 +1,7 @@
 import { nameOf, plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AuditEntry, PasskeyInfo, SecretsScope, TokenInfo } from '../../../shared/api.ts'
+import type { AuditEntry, PasskeyInfo, SecondStep, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { AiCard } from '../ai.tsx'
 import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createBackupToken, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
@@ -14,8 +14,9 @@ import { AiIcon } from '../icons.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { SecondStepCard } from '../second.tsx'
 import { canUsePasskeys, deviceName, makePasskey, passkeyHere } from '../passkey.ts'
-import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
+import { account, accountHere, act, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
 
@@ -228,13 +229,14 @@ export function SettingsPage() {
   const [changed, setChanged] = useState(false)
   const [minutes, setMinutes] = useState(String(lockMinutes.get()))
   const last = useLastBackup()
+  const [second, reloadSecond] = useLoad(() => getVault().api.json<SecondStep>('GET', '/second'))
   const used = [...new Set([...d.services, ...d.domains].flatMap((x) => (x.cost?.amount ? [x.cost.currency] : [])))].filter((c) => c !== s.currency)
 
   const change = async () => {
     const weak = passwordProblem(next, ownWords())
     if (weak) return toast(weak, true)
     setBusy(true)
-    if (await act((v) => changePassword(v, current, next), 'Password changed')) (setCurrent(''), setNext(''), setChanged(true))
+    if (await act((v) => changePassword(v, current, next, knownHere.get()), 'Password changed')) (setCurrent(''), setNext(''), setChanged(true))
     setBusy(false)
   }
   const backup = () => act(async (v) => {
@@ -262,7 +264,7 @@ export function SettingsPage() {
             <div className="space-y-4">
               <Field label="Theme"><div><Segmented<Theme> label="Theme" value={theme.get()} onChange={theme.set} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></div></Field>
               <Field label="Lock when idle" hint="Reloading the page always locks it."><Select value={minutes} onChange={(e) => (setMinutes(e.target.value), lockMinutes.set(Number(e.target.value)))}><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="60">After 1 hour</option></Select></Field>
-              <div><Button icon={LockKeyhole} onClick={() => void act((v) => v.api.json('DELETE', '/sessions'), 'Locked everywhere else')}>Lock all other devices</Button><p className="mt-2 text-[0.9rem] text-ink2">Every sign-in also ends by itself after 12 hours.</p></div>
+              <div><Button icon={LockKeyhole} onClick={() => void act((v) => v.api.json('DELETE', '/sessions', { device: knownHere.get() }), 'Locked everywhere else')}>Lock all other devices</Button><p className="mt-2 text-[0.9rem] text-ink2">Every sign-in also ends by itself after 12 hours.</p></div>
             </div>
           </Card>
         </div>
@@ -275,6 +277,7 @@ export function SettingsPage() {
             </form>
             {changed && <StillOpen />}
           </Card>
+          <SecondStepCard state={second ?? undefined} reload={reloadSecond} />
           <Passkeys />
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>

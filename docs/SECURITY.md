@@ -10,6 +10,7 @@
 | Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
 | | Names and last use of your passkeys |
+| | If you ask for a code from your phone: the secret that makes the codes |
 | | Sessions, stored hashed, and for about an hour the address of a device that entered a wrong password |
 
 Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
@@ -47,6 +48,19 @@ flowchart TD
 - It cannot be given to a fake website with another address, because the browser only uses it on the one it was made for.
 - Apple, Google and password managers copy passkeys between devices. Whoever controls such an account could then open the vault, so protect that account as well as the vault.
 - Backups do not contain passkeys. After restoring one, add them again.
+
+## A code from your phone
+
+**Settings → Code from your phone** asks for more than the password: a browser that is new here also needs the six numbers that an authenticator app shows (RFC 6238). Without them the server does not hand out the encrypted vault, so a password that somebody found or guessed is not enough.
+
+- A browser that gave a code is not asked again for 30 days. It makes up a long random value that stands for the code from then on. That value opens nothing without the password, and the server only stores its hash. A new password, new encryption keys and **Lock all other devices** take it back from every other browser.
+- Each code works once. Wrong codes are counted for the whole vault and not per address, so somebody with many addresses gets no extra tries. Browsers that gave a code before, passkeys and the recovery key keep working meanwhile.
+- The answer is the same when the password is wrong and when the code is wrong. When the password was right and only the code was wrong, the log says so, and you are told at the next sign-in, because then somebody knows your password.
+- Turning it on or off needs the password.
+- The recovery key opens the vault without a code, for when the phone is gone, and turns this off when you choose the new password. Keep that key somewhere else than the password.
+- A passkey needs no code, because it already is something you have.
+- It protects the sign-in and not the data itself: the server has to know the secret to check a code, so it does not help against somebody who has the database or a backup. Against that only a strong master password helps.
+- Backups do not contain it. After restoring one, turn it on again.
 
 ## Connected accounts
 
@@ -121,6 +135,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
 - Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server and the services you can connect
 - An easy master password, which is refused when you choose it
+- A master password that somebody else knows, if you turned on the code from your phone
 - Values left on the screen, which hide again after 2 minutes
 - A program that saves nonsense: every item is opened and checked on its own, and Repair brings back the last version that works
 - Mistakes, also by an AI tool: deleted and overwritten items can be restored, and only the owner can empty the trash and the history

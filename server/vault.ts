@@ -7,6 +7,7 @@ import pkg from '../package.json' with { type: 'json' }
 import type { Db } from './db.ts'
 import { answer, bad, brake, HttpError, json, obj, readJson, sha, SMALL, type Reply, type Req } from './http.ts'
 import { createRekey } from './rekey.ts'
+import { createSecond } from './second.ts'
 
 export const VERSION = pkg.version
 const MB = 1024 * 1024
@@ -31,6 +32,8 @@ const TRASH_PAGE = 1000
 /** A session is written again only this often, because every write counts on Cloudflare. */
 const SESSION_STEP = 5 * 60 * 1000
 const ID = /^[a-z0-9]{1,40}$/
+/** One answer for both, so that nobody learns which of the two was right. */
+const WRONG_CODE = 'The password or the code is not right.'
 
 export interface VaultOptions {
   /** Made up when missing. */
@@ -251,7 +254,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   /** What a restore that broke off halfway may have left behind. */
   const empty = () =>
     db.tx(() => {
-      for (const t of ['records', 'blobs', 'tokens', 'passkeys', 'ai']) db.run(`DELETE FROM ${t}`)
+      for (const t of ['records', 'blobs', 'tokens', 'passkeys', 'ai', 'second', 'trusted']) db.run(`DELETE FROM ${t}`)
     })
 
   /** Removes uploads whose record never arrived, e.g. after a crash halfway. */
@@ -284,6 +287,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     return { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }, body: more ? parts() : row.data }
   }
 
+  const second = createSecond(db, { audit, prove: provePassword })
   const rekey = createRekey(db, { isBox, auth, wrapped, putFile, sendFile, audit, maxFile: MAX_FILE })
 
   function applyBatch(a: Actor, input: unknown) {
@@ -337,7 +341,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'GET /status') {
       const v = vault()
       const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
-      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined })
+      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined, second: second.on() || undefined })
       return s
     }
 
@@ -362,17 +366,27 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       if (!v) throw new HttpError(409, 'This Vibehangar is not set up yet.')
       guard(ip)
       const via = b.method === 'recovery' || b.method === 'passkey' ? b.method : 'password'
+      const withCode = via === 'password' && second.needsCode(b)
       const passkey = via === 'passkey' ? db.get<PasskeyRow>('SELECT * FROM passkeys WHERE id = ?', String(b.id)) : undefined
       if (!same(sha(auth(b.auth)), via === 'passkey' ? (passkey?.auth_hash ?? '') : via === 'recovery' ? v.recovery_hash : v.password_hash)) {
         failed(ip)
         audit('Unknown', 'login.failed')
-        throw new HttpError(401, { password: 'Wrong password.', recovery: 'That recovery key is not right.', passkey: 'That passkey does not open this vault. It may have been removed. Use your password.' }[via])
+        throw new HttpError(401, { password: withCode ? WRONG_CODE : 'Wrong password.', recovery: 'That recovery key is not right.', passkey: 'That passkey does not open this vault. It may have been removed. Use your password.' }[via])
+      }
+      if (withCode && !second.codeIsRight(b.code, b.device)) {
+        failed(ip)
+        audit('Unknown', 'login.stopped')
+        throw new HttpError(401, WRONG_CODE)
       }
       passed(ip)
       if (passkey) db.run('UPDATE passkeys SET last_used_at = ? WHERE id = ?', Date.now(), passkey.id)
-      const wrong = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = 'login.failed' AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery', 'login.passkey')), 0)")!.n
+      // From the last time somebody got in until now.
+      const since = (what: string) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit WHERE ${what} AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery', 'login.passkey')), 0)`)!.n
+      const wrong = since("action = 'login.failed'")
+      // Somebody who knows the password. The last minutes are left out, since that was probably a typing mistake just now.
+      const stopped = since(`action = 'login.stopped' AND at < ${Date.now() - 5 * 60000}`)
       audit('You', via === 'password' ? 'login' : `login.${via}`)
-      return { session: startSession(via), wrong, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
+      return { session: startSession(via), wrong, stopped, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
     }
 
     // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
@@ -587,6 +601,9 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       audit('You', 'password.changed')
       // Whoever had to use the recovery key starts over. One of the passkeys may belong to the person who changed the password.
       if (a.recovering && db.run('DELETE FROM passkeys')) audit('You', 'passkey.removed')
+      // The phone with the codes may be what was lost.
+      if (a.recovering && second.off()) audit('You', 'second.off')
+      second.forget(b.device)
       return { ok: true }
     }
     if (route === 'POST /terms') {
@@ -596,9 +613,15 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return { ok: true }
     }
     if (route === 'DELETE /sessions') {
+      const { device } = req.header('content-type') ? await readJson(req, SMALL) : {}
       const n = db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
+      second.forget(device)
       audit('You', 'sessions.ended')
       return { ended: n > 0 }
+    }
+    if (req.path.startsWith('/api/second')) {
+      const answer = await second.handle(route, req)
+      if (answer) return answer
     }
     if (route === 'GET /passkeys')
       return db.all<PasskeyRow>('SELECT * FROM passkeys ORDER BY created_at DESC').map((p): PasskeyInfo => ({ id: p.id, name: p.name, createdAt: p.created_at, lastUsedAt: p.last_used_at }))
