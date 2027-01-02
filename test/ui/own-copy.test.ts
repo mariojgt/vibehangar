@@ -34,7 +34,8 @@ test('the web app from a copy of the code opens a vault on another server, and s
   await open(p, '/security')
   await p.getByText('Comes from your own copy of the code').waitFor()
   await open(p, '/connect')
-  await p.getByText(`login ${s.url}`).first().waitFor()
+  // The browser is asked here, and what it hands over has the address of the vault.
+  await p.getByText(`login ${here}`).first().waitFor()
   await p.getByText(`curl -fsSL ${here}/cli.mjs`).first().waitFor()
   assert.match(await (await fetch(`${here}/cli.mjs`)).text(), /^#!/)
   assert.deepEqual([...from], [here], 'the browser talks to this computer only')

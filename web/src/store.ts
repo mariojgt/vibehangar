@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/api.ts'
 import { EDITORS, type Editor } from '../../shared/editors.ts'
+import { readAsking, type Asking } from '../../shared/handoff.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
@@ -20,6 +21,8 @@ export let ADDRESS = (ELSEWHERE ?? location.origin) + BASE
 
 /** The top of a hosted server, where people sign in. */
 export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
+/** What `login` opens. It names no vault, so that it can be given to an AI. A copy of the page only knows one vault. */
+export const SITE = location.origin + (ELSEWHERE ? BASE : FRONT)
 
 interface Account {
   /** A username, or an email address on a server that asks for one. */
@@ -261,6 +264,30 @@ export const editor = {
   set: (x: Editor) => (localStorage.setItem('editor', x), emit()),
 }
 
+// ---- a program on this computer that wants to be let in
+
+const ASKING = 'computer'
+/** It stays while somebody signs in or makes an account, which can load the page again. Only in this tab, and not for long. */
+function takeAsking(): boolean {
+  const asking = readAsking(location.hash)
+  if (!asking) return false
+  sessionStorage.setItem(ASKING, JSON.stringify({ asking, until: Date.now() + 10 * 60000 }))
+  history.replaceState(null, '', `${location.pathname}#/`)
+  return true
+}
+export const computer = {
+  get(): Asking | null {
+    try {
+      const x = JSON.parse(sessionStorage.getItem(ASKING) ?? 'null') as { asking: Asking; until: number } | null
+      return x && x.until > Date.now() ? x.asking : null
+    } catch {
+      return null
+    }
+  },
+  forget: () => sessionStorage.removeItem(ASKING),
+}
+takeAsking()
+
 // ---- hash router
 const readRoute = () => {
   const path = location.hash.replace(/^#\/?/, '')
@@ -286,6 +313,7 @@ addEventListener('beforeunload', (e) => {
 let route = readRoute()
 let address = location.hash
 addEventListener('hashchange', () => {
+  if (takeAsking()) return void ((address = location.hash), (route = []), emit())
   const holds = [...openDialogs].find((x) => x.state() !== 'free')
   if (holds) {
     const to = location.hash

@@ -1,12 +1,13 @@
 import { ArrowRight, Check, LockKeyhole, TerminalSquare } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { createToken } from '../../../shared/auth.ts'
 import { CLIENTS } from '../../../shared/clients.ts'
+import { checkCode, seal, type Asking } from '../../../shared/handoff.ts'
 import { AiCard } from '../ai.tsx'
 import { AiIcon } from '../icons.tsx'
 import { useLoad } from '../log.tsx'
-import { act, ADDRESS, FRONT, getVault, useData } from '../store.ts'
+import { act, ADDRESS, computer, FRONT, getVault, SITE, useData } from '../store.ts'
 import { ago, Button, Card, CodeBlock, ConfirmButton, CopyButton, cx, Dialog, Ext, Field, Input, Page, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
 
 /** Connect AI, and the same for the command line. */
@@ -20,14 +21,21 @@ const SECRETS: Record<SecretsScope, { label: string; short: string; text: string
   reveal: { label: 'Show values', short: 'It can also show you a value in the chat.', text: 'What is in the chat is usually sent to the company behind the AI, and stays in your history there.' },
 }
 
-/** So that an AI can do the setup. The token is left to the person: what an AI reads, its maker reads too. */
+const signIn = `${CLI} login ${SITE}`
+/** For a computer without a browser. */
+const withToken = () => `${CLI} login ${ADDRESS} --token`
+
+/** So that an AI can do the setup. It never sees a token: the browser hands that to the program, and the owner agrees there. */
 const setupPrompt = () => `Set up Vibehangar for yourself. It is my private record of my apps, .env keys, services and costs, and it gives you MCP tools for them.
 
 1. Check that Node 22 or newer is installed.
 2. Run: ${getProgram()}
-3. Ask me to sign in, and wait until I say that it is done. I do that in my own terminal, with a token. Never ask me for the token, and never read ~/.vibehangar/config.json.
+3. Run: ${signIn} --browser
+   It opens my browser, where I sign in and agree. It waits for me for up to 10 minutes, so do not stop it early. Show me the code that it prints.
 4. Run: ${CLI} connect --all
-5. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.`
+5. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.
+
+Never ask me for a password or a token, and never read ~/.vibehangar/config.json.`
 
 // ---------------------------------------------------------------- the picture
 
@@ -70,13 +78,13 @@ const Step = ({ n, title, children }: { n: number; title: string; children: Reac
 )
 
 /** What a token may do, and the button that makes one. */
-function NewToken({ onMade }: { onMade: (token: string) => void }) {
-  const [name, setName] = useState('My computer')
+function NewToken({ onMade, computer: called, button = 'Create token', children }: { onMade: (token: string) => void | Promise<void>; computer?: string; button?: string; children?: ReactNode }) {
+  const [name, setName] = useState(called ?? 'My computer')
   const [write, setWrite] = useState(true)
   const [secrets, setSecrets] = useState<SecretsScope>('use')
   const [days, setDays] = useState('90')
   const [busy, run] = useBusy()
-  const add = () => act(async (v) => onMade(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
+  const add = () => act(async (v) => await onMade(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
   return (
     <form onSubmit={(e) => (e.preventDefault(), void run(add))}>
       <fieldset>
@@ -98,51 +106,94 @@ function NewToken({ onMade }: { onMade: (token: string) => void }) {
           <Field label="Stops working after"><Select value={days} onChange={(e) => setDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="">Never</option></Select></Field>
         </div>
       </details>
-      <Button type="submit" look="primary" busy={busy} className="mt-4">Create token</Button>
+      <div className="mt-5 flex flex-wrap gap-2"><Button type="submit" look="primary" busy={busy}>{button}</Button>{children}</div>
     </form>
   )
 }
 
 /** Shown once, with the one place where it goes. */
-function TokenDialog({ token, signIn, onClose }: { token: string | null; signIn: string; onClose: () => void }) {
+function TokenDialog({ token, onClose }: { token: string | null; onClose: () => void }) {
   return (
     <Dialog kind="modal" className="wide" open={!!token} onClose={onClose} title="Your token" footer={<><span className="flex-1" /><Button look="primary" onClick={onClose}>Done</Button></>}>
-      <p className="mb-2 text-ink2">Copy it now, because it is shown once. The command in the next step asks for it. Paste it there and nowhere else, also not into a chat with an AI.</p>
+      <p className="mb-2 text-ink2">Copy it now, because it is shown once. Paste it where this command asks for it, and nowhere else, also not into a chat with an AI.</p>
       {token && <CodeBlock wrap code={token} label="Copy token" />}
-      <p className="mt-4 text-[0.92rem] text-ink2">Only signing in again? This is the command for it: <code className="font-mono text-[0.86rem] break-words text-ink">{signIn}</code></p>
+      <p className="mt-4 mb-2 text-ink2">On the other computer, run this:</p>
+      <CodeBlock wrap code={withToken()} label="Copy the command" />
     </Dialog>
   )
 }
 
+/** For a server, or any computer that one reaches over SSH. */
+const ByToken = ({ onMade }: { onMade: (token: string) => void }) => (
+  <details className="mt-5 max-w-[78ch]">
+    <summary className="w-fit cursor-pointer text-ink2 hover:text-ink">For a computer without a browser, such as a server</summary>
+    <div className="mt-3">
+      <p className="mb-4 text-ink2">It needs a token, which is the key to your vault for one computer. Get the program there, and sign in with the token instead of the browser.</p>
+      <NewToken onMade={onMade} />
+      <p className="mt-5 mb-2 text-ink2">This is the command to sign in there. It has the address of your vault, which opens nothing by itself.</p>
+      <CodeBlock wrap code={withToken()} label="Copy the command with a token" />
+    </div>
+  </details>
+)
+
 function SetUp({ again, onMade }: { again: boolean; onMade: (token: string) => void }) {
   const [by, setBy] = useState<'me' | 'ai'>('me')
-  const signIn = `${CLI} login ${ADDRESS}`
   return (
     <Card title={again ? 'Connect another computer' : 'Set it up'}>
       <ol className="px-0">
-        <Step n={1} title="Create a token">
-          <p className="mb-4 max-w-[70ch] text-ink2">A token is the key to your vault for one computer. All AI tools there can share it, and you can switch it off at any time.</p>
-          <NewToken onMade={onMade} />
-        </Step>
-        <Step n={2} title="Connect your AI tools">
+        <Step n={1} title={again ? 'Do this on that computer' : 'Connect this computer'}>
           <Segmented label="Who does it" value={by} onChange={setBy} options={[{ value: 'me', label: 'I paste one command' }, { value: 'ai', label: 'My AI does it' }]} />
-          {by === 'me' ? (
-            <div className="mt-3 max-w-[78ch]">
-              <p className="mb-2 text-ink2">Paste this into a terminal. It gets the program, asks for your token, and connects every AI tool that it finds on this computer. It needs Node 22 or newer.</p>
+          <div className="mt-3 max-w-[78ch]">{by === 'me' ? (
+            <>
+              <p className="mb-2 text-ink2">Paste this into a terminal. Your browser opens, you sign in and choose what AI tools may do. Then it connects every AI tool that it finds on this computer. It needs Node 22 or newer.</p>
               <CodeBlock wrap code={`${getProgram()} && ${signIn} && ${CLI} connect --all`} label="Copy the command" />
-            </div>
+            </>
           ) : (
-            <div className="mt-3 max-w-[78ch] space-y-4">
-              <div><p className="mb-2 text-ink2">Paste this into Claude Code, Cursor or another AI that can run commands.</p><CodeBlock wrap code={setupPrompt()} label="Copy the text for your AI" /></div>
-              <div><p className="mb-2 text-ink2">When it asks you to sign in, run this in your own terminal. It asks for your token, which the AI should not see.</p><CodeBlock wrap code={signIn} label="Copy the command" /></div>
-            </div>
-          )}
+            <>
+              <p className="mb-2 text-ink2">Paste this into Claude Code, Cursor or another AI that can run commands. Your browser opens, and only you can agree there. The AI never sees your password or a token.</p>
+              <CodeBlock wrap code={setupPrompt()} label="Copy the text for your AI" />
+            </>
+          )}</div>
+          <ByToken onMade={onMade} />
         </Step>
-        <Step n={3} title="Restart your AI tool and ask it something">
+        <Step n={2} title="Restart your AI tool and ask it something">
           <p className="max-w-[70ch] text-ink2">Start with <strong className="font-medium text-ink">"Scan my projects folder with Vibehangar, show me what you found, then save it."</strong> After that it knows your apps, and you find them here as well.</p>
         </Step>
       </ol>
     </Card>
+  )
+}
+
+/** The whole page, when `login` on this computer opened it. Nothing is made before the owner agrees. */
+export function ConnectComputer({ asking }: { asking: Asking }) {
+  const [code, setCode] = useState('')
+  const [answer, setAnswer] = useState<['box' | 'no', string] | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => void checkCode(asking).then(setCode), [asking])
+  useEffect(() => {
+    if (!answer) return
+    // The browser takes it to the program itself, which then says how it went.
+    addEventListener('pagehide', computer.forget, { once: true })
+    form.current!.submit()
+  }, [answer])
+  return (
+    <main className="grid min-h-dvh place-items-center overflow-y-auto px-5 py-10">
+      <div className="rise w-full max-w-[760px]">
+        <img src="./app-icon.svg" alt="" width={56} height={56} className="mb-6" />
+        <h1 className="font-display text-[2.3rem] leading-[1.05] font-semibold tracking-[-0.03em]">Connect this computer?</h1>
+        <p className="mt-3 max-w-[62ch] text-ink2">The Vibehangar program on <strong className="font-semibold break-words text-ink">{asking.name}</strong> asks for access to your vault. Your AI tools there use it too.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl bg-surface p-5 shadow-card">
+          <p className="font-mono text-[1.7rem] font-semibold tracking-[0.06em]" aria-label="Code">{code}</p>
+          <p className="min-w-0 flex-1 basis-64 text-ink2">Your terminal shows the same code. If it does not, or if you did not start this yourself, choose Cancel.</p>
+        </div>
+        <div className="mt-6">
+          <NewToken computer={asking.name} button="Connect" onMade={async (token) => setAnswer(['box', await seal(asking, { address: ADDRESS, token })])}>
+            <Button onClick={() => setAnswer(['no', asking.state])}>Cancel</Button>
+          </NewToken>
+        </div>
+        <form ref={form} method="post" action={`http://127.0.0.1:${asking.port}/done`} hidden>{answer && <input type="hidden" name={answer[0]} value={answer[1]} />}</form>
+      </div>
+    </main>
   )
 }
 
@@ -235,17 +286,15 @@ export function ConnectPage({ cli }: { cli?: boolean }) {
   const list = tokens?.filter((t) => !t.scopes.backup) ?? null
   const used = list?.filter((t) => t.lastUsedAt) ?? []
   const [token, setToken] = useState<string | null>(null)
-  const signIn = `${CLI} login ${ADDRESS}`
   const made = (t: string) => (setToken(t), reload())
-  const dialog = <TokenDialog token={token} signIn={signIn} onClose={() => setToken(null)} />
+  const dialog = <TokenDialog token={token} onClose={() => setToken(null)} />
   if (cli)
     return (
       <Page title="Use the command line" sub="A small program on your computer finds your projects and fills in their keys. It decrypts there, so the server still only sees encrypted data.">
         <Card title="Set it up">
           <ol>
-            <Step n={1} title="Create a token"><NewToken onMade={made} /></Step>
-            <Step n={2} title="Get the program and sign in"><p className="mb-2 text-ink2">Paste this into a terminal. It asks for your token. It needs Node 22 or newer.</p><CodeBlock wrap code={`${getProgram()} && ${signIn}`} /></Step>
-            <Step n={3} title="Bring in your apps"><p className="mb-2 max-w-[75ch] text-ink2">The first command only looks, the second one saves. Put your own projects folder in place of ~/code.</p><CodeBlock wrap code={`${CLI} scan ~/code\n${CLI} scan ~/code --save`} /></Step>
+            <Step n={1} title="Get the program and sign in"><p className="mb-2 max-w-[75ch] text-ink2">Paste this into a terminal. Your browser opens, and you agree there. It needs Node 22 or newer.</p><CodeBlock wrap code={`${getProgram()} && ${signIn}`} /><ByToken onMade={made} /></Step>
+            <Step n={2} title="Bring in your apps"><p className="mb-2 max-w-[75ch] text-ink2">The first command only looks, the second one saves. Put your own projects folder in place of ~/code.</p><CodeBlock wrap code={`${CLI} scan ~/code\n${CLI} scan ~/code --save`} /></Step>
           </ol>
         </Card>
         <Tokens list={list} reload={reload} />

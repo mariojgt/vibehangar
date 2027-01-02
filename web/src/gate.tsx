@@ -1,4 +1,4 @@
-import { Download, Fingerprint, KeyRound, LockKeyhole } from 'lucide-react'
+import { Download, Fingerprint, KeyRound, LockKeyhole, MonitorCheck } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, ApiError, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, signIn, unlock, unlockWithRecovery, type Proof } from '../../shared/auth.ts'
@@ -11,7 +11,7 @@ import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { askPasskey, canUsePasskeys, openWithPasskey, passkeyHere, plain } from './passkey.ts'
-import { account, accountHere, ADDRESS, BASE, enter, FRONT, go, isOwnCopy, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
+import { account, accountHere, ADDRESS, BASE, computer, enter, FRONT, go, isOwnCopy, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
@@ -27,6 +27,7 @@ const PatchArt = lazy(() => import('./art.tsx'))
 let hosted = false
 
 function Frame({ title, children, intro }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  const asking = computer.get()
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(460px,5fr)_6fr]">
       <div className="grid place-items-center px-5 py-10">
@@ -34,6 +35,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         <img src="./app-icon.svg" alt="" width={56} height={56} className="mb-6" />
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
+        {asking && <p role="status" className="mt-5 flex items-start gap-3 rounded-xl bg-soft px-4 py-3"><MonitorCheck size={20} className="mt-0.5 shrink-0" aria-hidden /><span>The Vibehangar program on <strong className="font-semibold break-words">{asking.name}</strong> is waiting to be connected.</span></p>}
         <div className="mt-6">{children}</div>
         {isOwnCopy && <p className="mt-6 text-[0.95rem] text-ink2">This page comes from your own copy of the code. Your vault stays at <span className="break-words text-ink">{ADDRESS.replace(/^https?:\/\//, '')}</span>, which only gets encrypted data from it.</p>}
         <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <span className="mt-1.5 flex flex-wrap gap-x-4"><TermsLink newTab />{isShared(hosted) && <TermsLink newTab to="privacy">Privacy</TermsLink>}<TermsLink newTab to="help">Help</TermsLink></span></p>
@@ -183,9 +185,14 @@ interface FrontProps {
 
 /** This browser was used before, so only the password is missing. */
 function Known({ login, path, setup, onLeave }: NonNullable<ReturnType<typeof account.get>> & { onLeave: () => void }) {
+  const on = () => location.assign(`${FRONT}${vaultAt(path, setup)}`)
+  // Somebody who came to connect a computer wants to get there.
+  const [asked] = useState(() => !!computer.get())
+  useEffect(() => void (asked && on()), [])
+  if (asked) return null
   return (
     <Frame title="Welcome back" intro={login}>
-      <Button look="primary" icon={LockKeyhole} className="w-full" onClick={() => location.assign(`${FRONT}${vaultAt(path, setup)}`)}>{setup ? 'Finish my account' : 'Open my vault'}</Button>
+      <Button look="primary" icon={LockKeyhole} className="w-full" onClick={on}>{setup ? 'Finish my account' : 'Open my vault'}</Button>
       <button type="button" className={LINK} onClick={() => (account.clear(), onLeave())}>Use another account</button>
     </Frame>
   )
