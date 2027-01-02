@@ -5,7 +5,7 @@ import { LEVELS, liveAlerts, liveRows } from '../../../shared/live.ts'
 import { safeUrl, type AlertLevel, type Data } from '../../../shared/model.ts'
 import { keyReview } from '../../../shared/report.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
-import { loadCounts, useLive } from '../log.tsx'
+import { loadCounts, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { ago, Button, Card, copy, cx, Empty, Page, Segmented } from '../ui.tsx'
 
@@ -56,12 +56,12 @@ export function SecurityPage() {
   const github = d.connections.some((c) => c.provider === 'github')
   const monthAgo = Date.now() - 30 * 86400000
   const wrong = counts.filter((c) => c.action === 'login.failed' && c.at >= monthAgo).reduce((n, c) => n + c.n, 0)
-  const live = tokens.filter((t) => t.expiresAt === null || t.expiresAt > Date.now())
+  const live = tokens.filter((t) => !t.scopes.backup).filter((t) => t.expiresAt === null || t.expiresAt > Date.now())
   const open = live.filter((t) => t.scopes.secrets === 'reveal')
   const forever = live.filter((t) => t.expiresAt === null)
-  const backup = d.settings.lastBackupAt
+  const backup = useLastBackup()
   const checks: [ok: boolean, title: string, text: string, to: string][] = [
-    [!!backup && backup > monthAgo, 'Backup', backup ? `The last one was ${ago(backup)}.` : 'You have not made one yet.', 'settings'],
+    [!!backup && backup > monthAgo, 'Backup', backup ? `The last one was ${ago(backup)}.` : backup === null ? 'You have not made one yet.' : 'Looking it up.', 'settings'],
     [!open.length, 'AI tools that can show keys', open.length ? `${open.map((t) => t.name).join(', ')} can put keys into a conversation.` : 'None can show a key in a conversation.', 'connect'],
     [!forever.length, 'Tokens that never end', forever.length ? `${forever.map((t) => t.name).join(', ')}. Give them an end date.` : 'Every token has an end date.', 'connect'],
     [!wrong, 'Wrong passwords', wrong ? `${plural(wrong, 'wrong try', )} in the last 30 days.`.replace('trys', 'tries') : 'None in the last 30 days.', 'activity'],

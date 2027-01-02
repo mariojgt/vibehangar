@@ -110,4 +110,12 @@ export async function createToken(vault: Vault, name: string, scopes: Scopes, ex
   return t.token
 }
 
+/** A token for a program that makes backups. It gets no keys, so whoever finds it has the same as somebody who finds a backup. */
+export async function createBackupToken(vault: Vault, name: string): Promise<string> {
+  const t = newToken()
+  const { auth } = await splitSecret(t.secret, 'token')
+  await vault.api.json('POST', '/tokens', { id: t.id, name, scopes: { write: false, secrets: 'none', backup: true } satisfies Scopes, expiresAt: null, auth, keys: null })
+  return t.token
+}
+
 export type { SessionInfo }

@@ -3,14 +3,14 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { TokenInfo } from '../../../shared/api.ts'
 import { miniGraph } from '../../../shared/graph.ts'
 import { APP_STATUSES, type AppStatus, type Data } from '../../../shared/model.ts'
-import { checklist, CHECKS, costReport, datesBetween, dayOf, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
+import { backupIssue, checklist, CHECKS, costReport, datesBetween, dayOf, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
 import { Calendar, DATE_TYPE, openDate } from '../calendar.tsx'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, Lanes, StateCard, WALL } from '../live.tsx'
-import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLive } from '../log.tsx'
+import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { Button, Card, cx, Page } from '../ui.tsx'
 import { TaskRows } from './app.tsx'
@@ -157,7 +157,10 @@ function NextTile({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
 const LEVEL = { critical: { Icon: CircleAlert, tone: 'text-danger', name: 'Urgent' }, warning: { Icon: TriangleAlert, tone: 'text-warn', name: 'Warning' }, info: { Icon: Info, tone: 'text-ink3', name: 'Note' } }
 function Attention({ d }: { d: Data }) {
   const [all, setAll] = useState(false)
-  const issues = findIssues(d)
+  const backup = backupIssue(d, useLastBackup())
+  const found = findIssues(d)
+  const urgent = found.filter((i) => i.level === 'critical').length
+  const issues = backup ? found.toSpliced(urgent, 0, backup) : found
   const slug = (id?: string) => d.apps.find((a) => a.id === id)?.slug
   const click = (i: Issue) => (i.link ? () => go(i.link!) : i.recordId ? () => edit(i.recordId!) : i.appId ? () => go(`apps/${slug(i.appId)}${i.title.includes(' in ') ? '/variables' : ''}`) : undefined)
   return (

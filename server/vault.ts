@@ -105,8 +105,12 @@ function wrapped(v: unknown, needSecret: boolean): WrappedKeys {
 function scopesOf(v: unknown): Scopes {
   const s = obj(v)
   if (typeof s.write !== 'boolean' || !['none', 'use', 'reveal'].includes(s.secrets as string)) throw bad('Invalid access level.')
-  return { write: s.write, secrets: s.secrets as Scopes['secrets'] }
+  if (s.backup === undefined) return { write: s.write, secrets: s.secrets as Scopes['secrets'] }
+  if (s.backup !== true || s.write || s.secrets !== 'none') throw bad('A token for backups can do nothing else.')
+  return { write: false, secrets: 'none', backup: true }
 }
+/** What a token gets of the keys. One for backups gets none, and none are kept if a program sends them. */
+const keysFor = (s: Scopes, v: unknown): string => JSON.stringify(s.backup ? { meta: null, secret: null } : wrapped(v, s.secrets !== 'none'))
 /** The version someone accepted is a date. */
 function termsOf(v: unknown): string {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw bad('Invalid version of the terms.')
@@ -165,11 +169,12 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const t = isId(id) ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', id) : undefined
       if (t && secret && same(sha(secret), t.auth_hash)) {
         if (t.expires_at && t.expires_at < Date.now()) throw new HttpError(401, 'This token has expired. Create a new one in Vibehangar under Connect AI.')
-        // Checked here, on the server, so no program can work around it.
-        if (!ai().on) throw new HttpError(403, 'AI access is turned off. Only the owner can turn it on, in Vibehangar. Ask them instead of trying again.')
+        const scopes = JSON.parse(t.scopes) as Scopes
+        // Checked here, on the server, so no program can work around it. Backups are not made by an AI, so they go on.
+        if (!scopes.backup && !ai().on) throw new HttpError(403, 'AI access is turned off. Only the owner can turn it on, in Vibehangar. Ask them instead of trying again.')
         if (t.paused) throw new HttpError(403, `The token "${t.name}" is turned off. Only the owner can turn it on, in Vibehangar under Connect AI. Ask them instead of trying again.`)
         if (!t.last_used_at || Date.now() - t.last_used_at > 60000) db.run('UPDATE tokens SET last_used_at = ? WHERE id = ?', Date.now(), t.id)
-        return { kind: 'token', name: nameInLog(t.name, req.header('x-client')), scopes: JSON.parse(t.scopes) as Scopes, tokenId: t.id }
+        return { kind: 'token', name: nameInLog(t.name, req.header('x-client')), scopes, tokenId: t.id }
       }
       throw new HttpError(401, 'This token is not valid. It may have been revoked.')
     }
@@ -373,6 +378,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
 
     const a = actorOf(req)
+    if (a.scopes.backup && !/^GET \/(session|backup(\/.*)?)$/.test(route)) throw new HttpError(403, 'This token can only download backups.')
     // A request can take its time to arrive. Whoever was let in at the start may have been shut out by the end.
     const body = req.body.bind(req)
     req.body = async (max) => {
@@ -447,6 +453,24 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return out
     }
 
+    // ---- backups: for the owner, and for a token that can do nothing else
+    if (a.kind === 'owner' || a.scopes.backup) {
+      // The program or the browser puts the file together, and asks for each stored file on its own.
+      if (route === 'GET /backup') {
+        audit(a.name, 'backup.downloaded')
+        const head: BackupHead = {
+          format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'), ai: ai(),
+          fileIds: db.all<{ id: string }>('SELECT b.id FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0').map((f) => f.id),
+        }
+        return head
+      }
+      if (route === 'GET /backup/records')
+        return db.all('SELECT seq, id, rev, meta, secret, updated_at, updated_by, live FROM records WHERE deleted = 0 AND seq > ? ORDER BY seq LIMIT 500', Number(req.query.get('after')) || 0)
+      const saved = /^GET \/backup\/files\/([a-z0-9]{1,40})$/.exec(route)
+      if (saved) return sendFile(saved[1]!)
+      if (route === 'GET /backup/last') return { at: db.get<{ at: number | null }>("SELECT MAX(at) AS at FROM audit WHERE action = 'backup.downloaded'")!.at }
+    }
+
     // ---- owner only from here
     ownerOnly(a)
 
@@ -464,7 +488,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       db.run(
         'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         b.id, b.name.trim(), JSON.stringify(s), sha(auth(b.auth)),
-        JSON.stringify(wrapped(b.keys, s.secrets !== 'none')), Date.now(), b.expiresAt as number | null,
+        keysFor(s, b.keys), Date.now(), b.expiresAt as number | null,
       )
       audit('You', 'token.created', [b.id])
       return { ok: true }
@@ -627,20 +651,6 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return { ok: true }
     }
 
-    // The browser puts the backup file together, and asks for each stored file on its own.
-    if (route === 'GET /backup') {
-      audit('You', 'backup.downloaded')
-      const head: BackupHead = {
-        format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'), ai: ai(),
-        fileIds: db.all<{ id: string }>('SELECT b.id FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0').map((f) => f.id),
-      }
-      return head
-    }
-    if (route === 'GET /backup/records')
-      return db.all('SELECT seq, id, rev, meta, secret, updated_at, updated_by, live FROM records WHERE deleted = 0 AND seq > ? ORDER BY seq LIMIT 500', Number(req.query.get('after')) || 0)
-    const saved = /^GET \/backup\/files\/([a-z0-9]{1,40})$/.exec(route)
-    if (saved) return sendFile(saved[1]!)
-
     throw new HttpError(404, 'Not found.')
   }
 
@@ -711,7 +721,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         // Off until the owner says otherwise: some of them may have been revoked after the backup was made.
         db.run(
           'INSERT INTO tokens (id, name, scopes, auth_hash, keys, created_at, last_used_at, expires_at, paused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          t.id, text(t.name).slice(0, 80), JSON.stringify(scopes), t.auth_hash, JSON.stringify(wrapped(parsed(t.keys), scopes.secrets !== 'none')), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
+          t.id, text(t.name).slice(0, 80), JSON.stringify(scopes), t.auth_hash, keysFor(scopes, parsed(t.keys)), num(t.created_at), t.last_used_at === null ? null : num(t.last_used_at),
           t.expires_at === null ? null : num(t.expires_at), 1,
         )
       }
