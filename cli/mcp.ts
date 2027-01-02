@@ -318,7 +318,7 @@ export function createMcpServer(open: Open, version: string, o: { readAccounts?:
     }
   })
 
-  tool('sync_accounts', { title: 'Refresh connected accounts', outside: true }, 'Reads releases, builds, alerts, errors, visitors, income and costs again from the connected accounts. It changes nothing there. Accounts read in the last hours are skipped unless now is true. AWS charges the user $0.01 each time its costs are read.', {
+  tool('sync_accounts', { title: 'Refresh connected accounts', outside: true }, 'Reads releases, builds, alerts, errors, visitors, income and costs again from the connected accounts. It changes nothing there. Accounts read in the last hours are skipped unless now is true. AWS charges the user $0.01 for each look at its costs, so those are read once a day at most.', {
     account: z.string().optional().describe('Name or provider of one account. Leave out for all.'),
     now: z.boolean().optional().describe('Also refresh accounts that were read recently'),
   }, async ({ account, now }, v) => syncAccounts(v, { account, now }))

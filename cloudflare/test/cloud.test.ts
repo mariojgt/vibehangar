@@ -383,6 +383,10 @@ test('every kind of answer carries the safety headers, and scripts come straight
       assert.equal(r.headers.get('x-frame-options'), 'DENY', path)
       await r.arrayBuffer()
     }
+    // Only a page asks the services. All their names together are too long for the files that Cloudflare sends by itself.
+    const asks = async (path: string) => /connect-src ([^;]+)/.exec((await fetch(c.url + path)).headers.get('content-security-policy')!)![1]!.split(' ')
+    assert.deepEqual(await asks(script), ["'self'"])
+    for (const path of ['/login', '/v/ana/']) assert.ok((await asks(path)).includes('https://amplifygen3.us-east-1.api.aws'), path)
     assert.match((await fetch(c.url + script)).headers.get('cache-control')!, /immutable/)
     assert.equal((await fetch(`${c.url}/v/ana/`, { method: 'POST' })).status, 405)
   } finally {

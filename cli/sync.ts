@@ -21,7 +21,7 @@ export async function syncAccounts(vault: Vault, o: { account?: string; now?: bo
       continue
     }
     const l = await refresh(vault, c.id)
-    out.push(l.error ? `${c.name}: failed. ${l.error}` : `${c.name}: ${[`${l.projects.length} projects`, l.alerts.length && `${l.alerts.length} security alerts`, l.costs.length && `costs of ${l.costs.length} months`].filter(Boolean).join(', ')}${c.provider === 'aws' ? ` (${CONNECTOR_NAME.aws} charges $0.01 for this)` : ''}`)
+    out.push(l.error ? `${c.name}: failed. ${l.error}` : `${c.name}: ${[`${l.projects.length} projects`, l.alerts.length && `${l.alerts.length} security alerts`, l.costs.length && `costs of ${l.costs.length} months`].filter(Boolean).join(', ')}${c.provider === 'aws' && l.costsAt === l.at ? ` (${CONNECTOR_NAME.aws} charges $0.01 for the look at the costs)` : ''}`)
     for (const n of l.notes) out.push(`  ${n}`)
   }
   return out

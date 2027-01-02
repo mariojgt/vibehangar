@@ -14,7 +14,9 @@ export async function signAws(r: { method: string; url: string; headers: Record<
   const headers: Record<string, string> = { ...Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k.toLowerCase(), v.trim()])), host: url.host, 'x-amz-date': stamp }
   const names = Object.keys(headers).sort()
   const query = [...url.searchParams].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).sort().join('&')
-  const canonical = [r.method, url.pathname, query, ...names.map((n) => `${n}:${headers[n]}`), '', names.join(';'), await sha256(r.body)].join('\n')
+  // What was escaped for the address is escaped once more here. Amazon does the same, except for its storage.
+  const path = url.pathname.split('/').map(encodeURIComponent).join('/')
+  const canonical = [r.method, path, query, ...names.map((n) => `${n}:${headers[n]}`), '', names.join(';'), await sha256(r.body)].join('\n')
   const scope = `${date}/${region}/${service}/aws4_request`
   let key: ArrayBuffer | Uint8Array<ArrayBuffer> = enc.encode(`AWS4${keys.secretAccessKey}`)
   for (const part of [date, region, service, 'aws4_request']) key = await hmac(key, part)

@@ -104,7 +104,7 @@ const ENTITY: Record<Kind, Fix> = {
   settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo, keysBefore: list(text) }),
   connection: shape<Connection>({ provider: [oneOf(LINK_PROVIDERS), undefined], name: [text, NAMELESS], scope: text, serviceId: text, updatePrice: yesNo, projects: [byName(orNull(text)), {}] }),
   live: shape<Live>({
-    money: earned,
+    money: earned, costsAt: number,
     connectionId: [text, ''], at: [number, 0], error: text, failedAt: number, account: [text, ''], plan: text, notes: [list(text), []], projects: [list(project), []],
     events: [list(shape<LiveEvent>({ type: [oneOf(['deploy', 'push', 'error']), undefined], state: states, at: [number, undefined], projectId: [text, undefined], title: [text, ''], branch: text, url: text, preview: yesNo, count: number })), []],
     costs: [list(shape<LiveCost>({

@@ -129,6 +129,7 @@ export const PROVIDERS: Provider[] = [
   p('portainer', 'Portainer', 'hosting', undefined, /PORTAINER/),
   p('github-pages', 'GitHub Pages', 'hosting', 'https://github.com'),
   p('aws', 'AWS', 'hosting', 'https://console.aws.amazon.com', /(^|_)(AWS|S3|CLOUDFRONT|SIDECAR_(ACCESS|SECRET))_/, /^(@aws-sdk\/|aws-sdk|boto3$)/),
+  p('aws-amplify', 'AWS Amplify', 'hosting', 'https://console.aws.amazon.com/amplify/', /(^|_)AMPLIFY_/, /^(aws-amplify$|@aws-amplify\/|@aws-amplifygen3\/)/),
   p('google-play', 'Google Play', 'store', 'https://play.google.com/console', /GOOGLE_PLAY|PLAY_STORE|(^|_)(KEYSTORE|KEY_ALIAS|ANDROID_KEY)|(^|_)PLAY_(SERVICE_ACCOUNT|CONSOLE)/),
   p('apple-developer', 'Apple Developer', 'store', 'https://developer.apple.com/account', /(^|_)(APPLE|ASC|APNS)_/),
   p('expo', 'Expo', 'store', 'https://expo.dev', /(^|_)EXPO_(TOKEN|PROJECT)|(^|_)EAS_/, /^expo$/),

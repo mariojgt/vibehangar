@@ -45,11 +45,17 @@ export async function checkSite(site: string, folder = join(import.meta.dirname,
   const problems: string[] = []
   const own = (name: string) => readFileSync(join(folder, name))
   const get = (path: string) => fetch(new URL(path, site), { redirect: 'manual', signal: AbortSignal.timeout(30000) })
-  const mine = JSON.parse(own('build.json').toString()) as { version: string; commit?: string }
+  const mine = JSON.parse(own('build.json').toString()) as { version: string; commit?: string; pagePolicy?: string }
   const theirs = (await get('/build.json').then((r) => r.json()).catch(() => ({}))) as typeof mine
   if (theirs.commit !== mine.commit || theirs.version !== mine.version)
     return { files: 0, problems: [`The site says it runs version ${String(theirs.version).slice(0, 20)} from commit ${String(theirs.commit).slice(0, 40)}, and this is version ${mine.version} from commit ${mine.commit}. Check out that commit and build it first.`] }
-  const headersOf = wanted(own('_headers').toString())
+  const fileHeaders = wanted(own('_headers').toString())
+  /** Only the files in these two folders come straight from Cloudflare. All others get what a page gets. */
+  const headersOf = (path: string) => {
+    const out = fileHeaders(path)
+    if (mine.pagePolicy && !/^\/(assets|site)\//.test(path)) out.set('content-security-policy', mine.pagePolicy)
+    return out
+  }
 
   const same = async (path: string, want: Buffer, file: string) => {
     const r = await get(path)

@@ -300,12 +300,13 @@ export function usageShares(d: Data, serviceId: string, now = Date.now()): Map<s
 // ------------------------------------------------------------------ refreshing
 
 const HOUR = 3600000
-/** AWS bills every look at its costs, so it is asked once a day. */
-export const refreshEvery = (p: LinkProvider): number => (p === 'aws' ? 24 : 6) * HOUR
+/** How old the data of an account may get while Vibehangar is open. */
+const REFRESH_EVERY = 6 * HOUR
 export function isDue(d: Data, c: Rec<Connection>, now = Date.now()): boolean {
   const l = d.live.find((x) => x.connectionId === c.id)
   if (!l) return true
-  return now - l.at > refreshEvery(c.provider) && now - (l.failedAt ?? 0) > (c.provider === 'aws' ? 24 : 1) * HOUR
+  // AWS bills looks at the costs, also the ones that fail.
+  return now - l.at > REFRESH_EVERY && now - (l.failedAt ?? 0) > (c.provider === 'aws' ? 24 : 1) * HOUR
 }
 
 /** Saves another token. What was read with the old one stays until the new one was used. */
@@ -328,10 +329,10 @@ function priceChange(service: (Service & { id: string }) | undefined, costs: Liv
   return [{ id: service.id, put: { ...service, cost: asPrice(last) } }]
 }
 const bare = (l: Live): Live => ({
-  kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, domains: l.domains, alerts: l.alerts, money: l.money,
+  kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, costsAt: l.costsAt, domains: l.domains, alerts: l.alerts, money: l.money,
 })
-/** Reads the account again and saves the result. A failure is saved too, next to what was known before. */
-export async function refresh(vault: Vault, id: string, o: { now?: number; fetch?: typeof fetch } = {}): Promise<Live> {
+/** Reads the account again and saves the result, or only saves `first` when that was just read. A failure is saved too, next to what was known before. */
+export async function refresh(vault: Vault, id: string, o: { now?: number; fetch?: typeof fetch; first?: LiveResult } = {}): Promise<Live> {
   const c = vault.get<Connection>(id)
   if (c?.kind !== 'connection') throw new Error('That connection no longer exists.')
   // Checked first, because AWS bills every look even when the result could not be saved.
@@ -343,7 +344,7 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
     const { token: secret, old } = await vault.readToken(id)
     if (!secret || (old && !looksRight(c.provider, secret))) throw new Refused(0, 'The saved token does not open. Use "Replace token" under Accounts.')
     if (old) await vault.commit([{ id, put: c, secret }])
-    live = { kind: 'live', connectionId: id, at: now, ...(await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch, mine: (p) => !!appFor(vault.data, c, p) })) }
+    live = { kind: 'live', connectionId: id, at: now, ...(o.first ?? (await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch, mine: (p) => !!appFor(vault.data, c, p) }))) }
   } catch (e) {
     const none: Live = { kind: 'live', connectionId: id, at: 0, account: c.name, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] }
     live = { ...(before ? bare(before) : none), error: e instanceof Refused ? e.message : `The answer from ${CONNECTOR_NAME[c.provider]} could not be read.`, failedAt: now }

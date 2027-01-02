@@ -374,7 +374,7 @@ test("AWS: the signature matches Amazon's published example, and costs are read 
   const group = (k: string, a: string) => ({ Keys: [k], Metrics: { UnblendedCost: { Amount: a } } })
   const r = await readAccount('aws', JSON.stringify({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 's3cr3t-part' }), { now: NOW, fetch: fake({ 'https://ce.us-east-1.amazonaws.com/': { ResultsByTime: [{ TimePeriod: { Start: '2027-02-01' }, Groups: [group('Amazon Simple Storage Service', '4.105'), group('AWS Lambda', '1.5'), group('Tax', '0')] }] } }, seen) })
   assert.deepEqual(r.costs[0]!.items, [{ name: 'Simple Storage Service', amount: 4.11 }, { name: 'Lambda', amount: 1.5 }])
-  assert.equal(seen.length, 1)
+  assert.equal(seen.filter((x) => x.url.startsWith('https://ce.')).length, 1)
   assert.deepEqual(JSON.parse(seen[0]!.body).TimePeriod, { Start: '2026-04-01', End: '2027-03-10' })
   assert.ok(!JSON.stringify(seen).includes('s3cr3t-part'))
   assert.equal(monthStart(Date.parse('2027-01-31T23:00:00Z'), 1), '2026-12-01')
