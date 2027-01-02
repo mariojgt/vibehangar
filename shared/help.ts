@@ -30,6 +30,10 @@ export const HELP: LegalDoc = {
       'Press `⌘K` or `Ctrl K` and type what you remember, such as “stripe key”. It names the app, the environment and the login. `⌘↵` or `Ctrl ↵` copies the key, or opens the folder of an app. Typing mistakes are fine.',
       'The **Keys** page lists everything in one place. In a terminal, `vibehangar find stripe` gives the same answer.',
     ]],
+    ['Keep several accounts of one service apart', [
+      'Open **Accounts** and connect each of them. Give them names, such as Work or Client. Every project says which account it is in.',
+      'For a service that cannot be connected, add it under **Services** once for each login. **Your other logins** on the **Accounts** page then shows which apps are in which account.',
+    ]],
     ['Connect an AI tool', [
       'Open **Connect AI**, create a token and paste the one command it shows into a terminal. It sets up every AI tool it finds on your computer: Claude, Codex, Cursor, Copilot, Gemini and others. Or choose **My AI does it**, and let your AI run the setup. The token is the one thing you enter yourself.',
       'They connect through MCP, the standard way to give an AI more tools. The MCP server is a small program on your computer. Your vault is only opened there, so the website never sees what is in it. What an AI tool reads, such as names and costs, does go to the company behind that AI.',

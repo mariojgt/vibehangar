@@ -6,7 +6,7 @@ import { createToken, createVault } from '../shared/auth.ts'
 import { signAws } from '../shared/aws.ts'
 import { monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
-import { actionsSecrets, actuals, addConnection, appLive, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, saveDomains, usageShares } from '../shared/live.ts'
 import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
@@ -460,6 +460,34 @@ test('connecting, refreshing, importing and real costs, end to end', async () =>
     const app = vault.get<App>(shop)!
     await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
     assert.equal((await s.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop)).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('several accounts of one service are told apart', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const read = async (login: string) => readAccount('github', 'tok', { now: NOW, fetch: fake(github([], { 'https://api.github.com/user': { login } })) })
+    const one = await addConnection(vault, newId, { provider: 'github', secret: 'a', first: await read('ana') })
+    const two = await addConnection(vault, newId, { provider: 'github', secret: 'b', first: await read('ben') })
+    const three = await addConnection(vault, newId, { provider: 'github', name: 'Client', secret: 'c', first: await read('cem') })
+    assert.deepEqual([one, two, three].map((id) => vault.get<Connection>(id)!.name), ['GitHub', 'GitHub (ben)', 'Client'])
+    assert.deepEqual([one, two, three].map((id) => vault.get<Service>(vault.get<Connection>(id)!.serviceId!)!.name), ['GitHub', 'GitHub (ben)', 'GitHub (Client)'])
+    assert.equal(connectedAs(vault.data, 'github', 'ben')?.id, two)
+    assert.equal(connectedAs(vault.data, 'github', 'ben', two), undefined, 'a new token for the same account is fine')
+    assert.equal(connectedAs(vault.data, 'vercel', 'ben'), undefined)
+
+    // Connected accounts are not listed a second time under the logins.
+    assert.deepEqual(logins(vault.data), [])
+    const app = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live' } as App)
+    const login = (provider: string, account: string | undefined, appIds: string[]) => vault.create({ kind: 'service', name: provider, provider, category: 'database', account, appIds, cost: null } as Service)
+    await login('neon', undefined, [app])
+    await login('supabase', 'z@mail.example', [app])
+    await login('supabase', 'a@mail.example', [])
+    await login('resend', 'a@mail.example', [app])
+    assert.deepEqual(logins(vault.data).map((g) => [g.name, g.list.map((x) => x.account)]), [['Supabase', ['a@mail.example', 'z@mail.example']], ['Resend', ['a@mail.example']]], 'one without a login says nothing')
   } finally {
     await s.stop()
   }
