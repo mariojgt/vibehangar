@@ -122,6 +122,7 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
   assert.match(await ok('get_diagram', { app: 'shop' }), /Vercel/)
   assert.match(await ok('get_diagram'), /^flowchart LR/)
   assert.match(await ok('cost_report'), /"perYear": "\$252"/)
+  assert.match(await ok('income_report'), /connect Stripe in the web app/)
   assert.match(await ok('live_status'), /No accounts are connected yet/)
   assert.match(await ok('security_report'), /vulnerablePackages/)
   await fails('sync_accounts', {}, /No accounts are connected yet/)

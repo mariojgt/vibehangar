@@ -29,6 +29,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, a timeline of every change, key read and release, and a checklist of what is still missing per app.
 - **Shows each app with its own icon.** A scan takes it from the project, for the web, phones and desktop apps. Or choose a picture, or take it from a website: `vibehangar icon my-app example.com`.
 - **Shows who visits.** Connect Google Analytics, Search Console and Microsoft Clarity, and see next to each app how many people use it, how often Google shows it, and in how many visits a script failed. It warns you when nobody is counted any more, such as after a release that lost the script.
+- **Shows what each app earns.** Connect Stripe with a key that may only read, and see subscriptions, payments, refunds and fees next to what the app costs. It warns you about a dispute that needs an answer, a payout that failed and a webhook that was turned off.
 - **Finds the scripts in your pages.** Google Analytics, Tag Manager, Search Console, Microsoft Clarity, Hotjar, pixels and chat windows are often pasted into a page and written down nowhere. A scan lists them with their ids, so you can search for `G-…` and see which app it belongs to.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not put a script into your apps, and it does not measure uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
@@ -38,7 +39,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Finds keys that got out.** A scan looks for keys in Git, in old versions of files that Git still has, written out in the code, and in variables such as `NEXT_PUBLIC_…` that are sent to every visitor. It says what to do, also as a task for your AI tool, and it stops saying so once the key is replaced.
 - **Stops a key before it gets into Git.** `vibehangar guard on ~/code` checks every commit in those projects, also the ones an AI makes, and stops it when there is a key in it. It works without the server, and nothing leaves your computer.
-- **Works with any AI.** 26 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
+- **Works with any AI.** 27 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **Opens only for you.** Everything is encrypted on your device with your master password. Add a passkey to unlock with your fingerprint or face, and ask for a code from your phone in every new browser, so a stolen password is not enough. Or let the password work only in browsers you used, so nobody can try passwords on a stolen backup.
 - **AI access has an off switch.** One click stops every AI tool, from any page. Turn it on for an hour and it goes off by itself.
 - **Finds your apps.** Choose your projects folder in the web page, or point the command line at a folder, even your home folder. It finds every project in it, also a repository inside another one. It reads the stack, repository, `.env` files, services, domains and setup steps of each project.
@@ -134,6 +135,7 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | DigitalOcean | Apps, releases, names of variables, servers, domains | Your invoices | Read only |
 | Google Analytics | People, visits and pages in 28 days, and clicks and places in Google Search from Search Console | | Key file of a service account that may only look |
 | Microsoft Clarity | Visits in the last 3 days, and how many had script errors or angry clicks | | One token for each project, read only |
+| Stripe | What each app earns: subscriptions, payments, refunds, fees, payouts, disputes to answer, webhooks that were turned off | What Stripe keeps | A key that may only read. Keys that can move money are refused |
 | AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
 | Sentry | Open errors, how often and for how many people | | Read only |
 
@@ -265,7 +267,7 @@ Vibehangar is provided as is, without warranty, and its makers are not liable fo
 ## Tests
 
 ```sh
-npm test          # encryption, server, connectors, command line and all 26 MCP tools, each run as a real process
+npm test          # encryption, server, connectors, command line and all 27 MCP tools, each run as a real process
 npm run build && npm run test:ui   # the web app in your installed Chrome, with an accessibility check of every page
 cd cloudflare && npm install && npm test && npm run test:ui   # all of it again on Cloudflare's runtime
 ```

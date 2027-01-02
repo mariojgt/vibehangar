@@ -791,7 +791,11 @@ test('the command line shows releases, and reads accounts only when it may and w
     const live = await run(['live'], { write: false, secrets: 'none' })
     assert.match(live.out, /Invoice Fox +FAILED +2 +5 +1/, live.err)
     const sync = await run(['sync'], { write: true, secrets: 'use' })
-    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 6, sync.err)
+    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 7, sync.err)
+    const income = await run(['income'], { write: false, secrets: 'none' })
+    assert.match(income.out, /^Tidewatch +\$774\/mo {2}86 paying, 2 late, 3 leaving, 11 on trial, costs \$[\d.]+\n[\s\S]*\nSubscriptions +\$1,116\/mo[\s\S]*\nStripe\n[\s\S]* in +\$156\.00 left {2}so far\n?$/, income.err)
+    const report = await run(['call', 'income_report'], { write: false, secrets: 'none' })
+    assert.equal(JSON.parse(report.out).byApp[0].perMonth, '$774.00', report.err)
     for (const scopes of [{ write: false, secrets: 'use' }, { write: true, secrets: 'none' }] as const) {
       const r = await run(['sync', 'github', '--now'], scopes)
       assert.notEqual(r.code, 0)

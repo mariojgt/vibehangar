@@ -1,16 +1,19 @@
-import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveProject, LiveRun, RunState } from './model.ts'
+import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveMoney, LiveProject, LiveRun, RunState } from './model.ts'
 import { LEVELS, repoUrl } from './model.ts'
 import { signAws, type AwsKeys } from './aws.ts'
 import { fromB64, toB64, utf8 } from './crypto.ts'
+import { addEntries, fromCoins, incomeOf, mainCurrency, type StEntry, type StSubscription } from './stripe.ts'
 
 /**
  * Reads accounts at other providers. This runs where the vault is unlocked (the browser, the CLI or the MCP server)
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe' }
 /** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
 export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
+/** These say nothing about releases and builds. */
+export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...COUNTERS, 'stripe'])
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
@@ -19,10 +22,11 @@ export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['clo
 /** The only hosts the web app may contact besides its own server. */
 export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
   'https://oauth2.googleapis.com', 'https://analyticsadmin.googleapis.com', 'https://analyticsdata.googleapis.com', 'https://searchconsole.googleapis.com',
+  'https://api.stripe.com',
   // Only this one page. The rest of that host collects what people do on websites.
   'https://www.clarity.ms/export-data/api/v1/project-live-insights']
 
-export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts'>
+export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts' | 'money'>
 interface Ctx {
   name: string
   fetch: typeof fetch
@@ -1015,6 +1019,144 @@ async function microsoftClarity(c: Ctx, token: string): Promise<LiveResult> {
   return out
 }
 
+// ------------------------------------------------------------------ Stripe
+
+const STRIPE = 'https://api.stripe.com/v1'
+/** Which shape the answers have. Stripe keeps older ones, so an update there cannot change what is read here. */
+const STRIPE_VERSION = '2025-02-24.acacia'
+/** Pages of 100 in one go. Stripe wants apps that only read to ask little, and the rest follows with the next refresh. */
+const STRIPE_PAGES = 20
+interface StList<T> { data: T[]; has_more?: boolean }
+interface StProduct { id: string; name: string; active?: boolean; url?: string | null; updated?: number }
+async function stripe(c: Ctx, key: string): Promise<LiveResult> {
+  if (/^sk_/.test(key)) throw new Refused(0, 'This key can do everything, also move money. Make one that may only read, with "Assign permissions". It starts with rk_live_.')
+  if (/^rk_test_/.test(key)) throw new Refused(0, 'This key is for test payments, which are not real income. Turn test mode off in Stripe, and make the key there.')
+  if (!/^rk_live_/.test(key)) throw new Refused(0, 'This is not a key with its own permissions. Such a key starts with rk_live_.')
+  const out = empty('')
+  const headers = { Authorization: `Bearer ${key}`, 'Stripe-Version': STRIPE_VERSION }
+  const ask = <T>(path: string, query: Record<string, string> = {}) => json<T>(c, `${STRIPE}/${path}?${new URLSearchParams(query)}`, { headers })
+  const closed = new Set<string>()
+  /** Somebody may allow only a part of it, so one that does not answer is a note and the others still work. */
+  const part = async <T>(what: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn()
+    } catch (e) {
+      if (!(e instanceof Refused) || e.status !== 403) throw e
+      closed.add(what)
+      return undefined
+    }
+  }
+  const pages = async <T extends { id: string }>(path: string, query: Record<string, string> = {}, most = STRIPE_PAGES) => {
+    const list: T[] = []
+    for (let i = 0; i < most; i++) {
+      const r = await ask<StList<T>>(path, { limit: '100', ...query, ...(list.length && { starting_after: list.at(-1)!.id }) })
+      list.push(...r.data)
+      if (!r.has_more || !r.data.length) return { list, more: false }
+    }
+    return { list, more: true }
+  }
+
+  const subscriptions = part('subscriptions', async () => {
+    try {
+      return await pages<StSubscription>('subscriptions', { 'expand[0]': 'data.discounts', 'expand[1]': 'data.items.data.discounts' })
+    } catch (e) {
+      if (!(e instanceof Refused) || (e.status !== 400 && e.status !== 403)) throw e
+      const r = await pages<StSubscription>('subscriptions')
+      out.notes.push('The discounts could not be read, so the income may be less than it says.')
+      return r
+    }
+  })
+  const since = monthStart(c.now, 11)
+  const first = String(Date.parse(since) / 1000)
+  const books = part('the balance', async () => {
+    const was = c.before?.money
+    const read = async (from: Pick<LiveMoney, 'months' | 'newest' | 'oldest'>) => {
+      let { newest, oldest } = from
+      let months = from.months.filter((m) => m.month >= since.slice(0, 7))
+      let left = STRIPE_PAGES
+      const page = (query: Record<string, string>) => ask<StList<StEntry>>('balance_transactions', { limit: '100', 'created[gte]': first, ...query })
+      // What came after the last look.
+      let behind = !!newest
+      while (behind && left-- > 0) {
+        const r = await page({ ending_before: newest! })
+        months = addEntries(months, r.data)
+        newest = r.data[0]?.id ?? newest
+        behind = !!r.has_more && r.data.length > 0
+      }
+      // And what was before it, until a year is read.
+      let more = !newest || !!oldest
+      while (more && left-- > 0) {
+        const r = await page(oldest ? { starting_after: oldest } : {})
+        months = addEntries(months, r.data)
+        newest ??= r.data[0]?.id
+        oldest = r.data.at(-1)?.id ?? oldest
+        more = !!r.has_more && r.data.length > 0
+      }
+      const start = months[0]?.month
+      return { unread: behind || more, months, newest, ...(more && { oldest, since: start && addMonth(start) }) }
+    }
+    try {
+      return await read({ months: was?.months ?? [], newest: was?.newest, oldest: was?.oldest })
+    } catch (e) {
+      // An entry it does not know: the key was replaced with one of another account.
+      if (!was?.newest || !(e instanceof Refused) || (e.status !== 400 && e.status !== 404)) throw e
+      return read({ months: [] })
+    }
+  })
+  const balance = part('the balance', () => ask<Record<'available' | 'pending', { amount: number; currency: string }[]>>('balance'))
+  const products = part('products', () => pages<StProduct>('products', {}, 5))
+  const payouts = part('payouts', () => ask<StList<{ amount: number; currency: string; arrival_date: number; status: string; created: number }>>('payouts', { limit: '10' }))
+  const disputes = part('disputes', () => ask<StList<{ amount: number; currency: string; status: string; reason?: string; evidence_details?: { due_by?: number | null } }>>('disputes', { limit: '100' }))
+  const hooks = part('webhook endpoints', () => ask<StList<{ url: string; status: string }>>('webhook_endpoints', { limit: '100' }))
+  // Its name is nice to have, and the page where you make the key does not offer it to everybody.
+  const account = ask<{ business_profile?: { name?: string | null } | null; settings?: { dashboard?: { display_name?: string | null } } }>('account').catch(() => undefined)
+  // All are waited for, so that none of them fails with nobody listening.
+  await Promise.allSettled([subscriptions, books, balance, products, payouts, disputes, hooks])
+  const [subs, book, now, goods, paid, asked, ends, who] = [await subscriptions, await books, await balance, await products, await payouts, await disputes, await hooks, await account]
+  if (!subs && !book) throw new Refused(403, 'This key may read neither subscriptions nor the balance. Give it "Read" for both.')
+  if (closed.size) out.notes.unshift(`This key may not read ${[...closed].sort().join(', ').replace(/, ([^,]*)$/, ' and $1')}, so that is missing here.`)
+  if (book?.unread) out.notes.push('There are many payments. They are read bit by bit, more with each refresh.')
+  if (subs?.more) out.notes.push(`Only the newest ${subs.list.length} subscriptions are counted.`)
+  out.account = who?.settings?.dashboard?.display_name || who?.business_profile?.name || ''
+
+  const income = incomeOf(subs?.list ?? [])
+  const worth = (id: string) => income.get(id)?.monthly[0]?.amount ?? 0
+  const known = new Map((goods?.list ?? []).map((p) => [p.id, p]))
+  const hosts = [...new Set((ends?.data ?? []).flatMap((h) => hostIn(h.url) ?? []))]
+  out.projects = [
+    // One app often has an account to itself. Then this is where its sales without a subscription are.
+    { id: 'account', name: out.account || 'All payments', part: true, description: 'Everything that goes through this account', adminUrl: 'https://dashboard.stripe.com/payments', ...(hosts.length === 1 && { domains: hosts }) },
+    ...[...new Set([...income.keys(), ...[...known.values()].filter((p) => p.active).map((p) => p.id)])].filter((id) => id).toSorted((a, b) => worth(b) - worth(a)).slice(0, 150).map((id): LiveProject => {
+      const p = known.get(id)
+      const url = p?.url && /^https?:/.test(p.url) ? p.url : undefined
+      return { id, name: p?.name || id, part: true, description: 'A product in Stripe', adminUrl: `https://dashboard.stripe.com/products/${encodeURIComponent(id)}`, ...(url && { url }), ...(income.has(id) && { income: income.get(id) }) }
+    }),
+  ]
+  const coins = (x: { amount: number; currency: string }) => ({ amount: fromCoins(x.amount, x.currency), currency: x.currency.toUpperCase() })
+  const both = new Map<string, { currency: string; available: number; pending: number }>()
+  for (const kind of ['available', 'pending'] as const)
+    for (const x of (now?.[kind] ?? []).map(coins)) both.set(x.currency, { ...(both.get(x.currency) ?? { currency: x.currency, available: 0, pending: 0 }), [kind]: x.amount })
+  // A failed one matters until a later one worked.
+  const last = (paid?.data ?? []).toSorted((a, b) => b.created - a.created)
+  const payout = last[0]?.status === 'failed' ? last[0] : last.filter((p) => p.status === 'pending' || p.status === 'in_transit').sort((a, b) => a.arrival_date - b.arrival_date)[0]
+  const byHost = new Map<string, boolean>()
+  for (const h of ends?.data ?? []) {
+    const host = hostIn(h.url)
+    if (host) byHost.set(host, (byHost.get(host) ?? true) && h.status === 'disabled')
+  }
+  out.money = {
+    months: book?.months ?? [], newest: book?.newest, ...(book && 'oldest' in book && { oldest: book.oldest, since: book.since }), balance: [...both.values()].filter((b) => b.available || b.pending),
+    ...(payout && { payout: { ...coins(payout), at: payout.arrival_date * 1000, ...(payout.status === 'failed' && { failed: true }) } }),
+    disputes: (asked?.data ?? []).filter((x) => x.status.endsWith('needs_response')).map((x) => ({ ...coins(x), ...(x.evidence_details?.due_by && { due: x.evidence_details.due_by * 1000 }), ...(x.reason && { reason: x.reason.replaceAll('_', ' ') }) })),
+    hooks: [...byHost].map(([host, off]) => ({ host, ...(off && { off }) })),
+  }
+  // What Stripe keeps is a price like that of any other service.
+  const currency = mainCurrency(out.money)
+  out.costs = out.money.months.filter((m) => m.currency === currency && m.month >= (out.money!.since ?? '') && m.fees < 0).map((m) => ({ month: m.month, currency: m.currency, total: -m.fees, items: [{ name: 'Fees', amount: -m.fees }], projects: [] }))
+  return out
+}
+const addMonth = (month: string): string => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 7)
+
 // ------------------------------------------------------------------
 
 const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
@@ -1033,11 +1175,12 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   aws: (s) => /^A[KS]IA[A-Z0-9]{16}$/.test(awsKeys(s)?.accessKeyId ?? ''),
   'google-analytics': (s) => !!googleKey(s),
   'microsoft-clarity': (s) => /^\S{20,}$/.test(s),
+  stripe: (s) => /^rk_live_\w{20,}$/.test(s),
 }
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity, stripe }
 
 const MAX_ALERTS = 300
 

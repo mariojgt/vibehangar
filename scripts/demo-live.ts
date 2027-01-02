@@ -99,5 +99,18 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
   add({ provider: 'microsoft-clarity', name: 'Microsoft Clarity', updatePrice: false }, {
     account: 'panela.example', projects: [{ id: 'project', name: 'panela.example', part: true, description: 'Visits, as Microsoft Clarity records them', domains: ['panela.example'], adminUrl: 'https://clarity.microsoft.com/projects', visits: { until: today, span: 3, visits: 214, people: 167, bots: 31, rage: 1.4, dead: 6.1, broken: 2.3 } }],
   }, mine([['project', 'panela']]))
+  // Made-up income. The newest month has just begun.
+  const rows = [[612, 0, -28], [655, -9, -30], [701, 0, -32], [742, -18, -34], [790, 0, -36], [846, -9, -39], [905, 0, -42], [968, -27, -45], [1034, -9, -48], [1102, 0, -51], [1187, -18, -55], [164, 0, -8]] as const
+  const earned = rows.map(([paid, refunds, fees], i) => ({ month: month(rows.length - 1 - i), currency: 'USD', in: paid, refunds, disputes: 0, fees, other: 0 }))
+  const plan = (id: string, name: string, amount: number, paying: number, late: number, ending: number, trials: number): LiveProject =>
+    ({ id, name, part: true, description: 'A product in Stripe', adminUrl: 'https://dashboard.stripe.com/products', income: { monthly: [{ currency: 'USD', amount }], paying, late, ending, trials } })
+  add({ provider: 'stripe', name: 'Stripe', serviceId: service('stripe'), updatePrice: false }, {
+    projects: [{ id: 'account', name: 'All payments', part: true, description: 'Everything that goes through this account', adminUrl: 'https://dashboard.stripe.com/payments' }, plan('prod_tide', 'Tidewatch Pro', 774, 86, 2, 3, 11), plan('prod_fox', 'Invoice Fox', 342, 18, 1, 0, 2)],
+    costs: earned.map((m) => ({ month: m.month, currency: 'USD', total: -m.fees, items: [{ name: 'Fees', amount: -m.fees }], projects: [] })),
+    money: {
+      months: earned, balance: [{ currency: 'USD', available: 118.4, pending: 76.2 }], payout: { at: now + 2 * 86400000, amount: 241.16, currency: 'USD' },
+      disputes: [{ amount: 9, currency: 'USD', due: now + 9 * 86400000, reason: 'subscription canceled' }], hooks: [{ host: 'tidewatch.example' }],
+    },
+  })
   await vault.commit(changes)
 }

@@ -1,4 +1,4 @@
-import { BY_PROGRAM, CONNECTOR_NAME, COUNTERS, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME, COUNTERS, HOST_OWN, NO_RELEASES, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, LiveSearch, LiveVisits, Rec, Service } from './model.ts'
 import { LEVELS, parseUrl, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
@@ -10,7 +10,8 @@ import type { Change, Vault } from './vault.ts'
 // ------------------------------------------------------------------ which project belongs to which app
 
 const repoKey = (url?: string) => url?.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/(\.git)?\/*$/, '')
-const host = (url?: string) => url?.toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '')
+/** Without the www, which some write and some do not. */
+export const host = (url?: string): string | undefined => url?.toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '')
 
 /** The app someone picked, else the one with the same repository, address, domain or name. */
 export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undefined {
@@ -28,7 +29,12 @@ export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undef
   if (tagged.length === 1) return tagged[0]
   const names = new Set([host(p.url), ...(p.domains ?? []).map((x) => host(x))].filter((x) => x))
   const byAddress = d.environments.find((e) => e.url && names.has(host(e.url)))?.appId ?? d.domains.find((x) => names.has(x.name))?.appIds[0]
-  return d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name, '') && !(repo && a.repos?.length))
+  const found = d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name, '') && !(repo && a.repos?.length))
+  if (found || c.provider !== 'stripe') return found
+  // "Tidewatch Pro" is a plan of Tidewatch. And when only one app is paid through Stripe, all of it belongs to that one.
+  const plan = d.apps.filter((a) => slugify(p.name, '').startsWith(`${a.slug}-`))
+  const only = d.services.find((s) => s.id === c.serviceId)?.appIds ?? []
+  return plan.length ? plan.toSorted((a, b) => b.slug.length - a.slug.length)[0] : only.length === 1 ? d.apps.find((a) => a.id === only[0]) : undefined
 }
 
 export interface LiveRow extends LiveProject {
@@ -82,7 +88,7 @@ export interface AppLive {
   lastAt: number
 }
 export function appLive(d: Data, appId: string): AppLive {
-  const mine = liveRows(d).filter((r) => r.app?.id === appId && !COUNTERS.has(r.provider))
+  const mine = liveRows(d).filter((r) => r.app?.id === appId && !NO_RELEASES.has(r.provider))
   // An app can be several projects, and a newer success of one does not repair the other. One that nobody touched for months does not count.
   const latest = (f: 'deploy' | 'check') => {
     const all = mine.filter((r) => r[f]).sort((a, b) => b[f]!.at - a[f]!.at)
@@ -322,7 +328,7 @@ function priceChange(service: (Service & { id: string }) | undefined, costs: Liv
   return [{ id: service.id, put: { ...service, cost: asPrice(last) } }]
 }
 const bare = (l: Live): Live => ({
-  kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, domains: l.domains, alerts: l.alerts,
+  kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, domains: l.domains, alerts: l.alerts, money: l.money,
 })
 /** Reads the account again and saves the result. A failure is saved too, next to what was known before. */
 export async function refresh(vault: Vault, id: string, o: { now?: number; fetch?: typeof fetch } = {}): Promise<Live> {
