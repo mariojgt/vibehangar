@@ -198,6 +198,7 @@ export const settingsPage = (r: LiveRow): string | undefined => {
   if (r.provider === 'cloudflare') return onlyAt('dash.cloudflare.com', r.adminUrl)
   if (r.provider === 'digitalocean') return onlyAt('cloud.digitalocean.com', r.adminUrl)
   if (r.provider === 'render') return onlyAt('dashboard.render.com', r.adminUrl)
+  if (r.provider === 'railway') return onlyAt('railway.com', r.adminUrl)
   if (r.provider === 'fly') return onlyAt('fly.io', r.adminUrl && `${r.adminUrl}/secrets`)
   const page = onlyAt(r.provider === 'vercel' ? 'vercel.com' : 'app.netlify.com', r.adminUrl)
   return page && (page.endsWith('/dashboard') ? page : `${page}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
@@ -418,7 +419,7 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
 // ------------------------------------------------------------------ bringing projects in
 
 type Put = Extract<Change, { put: unknown }>
-const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify' || p === 'cloudflare' || p === 'render' || p === 'fly' || p === 'digitalocean'
+const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify' || p === 'cloudflare' || p === 'render' || p === 'railway' || p === 'fly' || p === 'digitalocean'
 /** Fills in what the app does not have yet: repository, production address and the service. Never overwrites. */
 function fillIn(d: Data, row: LiveRow, app: App & { id: string }, newId: () => string, pending: Map<string, Put>): void {
   const current = <T>(id: string, saved?: T): T | undefined => (pending.get(id)?.put as T | undefined) ?? saved

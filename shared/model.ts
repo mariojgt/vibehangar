@@ -240,8 +240,8 @@ export interface Settings {
 
 // ---- accounts at other providers, and what was last read from them
 
-export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'fly' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity' | 'stripe' | 'openai' | 'anthropic' | 'openrouter' | 'elevenlabs'
-export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'fly', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'stripe', 'sentry', 'aws', 'openai', 'anthropic', 'openrouter', 'elevenlabs']
+export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'fly' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity' | 'stripe' | 'openai' | 'anthropic' | 'openrouter' | 'elevenlabs' | 'railway' | 'neon'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'neon', 'render', 'railway', 'fly', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'stripe', 'sentry', 'aws', 'openai', 'anthropic', 'openrouter', 'elevenlabs']
 /** A connected account. Its token is in the secret slot, like the value of a variable. */
 export interface Connection {
   kind: 'connection'
