@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createVault } from '../shared/auth.ts'
 import { newId } from '../shared/crypto.ts'
-import type { App, Connection, Environment, Live, Rec, Secret, Service } from '../shared/model.ts'
+import type { App, Connection, Environment, Leak, Live, Rec, Secret, Service } from '../shared/model.ts'
 import { readVariables, setVariables } from '../shared/ops.ts'
 import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf } from '../shared/replace.ts'
 import { startServer } from './helpers.ts'
@@ -68,4 +68,25 @@ test('a key is replaced everywhere it is the same, and the rest is a list of wha
   await assert.rejects(replaceValue(vault, stale, 'third-value-000000'), /got another value in the meantime/)
   assert.deepEqual(valuesOf(d(), secret(local, 'MAIL_KEY')).map((v) => v.envs.map((e) => e.name)), [['local'], ['production']])
   assert.equal(issuerOf(d(), { ...secret(local, 'MAIL_KEY'), key: 'STRIPE_SECRET_KEY' } as Rec<Secret>).url, 'https://dashboard.stripe.com/apikeys')
+})
+
+test('a key that is only in the history of a repository is no news once it is replaced everywhere', async (t) => {
+  const server = await startServer()
+  t.after(server.stop)
+  const { vault } = await createVault(server.url, 'test-code', 'correct horse battery')
+  const leak = (where: Leak['where'], ...what: string[]): Leak => ({ where, file: '.env', what })
+  const needs = { at: 1, tools: [], local: [], keys: [], optional: [], commands: [], files: [], phones: {}, leaks: [leak('repo', 'MAIL_KEY'), leak('history', 'MAIL_KEY', 'PAY_KEY'), leak('history', 'MAIL_KEY')] }
+  const appId = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [], needs } as App)
+  const env = async (name: string, MAIL_KEY: string) => {
+    const e = vault.get<Rec<Environment>>(await vault.create({ kind: 'environment', appId, name, type: 'production' } as Environment))!
+    await setVariables(vault, e, [{ key: 'MAIL_KEY', value: MAIL_KEY }], { newId })
+    return () => vault.data.secrets.filter((s) => s.environmentId === e.id)
+  }
+  const [live, test] = [await env('production', 'the-live-value-1'), await env('staging', 'the-test-value-1')]
+  const left = () => vault.data.apps[0]!.needs!.leaks!.map((x) => `${x.where} ${x.what.join()}`)
+  // Nothing says which of the two values is in the history.
+  await replaceValue(vault, live(), 'the-live-value-2')
+  assert.deepEqual(left(), ['repo MAIL_KEY', 'history MAIL_KEY,PAY_KEY', 'history MAIL_KEY'])
+  await replaceValue(vault, [...live(), ...test()], 'one-value-for-both')
+  assert.deepEqual(left(), ['repo MAIL_KEY', 'history PAY_KEY'])
 })

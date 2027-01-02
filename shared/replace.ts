@@ -79,6 +79,21 @@ export function elsewhere(d: Data, places: KeyPlace[]): Elsewhere[] {
   return out
 }
 
+/** What the history of a repository shows is worth nothing once an app has another value for it everywhere. The next scan would say the same. */
+async function pastIsOver(vault: Vault, replaced: Rec<Secret>[]): Promise<void> {
+  const d = vault.data
+  for (const app of d.apps) {
+    const all = variablesOf(d, app.id).filter((s) => s.hasSecret)
+    const gone = new Set(replaced.filter((r) => r.appId === app.id && all.every((s) => s.key !== r.key || replaced.some((x) => x.id === s.id))).map((r) => r.key))
+    const leaks = app.needs?.leaks?.flatMap((x) => {
+      const what = x.where === 'history' ? x.what.filter((k) => !gone.has(k)) : x.what
+      return what.length ? [{ ...x, what }] : []
+    })
+    // The key is saved already, so this must not make it look as if it is not.
+    if (leaks && JSON.stringify(leaks) !== JSON.stringify(app.needs!.leaks)) await vault.patch<App>(app.id, { needs: { ...app.needs!, leaks } }).catch(() => undefined)
+  }
+}
+
 /** Changes with the value, and only then. */
 export const version = (s: Secret): string => `${s.fp ?? ''}/${s.changedAt}`
 
@@ -104,6 +119,7 @@ export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: s
     const { id, rev, updatedAt: _u, hasSecret: _h, ...put } = s
     return { id, rev, put: { ...put, changedAt: now, expiresOn }, secret: value }
   }))
+  await pastIsOver(vault, mine)
   const inside = near.filter((s) => !ids.includes(s.id) && [...old].some((v) => values.get(s.id)!.includes(v)))
   return inside.flatMap((s) => placesOf(vault.data, s.id).slice(0, 1))
 }
