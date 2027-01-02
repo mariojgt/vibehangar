@@ -95,7 +95,7 @@ The comparison happens on your computer, in the program you started or in the pa
 
 It does not find everything. Files larger than 400 KB, tests and packages are not read, a key that was written in the code and is gone from there is not looked for in the history, and a key of an unknown kind is only found when it is in a `.env` file of the project.
 
-`vibehangar guard on` stops a key before it gets there. It adds a check to the Git repositories in a folder that runs before every commit, and looks at the lines that the commit adds: the keys from your `.env` files, the well-known kinds, `.env` files and signing keys. It needs no connection and sends nothing. A repository with hooks of its own is not changed; you get the line to add. Everybody who commits can go around a Git hook with `--no-verify`, so it helps against mistakes and not against somebody who wants to do it. If the check cannot run, it says so and lets the commit through.
+`vibehangar guard on` stops a key before it gets there. It adds a check to the Git repositories in a folder that runs before every commit, and looks at the lines that the commit adds: the keys from your `.env` files, the well-known kinds, `.env` files and signing keys. It also reads files that Git takes for binary, and text in UTF-16. It leaves out pictures, sound, video, fonts, archives and programs, and in a very large commit everything that Git does not take for text. It needs no connection and sends nothing. A repository with hooks of its own is not changed; you get the line to add. Everybody who commits can go around a Git hook with `--no-verify`, so it helps against mistakes and not against somebody who wants to do it. If the check cannot run, it says so and lets the commit through.
 
 ## Several vaults on one server
 
@@ -142,6 +142,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - Values left on the screen, which hide again after 2 minutes
 - A program that saves nonsense: every item is opened and checked on its own, and Repair brings back the last version that works
 - Mistakes, also by an AI tool: deleted and overwritten items can be restored, and only the owner can empty the trash and the history
+- A token that fills the vault until nothing can be saved: what arrives is counted before it is stored, and very old log entries keep fewer details instead of growing without end
 
 ## What it does not protect against
 
