@@ -11,14 +11,16 @@ export function findApp(d: Data, ref: string): Rec<App> | undefined {
   return (
     d.apps.find((a) => a.id === ref || a.slug === q || a.name.toLowerCase() === q) ??
     d.apps.find((a) => a.localPath && a.localPath.replace(/\/+$/, '') === ref.replace(/\/+$/, '')) ??
-    d.apps.find((a) => a.slug === slugify(ref))
+    d.apps.find((a) => a.slug === slugify(ref, ''))
   )
 }
 
 export function findEnvironment(d: Data, appId: string, ref: string): Rec<Environment> | undefined {
   const envs = d.environments.filter((e) => e.appId === appId)
   const q = ref.trim().toLowerCase()
-  return envs.find((e) => e.id === ref || e.name.toLowerCase() === q) ?? envs.find((e) => e.envFile === ref) ?? envs.find((e) => e.type === q)
+  // A project with several programs has more than one production. Then only the name or the file says which.
+  const ofType = envs.filter((e) => e.type === q)
+  return envs.find((e) => e.id === ref || e.name.toLowerCase() === q) ?? envs.find((e) => e.envFile === ref) ?? (ofType.length === 1 ? ofType[0] : undefined)
 }
 
 export const variables = (d: Data, environmentId: string): Rec<Secret>[] => d.secrets.filter((s) => s.environmentId === environmentId)
@@ -57,18 +59,20 @@ export interface SetEnvResult {
   changed: string[]
   unchanged: string[]
   removed: string[]
+  /** Left as they are, because `keep` said so. */
+  kept: string[]
 }
 
 /**
  * Saves variables into an environment, linking each one to the service its name points at.
- * `replace` also removes variables that are not in `pairs`.
+ * `replace` also removes variables that are not in `pairs`. `keep` can protect a saved value from a different one.
  */
-export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: EnvPair[], opts: { replace?: boolean; newId: () => string }): Promise<SetEnvResult> {
+export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: EnvPair[], opts: { replace?: boolean; keep?: (p: EnvPair, saved: Rec<Secret>) => boolean; newId: () => string }): Promise<SetEnvResult> {
   const d = vault.data
   const existing = new Map(variables(d, env.id).map((s) => [s.key, s]))
   const known = pairs.filter((p) => existing.has(p.key)).map((p) => existing.get(p.key)!.id)
   const values = known.length ? await vault.readSecrets(known) : new Map<string, string>()
-  const res: SetEnvResult = { added: [], changed: [], unchanged: [], removed: [] }
+  const res: SetEnvResult = { added: [], changed: [], unchanged: [], removed: [], kept: [] }
   const changes: Change[] = []
   const pending = new Map<string, string>()
   let order = Math.max(0, ...[...existing.values()].map((s) => s.order)) + 1
@@ -77,6 +81,10 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
     const cur = existing.get(p.key)
     if (cur && values.get(cur.id) === p.value && (p.note ? p.note === cur.note : !cur.note || !holdsValue(cur.note))) {
       res.unchanged.push(p.key)
+      continue
+    }
+    if (cur?.hasSecret && values.get(cur.id) !== p.value && opts.keep?.(p, cur)) {
+      res.kept.push(p.key)
       continue
     }
     const provider = providerForKey(p.key)
