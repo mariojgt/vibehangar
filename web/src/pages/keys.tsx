@@ -10,7 +10,8 @@ import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { edit } from '../editor.tsx'
 import { ReplaceButton } from '../replace.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, copy, cx, download, Empty, IconButton, Page, Segmented, Select, useShown } from '../ui.tsx'
+import { FirstSteps } from '../first.tsx'
+import { Button, Card, copy, cx, download, Empty, IconButton, onPhone, Page, Segmented, Select, useShown } from '../ui.tsx'
 
 type Kind = 'all' | 'env' | 'files' | 'keys' | 'logins'
 const FIRST = 40
@@ -129,13 +130,13 @@ export function KeysPage() {
   return (
     <Page title="Keys" sub="Every .env file, key, signing file and login of all your apps. Values stay hidden until you ask for them.">
       {nothing ? (
-        <Card><Empty title="No keys yet" action={<><Button look="primary" onClick={() => go('scan')}>Scan a folder</Button><Button onClick={() => go('connect')}>Connect an AI tool</Button></>}>Scan the folder that has your projects in it, or open an app and paste its .env file.</Empty></Card>
+        <Card><Empty title="No keys yet" action={<FirstSteps />}>Scan the folder that has your projects in it, or add an app and paste its .env file.</Empty></Card>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
             <label className="relative min-w-[15rem] flex-1">
               <Search size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink3" aria-hidden />
-              <input type="search" autoFocus aria-label="Find a key, file or login" placeholder="Find a key, file, login or app" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 w-full rounded-lg bg-surface pr-3.5 pl-11 shadow-card outline-accent-ink focus:outline-2" />
+              <input type="search" autoFocus={!onPhone()} aria-label="Find a key, file or login" placeholder="Find a key, file, login or app" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 w-full rounded-lg bg-surface pr-3.5 pl-11 shadow-card outline-accent-ink focus:outline-2" />
             </label>
             <div className="w-full sm:w-56"><Select aria-label="App" value={appId} onChange={(e) => setAppId(e.target.value)} className="h-11"><option value="">All apps</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
           </div>

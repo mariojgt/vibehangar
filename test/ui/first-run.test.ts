@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { startUi } from './browser.ts'
+import { createVault } from '../../shared/auth.ts'
+import { TERMS_VERSION } from '../../shared/legal.ts'
+import { open, startUi } from './browser.ts'
 
 test('first run, forgotten password, and moving to another server with a backup', async () => {
   const ui = await startUi()
@@ -85,6 +87,31 @@ test('first run, forgotten password, and moving to another server with a backup'
     await p.evaluate(() => void (location.hash = '/apps/survivor/files'))
     const [restored] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Download upload.jks' }).click()])
     assert.equal(readFileSync(await restored.path(), 'utf8'), 'keystore bytes')
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    await ui.stop()
+  }
+})
+
+test('an empty vault shows the way that works on this device first', async () => {
+  const ui = await startUi()
+  try {
+    const s = await ui.server()
+    await createVault(s.url, 'test-code', 'correct horse battery', TERMS_VERSION)
+    for (const [phone, first] of [[false, 'Scan a folder'], [true, 'Connect an account']] as const) {
+      const p = await ui.page(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {})
+      await p.goto(s.url)
+      await p.getByLabel('Master password').fill('correct horse battery')
+      await p.keyboard.press('Enter')
+      await p.getByRole('heading', { name: 'Welcome' }).waitFor()
+      for (const path of ['/', '/apps', '/keys', '/needs', '/map']) {
+        await open(p, path)
+        assert.equal(await p.getByRole('main').getByRole('button').first().innerText(), first, path)
+      }
+      await p.getByRole('button', { name: 'Connect an account' }).click()
+      await p.getByRole('heading', { name: 'Connect your first account' }).waitFor()
+      await p.context().close()
+    }
     assert.deepEqual(ui.problems, [])
   } finally {
     await ui.stop()

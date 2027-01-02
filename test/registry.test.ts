@@ -85,8 +85,8 @@ test('asking again and again does not show whether a code for somebody else used
   const ask = async (who: string, ip: string) => (await post('/code', { email: `${who}@example.com` }, ip)).status
   for (let i = 0; i < 30; i++) await ask(`p${i}`, `198.51.100.${i}`)
   wait(MINUTE)
-  // Now the emails for whoever already had one are about to run out.
-  for (let i = 0; i < 10; i++) await ask(`p${i}`, `198.51.100.${i}`)
+  // Now the emails for whoever already had one are about to run out. For some it ends one or two earlier, so count what was sent.
+  for (let i = 0, sent = 30; sent < 40; i++) if ((await ask(`p${i}`, `198.51.100.${i}`)) === 200) sent++
   const first = new Set<number>()
   for (let v = 0; v < 25; v++) {
     const ip = `203.0.113.${v}`

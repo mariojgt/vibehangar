@@ -1,6 +1,6 @@
 {
   "name": "vibehangar",
-  "version": "0.7.73",
+  "version": "0.7.74",
   "description": "Self-hosted, end-to-end encrypted tracker for every app you build: repos, environments, .env keys, services, domains, costs. UI for humans, MCP and CLI for AI agents.",
   "type": "module",
   "private": true,

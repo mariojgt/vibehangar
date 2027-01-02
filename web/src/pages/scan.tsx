@@ -8,7 +8,7 @@ import { AppIcon, ProviderIcon, Stack } from '../icons.tsx'
 import { canPick, dropped, fromFiles, pick, type Chosen } from '../scan/folder.ts'
 import type { Found, Progress } from '../scan/index.ts'
 import { act, go, message, stillHere, toast, useData } from '../store.ts'
-import { Button, Card, cx, Empty, Field, Input, Page, Tag } from '../ui.tsx'
+import { Button, Card, cx, Empty, Field, Input, onPhone, Page, Tag } from '../ui.tsx'
 
 const scanner = () => import('../scan/index.ts')
 
@@ -61,7 +61,7 @@ function Choose({ onChoose, empty }: { onChoose: (c?: Chosen) => void; empty?: s
     else toast('That is not a folder.', true)
   }
   // A phone has no projects on it, and some would offer the photos instead.
-  if (matchMedia('(hover: none) and (pointer: coarse)').matches)
+  if (onPhone())
     return <Card><Empty title="Open this page on your computer" action={<Button onClick={() => go('apps')}>Back to your apps</Button>}>It reads the folder that has your projects in it, and that is not on this device. What it finds there shows up here too.</Empty></Card>
   const choose = () => (canPick() ? void pick().then(onChoose, (e: unknown) => toast(message(e), true)) : input.current!.click())
   return (
