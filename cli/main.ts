@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import pkg from '../package.json' with { type: 'json' }
 import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
@@ -18,6 +17,7 @@ import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
+import { fromNpm, lasting, VERSION } from './place.ts'
 import { signingIn } from './signin.ts'
 import { oldProgram, update } from './update.ts'
 import { askBrowser, askToken, hasBrowser, MINUTES, vaultAddress } from './login.ts'
@@ -42,7 +42,6 @@ import { CLIENTS, findClient, shortName, snippet } from '../shared/clients.ts'
 import { plural } from '../shared/text.ts'
 import { calendarFile, datesAhead, sayDate } from '../shared/calendar.ts'
 
-const VERSION = pkg.version
 const HELP = `Vibehangar ${VERSION}
 
   login [address]                 Connect this computer and your AI tools. Your browser opens, and
@@ -135,8 +134,8 @@ async function main(argv: string[]): Promise<void> {
     }
 
     case 'connect': {
-      const l = launch()
       if (o.all) {
+        const l = launch()
         const found = connectable().filter((c) => stateOf(c) !== 'missing')
         if (!found.length) throw new Error('No AI tools were found on this computer. Run connect to see the names, then connect one.')
         for (const c of found) {
@@ -157,6 +156,7 @@ async function main(argv: string[]): Promise<void> {
       }
       const c = findClient(p[1])
       if (!c) throw new Error(`No AI tool called "${p[1]}". Run connect to see the names, or connect other for one that is not listed.`)
+      const l = launch()
       if (o.print) return say(snippet(c, l))
       const r = connectTo(c, l)
       return say(`${r.message}${r.paste ? `\n\n${r.paste}` : ''}`)
@@ -177,8 +177,8 @@ async function main(argv: string[]): Promise<void> {
         const folder = await setUpBackup(await vaultAddress(p[2], o['allow-http']), await askToken(), p[3] ?? '~/vibehangar-backups')
         const r = await runBackup()
         say(`The first backup is in ${r.path} (${size(r.bytes)}, ${r.items} items).`)
-        if (process.platform === 'win32') return say(`\nTo make one every day, run this once:\n\n  schtasks /create /tn "Vibehangar backup" /sc daily /st 12:00 /tr "'${process.execPath}' '${process.argv[1]}' backup"`)
-        return say(`\nTo make one every day, run this once:\n\n  (crontab -l 2>/dev/null; echo '0 12 * * * "${process.execPath}" "${process.argv[1]}" backup >/dev/null') | crontab -\n\nIt keeps the last two weeks, and one of each month for a year. Put ${folder} in what you already copy to another place.`)
+        if (process.platform === 'win32') return say(`\nTo make one every day, run this once:\n\n  schtasks /create /tn "Vibehangar backup" /sc daily /st 12:00 /tr "'${process.execPath}' '${lasting()}' backup"`)
+        return say(`\nTo make one every day, run this once:\n\n  (crontab -l 2>/dev/null; echo '0 12 * * * "${process.execPath}" "${lasting()}" backup >/dev/null') | crontab -\n\nIt keeps the last two weeks, and one of each month for a year. Put ${folder} in what you already copy to another place.`)
       }
       if (p[1]) throw new Error(`Run backup, or backup login <url> [folder]. There is no backup ${p[1]}.`)
       const r = await runBackup()
@@ -233,6 +233,7 @@ async function main(argv: string[]): Promise<void> {
       }
       const { url, token, vault: v } = withToken || (!o.browser && !hasBrowser()) ? await byToken() : await byBrowser()
       if (withToken || (!o.browser && !hasBrowser())) saveConfig({ url, token })
+      if (fromNpm()) say(`This program is in ${lasting()} now. Your AI tools start it there, and so can you, with node.\n`)
       return say(`Connected to ${url}. ${v.data.apps.length} apps, ${v.scopes.write ? 'can edit' : 'read-only'}, secrets: ${v.scopes.secrets}.`)
     }
 

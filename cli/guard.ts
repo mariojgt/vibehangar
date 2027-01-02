@@ -7,6 +7,7 @@ import { readText } from './files.ts'
 import { git as ask } from './git.ts'
 import { keyFinder, SHIPS_WITH_APP } from './leaks.ts'
 import { TESTS } from './needs.ts'
+import { lasting } from './place.ts'
 import { envsOf, isEnvFile, isExample, keyFileFor } from './scan.ts'
 import { exampleKeys, holdsKey } from '../shared/leaks.ts'
 
@@ -138,7 +139,7 @@ export function guardOn(repo: string): { on: boolean; text: string } {
     if (there !== script()) writeFileSync(file, script(), { mode: 0o755 })
     return { on: true, text: 'already on' }
   }
-  const call = shared(resolve(process.argv[1]!))
+  const call = shared(lasting())
   if (there !== undefined || !own) return { on: !!there && /\bguard\b/.test(there) && /vibehangar|cli\.mjs/.test(there), text: `has hooks of its own. Add this line to ${relative(realpathSync(repo), file) || file}:\n    ${call}` }
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, script(), { mode: 0o755, flag: 'wx' })

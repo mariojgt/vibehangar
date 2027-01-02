@@ -51,6 +51,46 @@ jobs:
       - run: npm run test:ui
         working-directory: cloudflare
 
+  # The program for people's computers, as an npm package. See docs/NPM.md.
+  # What builds it is not allowed to publish, and what publishes it runs no code but npm's own.
+  package:
+    needs: [test, cloudflare]
+    if: github.repository == 'mariojgt/vibehangar' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: npm run build:npm
+      - run: npm pack ./dist/npm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: npm-package, path: 'vibehangar-*.tgz', if-no-files-found: error, retention-days: 7 }
+
+  npm:
+    needs: package
+    runs-on: ubuntu-latest
+    environment: npm
+    concurrency: npm
+    # npm trusts this job of this file, so there is no password or token that could get lost.
+    permissions: { id-token: write }
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org', package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: npm-package }
+      - name: Publish it, unless npm has this version or a newer one
+        run: |
+          file=$(ls vibehangar-*.tgz)
+          version=${file#vibehangar-}; version=${version%.tgz}
+          status=$(curl -s --max-time 30 --retry 3 -o latest.json -w '%{http_code}' https://registry.npmjs.org/vibehangar/latest)
+          if [ "$status" = 404 ]; then echo "::notice::vibehangar is not on npm yet. The first version has to be published by hand, see docs/NPM.md."; exit 0; fi
+          [ "$status" = 200 ] || { echo "npm answered $status."; exit 1; }
+          latest=$(node -p 'JSON.parse(fs.readFileSync("latest.json", "utf8")).version')
+          if [ "$(printf '%s\n' "$version" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then echo "npm has $latest, and this is $version."; exit 0; fi
+          npm publish "./$file" --access public
+
   image:
     needs: [test, cloudflare]
     if: github.event_name == 'push'

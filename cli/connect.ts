@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { addTo, CLIENTS, isIn, OLD_KEY, snippet, type AiClient, type Launch } from '../shared/clients.ts'
 import { readText, writeNew } from './files.ts'
+import { lasting } from './place.ts'
 
 /**
  * How an AI tool starts this program. Apps opened from the dock do not know the shell's PATH, so both paths are full.
@@ -13,7 +14,7 @@ export function launch(): Launch {
   const real = realpathSync(process.execPath)
   const name = process.platform === 'win32' ? 'node.exe' : 'node'
   const onPath = (process.env.PATH ?? '').split(delimiter).filter(Boolean).map((d) => join(d, name)).find((f) => existsSync(f) && realpathSync(f) === real)
-  return { command: onPath ?? process.execPath, args: [resolve(process.argv[1]!), 'mcp'] }
+  return { command: onPath ?? process.execPath, args: [lasting(), 'mcp'] }
 }
 
 export function settingsFile(c: AiClient): string | undefined {
