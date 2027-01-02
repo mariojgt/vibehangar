@@ -275,6 +275,7 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   for (const a of active) {
     const x = appLive(d, a.id)
     if (x.deploy?.deploy?.state === 'failed') out.push({ level: 'critical', title: `${a.name}: the last release failed`, detail: [CONNECTOR_NAME[x.deploy.provider], x.deploy.deploy.title].filter(Boolean).join(', '), appId: a.id, link: `apps/${a.slug}/releases` })
+    for (const r of x.rows) if (r.paused) out.push({ level: 'warning', title: `${a.name}: ${r.name} on ${CONNECTOR_NAME[r.provider]} is paused`, detail: r.provider === 'supabase' ? 'Supabase stops a free project when nobody uses it. Open it there to start it again.' : 'It does not run until you start it again there.', appId: a.id, link: `apps/${a.slug}/releases` })
     if (x.check?.check?.state === 'failed') out.push({ level: 'warning', title: `${a.name}: the build on ${x.check.check.branch ?? 'the main branch'} is broken`, detail: x.check.check.title ?? 'The last checks failed.', appId: a.id, link: `apps/${a.slug}/releases` })
     if (x.urgentAlerts) out.push({ level: 'critical', title: `${a.name}: ${x.urgentAlerts} serious security ${x.urgentAlerts === 1 ? 'alert' : 'alerts'}`, detail: 'Vulnerable packages that have a critical or high rating.', appId: a.id, link: 'security' })
   }

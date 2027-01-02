@@ -1,8 +1,8 @@
 import { ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { CONNECTOR_NAME, readAccount, type LiveResult } from '../../shared/connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME, readAccount, type LiveResult } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
-import { addConnection, connectedAs, refresh } from '../../shared/live.ts'
+import { addConnection, connectedAs, refresh, replaceToken } from '../../shared/live.ts'
 import type { Connection, LinkProvider, Rec } from '../../shared/model.ts'
 import { ProviderIcon } from './icons.tsx'
 import { act, getVault, message } from './store.ts'
@@ -12,6 +12,8 @@ const GITHUB = (org: string) => `https://github.com/settings/personal-access-tok
   name: 'Vibehangar', description: 'Reads builds, security alerts and costs', expires_in: '90', ...(org && { target_name: org }),
   contents: 'read', actions: 'read', statuses: 'read', issues: 'read', pull_requests: 'read', vulnerability_alerts: 'read', secrets: 'read', ...(org ? { organization_administration: 'read' } : { plan: 'read' }),
 })}`
+/** Opens the form with these four filled in. They can only read. */
+const CLOUDFLARE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(['account_settings', 'page', 'workers_scripts', 'zone'].map((key) => ({ key, type: 'read' }))), accountId: '*', zoneId: 'all', name: 'Vibehangar' })}`
 const POLICY = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'ce:GetCostAndUsage', Resource: '*' }] }, null, 2)
 
 interface Guide { gives: string; link: (scope: string) => string; open: string; steps: ReactNode[]; note: string; scope: string; scopeHint: string }
@@ -30,6 +32,21 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     gives: 'Releases, addresses, the names of your variables and the plan you are on', link: () => 'https://app.netlify.com/user/applications#personal-access-tokens', open: 'Create the token on Netlify',
     steps: ['Choose "New access token" and give it a name.', 'Set an end date, create it and paste it here.'],
     note: 'Netlify has no read-only tokens, so this one could also make changes. Vibehangar only reads. Netlify does not share costs, so you type those in yourself.', scope: 'Team', scopeHint: 'Only needed when the token can see several teams.',
+  },
+  cloudflare: {
+    gives: 'Workers, Pages projects with their releases and the names of their variables, and your domains', link: () => CLOUDFLARE, open: 'Create the token on Cloudflare',
+    steps: ['The page opens with four permissions filled in, all of them read only: Account Settings, Cloudflare Pages, Workers Scripts and Zone.', 'Choose "Continue to summary", create the token and paste it here.'],
+    note: 'With those permissions the token can only read.', scope: 'Account', scopeHint: 'Only needed when the token can see several accounts.',
+  },
+  supabase: {
+    gives: 'Your databases, the plan, and which free ones were paused', link: () => 'https://supabase.com/dashboard/account/tokens', open: 'Create the token on Supabase',
+    steps: ['Create a token that is limited to your organization. Give it "Read only" for Projects, Organizations and Organization settings.', 'Set an end date, create it and paste it here.'],
+    note: 'A token without such limits can change everything in your Supabase account, so choose the limited one. Vibehangar only reads.', scope: 'Organization', scopeHint: 'Only needed when the token can see several organizations.',
+  },
+  render: {
+    gives: 'Services, releases, the names of your variables and what is suspended', link: () => 'https://dashboard.render.com/u/settings#api-keys', open: 'Create the key on Render',
+    steps: ['Create an API key. If Render asks what it may do, choose only reading.', 'Paste it here.'],
+    note: 'A key without limits could also make changes. Vibehangar only reads, and throws away the values of your variables at once.', scope: 'Workspace', scopeHint: 'Only needed when the key can see several workspaces.',
   },
   aws: {
     gives: 'What each AWS service really charged in the last 12 months', link: () => 'https://console.aws.amazon.com/iam/home#/users/create', open: 'Create a user in AWS',
@@ -51,6 +68,7 @@ export function ConnectDialog({ provider, existing, onClose }: { provider: LinkP
 function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; existing?: Rec<Connection>; onClose: () => void }) {
   const g = GUIDE[provider]
   const aws = provider === 'aws'
+  const program = BY_PROGRAM.has(provider)
   const [token, setToken] = useState('')
   const [keyId, setKeyId] = useState('')
   const [scope, setScope] = useState(existing?.scope ?? '')
@@ -69,6 +87,7 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
     setBusy(true)
     setError(null)
     try {
+      if (program) return await save()
       const first = await readAccount(provider, secret, { scope: part })
       const d = getVault().data
       const saved = connectedAs(d, provider, first.account, id)
@@ -81,7 +100,7 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
       setBusy(false)
     }
   }
-  const save = async (first: LiveResult, into: { id: string; existing?: Rec<Connection> } = { id, existing }) => {
+  const save = async (first?: LiveResult, into: { id: string; existing?: Rec<Connection> } = { id, existing }) => {
     setBusy(true)
     setError(null)
     const { id: at, existing: old } = into
@@ -89,12 +108,10 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
       const ok = await act(async (v) => {
         const saved = v.data.connections.find((x) => x.id === at)
         if (!saved && !old) return addConnection(v, newId, { id: at, provider, name, scope: part, secret, first })
-        if (!saved) throw new Error('This account was disconnected somewhere else.')
-        const { id: _, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = saved
-        await v.commit([{ id: at, put: { ...c, scope: part.trim() || undefined }, secret }])
+        await replaceToken(v, at, secret, part)
         // AWS bills each look, and the check above was one.
-        if (!aws) await refresh(getVault(), at)
-      }, old ? 'Token replaced' : `${CONNECTOR_NAME[provider]} connected`)
+        if (!aws && !program) await refresh(getVault(), at)
+      }, old ? 'Token replaced' : program ? `Saved. Your computer reads ${CONNECTOR_NAME[provider]} next.` : `${CONNECTOR_NAME[provider]} connected`)
       if (ok) onClose()
     } catch (e) {
       setError(message(e))
@@ -132,8 +149,8 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
       </div>
       {aws && <Field label="Access key ID"><Input value={keyId} onChange={(e) => setKeyId(e.target.value)} required className="font-mono" /></Field>}
       <Field label={aws ? 'Secret access key' : 'Token'} error={error}><PasswordInput value={token} onChange={(e) => setToken(e.target.value)} required autoComplete="off" /></Field>
-      <p className="rounded-xl bg-sunken px-4 py-3 text-[0.95rem] text-ink2">{g.note} It is encrypted here like your other keys, and your browser talks to {CONNECTOR_NAME[provider]} directly. The Vibehangar server never sees it.</p>
-      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy}>{existing ? 'Replace token' : 'Check and connect'}</Button></div>
+      <p className="rounded-xl bg-sunken px-4 py-3 text-[0.95rem] text-ink2">{g.note} It is encrypted here like your other keys, and {program ? `the Vibehangar program on your computer talks to ${CONNECTOR_NAME[provider]} directly, because ${CONNECTOR_NAME[provider]} does not answer web pages` : `your browser talks to ${CONNECTOR_NAME[provider]} directly`}. The Vibehangar server never sees it.</p>
+      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy}>{existing ? 'Replace token' : program ? 'Save and connect' : 'Check and connect'}</Button></div>
     </form>
   )
 }

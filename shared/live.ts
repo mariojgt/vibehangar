@@ -1,4 +1,4 @@
-import { CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { LEVELS, parseUrl, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
@@ -134,6 +134,8 @@ export function actionsSecrets(d: Data, app: Rec<App>): { row: LiveRow; same: st
 }
 /** The page on which a host lets you change the variables of a project. */
 export const settingsPage = (r: LiveRow): string | undefined => {
+  if (r.provider === 'cloudflare') return onlyAt('dash.cloudflare.com', r.adminUrl)
+  if (r.provider === 'render') return onlyAt('dashboard.render.com', r.adminUrl)
   const page = onlyAt(r.provider === 'vercel' ? 'vercel.com' : 'app.netlify.com', r.adminUrl)
   return page && (page.endsWith('/dashboard') ? page : `${page}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
 }
@@ -244,6 +246,16 @@ export function isDue(d: Data, c: Rec<Connection>, now = Date.now()): boolean {
   return now - l.at > refreshEvery(c.provider) && now - (l.failedAt ?? 0) > (c.provider === 'aws' ? 24 : 1) * HOUR
 }
 
+/** Saves another token. What was read with the old one stays until the new one was used. */
+export async function replaceToken(vault: Vault, id: string, secret: string, scope?: string): Promise<void> {
+  const saved = vault.data.connections.find((x) => x.id === id)
+  if (!saved) throw new Error('This account was disconnected somewhere else.')
+  const { id: _, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = saved
+  const l = vault.data.live.find((x) => x.connectionId === id)
+  const again = BY_PROGRAM.has(c.provider) && l ? [{ id: l.id, put: { ...bare(l), at: 0 }, live: true as const }] : []
+  await vault.commit([{ id, put: { ...c, scope: scope?.trim() || undefined }, secret }, ...again])
+}
+
 /** A month as a price. Refunds can be larger than what was used, and then the month cost nothing. */
 export const asPrice = (m: LiveCost): Cost => ({ amount: Math.max(0, m.total), currency: m.currency, interval: 'usage' })
 /** The change that makes a saved price equal to the last full month, when it is not already. */
@@ -315,7 +327,10 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
   const now = o.now ?? Date.now()
   const plain = CONNECTOR_NAME[o.provider]
   const own = o.name?.trim()
-  const name = own || (o.first && vault.data.connections.some((c) => c.name === plain) ? `${plain} (${o.first.account})` : plain)
+  const taken = (n: string) => vault.data.connections.some((c) => c.name === n)
+  let name = own || (o.first && taken(plain) ? `${plain} (${o.first.account})` : plain)
+  // Nobody knows yet whose account it is, so it gets a number.
+  for (let n = 2; !own && !o.first && taken(name); n++) name = `${plain} ${n}`
   const changes: Change[] = [{
     id, secret: o.secret,
     put: { kind: 'connection', provider: o.provider, name, scope: o.scope?.trim() || undefined, serviceId, updatePrice: !service?.cost, projects: {} },
@@ -335,7 +350,7 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
 // ------------------------------------------------------------------ bringing projects in
 
 type Put = Extract<Change, { put: unknown }>
-const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify'
+const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify' || p === 'cloudflare' || p === 'render'
 /** Fills in what the app does not have yet: repository, production address and the service. Never overwrites. */
 function fillIn(d: Data, row: LiveRow, app: App & { id: string }, newId: () => string, pending: Map<string, Put>): void {
   const current = <T>(id: string, saved?: T): T | undefined => (pending.get(id)?.put as T | undefined) ?? saved

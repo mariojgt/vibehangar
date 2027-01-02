@@ -1,6 +1,12 @@
-import { CONNECTOR_NAME } from '../shared/connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME } from '../shared/connectors.ts'
 import { isDue, refresh } from '../shared/live.ts'
 import type { Vault } from '../shared/vault.ts'
+
+/** Reads the accounts that only this program can read, when it is time. Nobody waits for it, so nothing is said when it does not work. The page shows that. */
+export async function readQuietly(vault: Vault, o: { fetch?: typeof fetch } = {}): Promise<void> {
+  if (!vault.scopes.write || vault.scopes.secrets === 'none') return
+  for (const c of vault.data.connections) if (BY_PROGRAM.has(c.provider) && isDue(vault.data, c)) await refresh(vault, c.id, o).catch(() => undefined)
+}
 
 /** Refreshes connected accounts that are due, or the ones asked for. Returns a line about each. */
 export async function syncAccounts(vault: Vault, o: { account?: string; now?: boolean } = {}): Promise<string[]> {

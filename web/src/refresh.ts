@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
+import { BY_PROGRAM } from '../../shared/connectors.ts'
 import { isDue, refresh } from '../../shared/live.ts'
-import type { Connection } from '../../shared/model.ts'
+import type { Connection, Data } from '../../shared/model.ts'
 import { getVault, message, redraw, toast, useVaultOrNull } from './store.ts'
 
 /** Ids of the accounts that are being read right now. */
@@ -14,6 +15,9 @@ const mark = (id: string, on: boolean) => {
   for (const f of subs) f()
 }
 export const useBusy = (): ReadonlySet<string> => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => busy)
+
+/** Accounts that this page can read by itself. AWS charges for each look, so it is left out of a refresh of everything. */
+export const readable = (d: Data): string[] => d.connections.filter((c) => c.provider !== 'aws' && !BY_PROGRAM.has(c.provider)).map((c) => c.id)
 
 /** Reads accounts again, one after another so two refreshes never write at the same time. */
 export async function refreshNow(ids: string[], quiet = false): Promise<void> {
@@ -40,7 +44,7 @@ export function useAutoRefresh(): void {
     (f) => {
       const run = () => {
         if (!vault || document.visibilityState !== 'visible' || busy.size) return
-        const due = vault.data.connections.filter((c) => isDue(vault.data, c)).map((c) => c.id)
+        const due = vault.data.connections.filter((c) => !BY_PROGRAM.has(c.provider) && isDue(vault.data, c)).map((c) => c.id)
         if (due.length) void refreshNow(due, true).then(f)
       }
       const first = setTimeout(run, 1500)

@@ -19,6 +19,38 @@ async function fakeGitHub(p: Page): Promise<void> {
   })
 }
 
+test('a service that does not answer web pages: the page saves the token, and the computer does the rest', async () => {
+  const ui = await startUi()
+  try {
+    const { url, vault } = await demo(ui)
+    const p = await ui.page()
+    const asked: string[] = []
+    p.on('request', (r) => asked.push(new URL(r.url()).origin))
+    await unlock(p, url)
+    await open(p, '/accounts')
+    await p.getByRole('button', { name: /^Cloudflare/ }).click()
+    const link = new URL((await p.getByRole('link', { name: 'Create the token on Cloudflare' }).getAttribute('href'))!)
+    assert.deepEqual((JSON.parse(link.searchParams.get('permissionGroupKeys')!) as { type: string }[]).map((x) => x.type), ['read', 'read', 'read', 'read'])
+    await p.getByLabel('Token', { exact: true }).fill('a-made-up-token')
+    await p.getByRole('button', { name: 'Save and connect' }).click()
+    const card = p.getByRole('region', { name: 'Cloudflare', exact: true }).first()
+    await card.getByText('Waiting').waitFor()
+    await card.getByText('sync cloudflare --now').waitFor()
+    assert.equal(await card.getByRole('button', { name: 'Refresh' }).count(), 0)
+
+    // The computer reads it, and the open page shows what it found.
+    await vault.sync()
+    const c = vault.data.connections.find((x) => x.provider === 'cloudflare')!
+    await vault.commit([{ id: `live${c.id}`, live: true, put: { kind: 'live', connectionId: c.id, at: Date.now(), account: 'Ana', notes: [], projects: [{ id: 'x', name: 'harbour', paused: true }], events: [], costs: [], domains: [], alerts: [] } }])
+    await card.getByText('Connected').waitFor()
+    await p.getByText('Paused', { exact: true }).waitFor()
+    assert.ok(!asked.some((x) => x.includes('cloudflare.com')), 'the page itself never asked')
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    await ui.stop()
+  }
+})
+
 test('two accounts at one service: each has a name, none is connected twice by mistake, and logins show what is where', async () => {
   const ui = await startUi()
   try {

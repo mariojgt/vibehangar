@@ -1,4 +1,4 @@
-import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveProject, RunState } from './model.ts'
+import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveProject, LiveRun, RunState } from './model.ts'
 import { LEVELS, repoUrl } from './model.ts'
 import { signAws, type AwsKeys } from './aws.ts'
 
@@ -7,7 +7,14 @@ import { signAws, type AwsKeys } from './aws.ts'
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', vercel: 'Vercel', netlify: 'Netlify', aws: 'AWS', sentry: 'Sentry' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', aws: 'AWS', sentry: 'Sentry' }
+/**
+ * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
+ * Our server could pass the questions on, but then it would see the tokens.
+ */
+export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render'])
+/** What is found there is a part of an app, such as its database, and no app by itself. */
+export const PARTS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['supabase'])
 /** The only hosts the web app may contact besides its own server. */
 export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io']
 
@@ -42,7 +49,7 @@ async function call(c: Ctx, url: string, init: RequestInit = {}): Promise<Respon
   if (res.ok) return res
   const body = await res.text().catch(() => '')
   if (res.status === 429 || /rate limit/i.test(body)) throw new Refused(429, `${c.name} asks to wait before trying again.`)
-  if (res.status === 401 || /"invalidToken":\s*true|UnrecognizedClient|InvalidSignature|SignatureDoesNotMatch|InvalidClientTokenId/.test(body)) throw new Refused(401, `${c.name} did not accept this token. It may have expired or been revoked.`)
+  if (res.status === 401 || /"invalidToken":\s*true|"code":\s*(6003|9109)\b|UnrecognizedClient|InvalidSignature|SignatureDoesNotMatch|InvalidClientTokenId/.test(body)) throw new Refused(401, `${c.name} did not accept this token. It may have expired or been revoked.`)
   if (res.status === 403 || /AccessDenied/.test(body)) throw new Refused(403, `This token is not allowed to read that from ${c.name}.`)
   throw new Refused(res.status, `${c.name} answered with an error (${res.status}).`)
 }
@@ -454,19 +461,194 @@ async function aws(c: Ctx, secret: string): Promise<LiveResult> {
   return out
 }
 
+// ------------------------------------------------------------------ Cloudflare
+
+interface CfAnswer<T> { result: T[] | null; result_info?: { total_count?: number; total_pages?: number; cursor?: string } }
+interface CfRun { url?: string; environment?: string; created_on?: string; latest_stage?: { name?: string; status?: string; started_on?: string | null; ended_on?: string | null } | null; deployment_trigger?: { metadata?: { branch?: string; commit_message?: string } } | null }
+interface CfPages {
+  name: string; subdomain?: string; domains?: string[]; created_on?: string; latest_deployment?: CfRun | null; canonical_deployment?: CfRun | null
+  source?: { type?: string; config?: { owner?: string; repo_name?: string } } | null
+  deployment_configs?: Partial<Record<'production' | 'preview', { env_vars?: Record<string, { type?: string } | null> | null }>>
+}
+interface CfWorker { name: string; updated_on?: string; deployed_on?: string | null; subdomain?: { enabled?: boolean; url?: string } | null }
+
+const firstLine = (s?: string) => s?.split('\n')[0]?.trim().slice(0, 200) || undefined
+const since = (s?: string | null) => Date.parse(s ?? '') || 0
+function cfRun(x: CfRun | null | undefined): LiveRun | undefined {
+  const s = x?.latest_stage
+  if (!x || !s) return undefined
+  // Each step ends with its own success. Only the last one says that the release is out.
+  const state: RunState = s.status === 'failure' ? 'failed' : s.status === 'canceled' || s.status === 'skipped' ? 'stopped' : s.status === 'success' && s.name === 'deploy' ? 'ok' : 'running'
+  const meta = x.deployment_trigger?.metadata
+  return { state, at: since(s.ended_on) || since(s.started_on) || since(x.created_on), title: firstLine(meta?.commit_message), branch: meta?.branch, url: x.url }
+}
+
+async function cloudflare(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const all = async <T>(path: string, size?: number): Promise<T[]> => {
+    const out: T[] = []
+    for (let page = 1; page <= 20; page++) {
+      const r = await json<CfAnswer<T>>(c, `https://api.cloudflare.com/client/v4${path}?${size ? `per_page=${size}&` : ''}page=${page}`, { headers })
+      out.push(...(r.result ?? []))
+      const i = r.result_info
+      if (!r.result?.length || (i?.total_pages ? page >= i.total_pages : i?.total_count !== undefined ? out.length >= i.total_count : !size || r.result.length < size)) break
+    }
+    return out
+  }
+  const seen = await all<{ id: string; name: string }>('/accounts', 50)
+  const chosen = c.scope ? seen.filter((a) => a.id === c.scope || a.name.toLowerCase() === c.scope!.toLowerCase()) : seen
+  if (!chosen.length) throw new Refused(404, seen.length ? `This token sees no account called "${c.scope}". It sees ${seen.map((a) => a.name).join(', ')}.` : 'This token sees no Cloudflare account. Give it the permission "Account Settings: Read".')
+  const out = empty(chosen.map((a) => a.name).join(', '))
+  for (const a of chosen) {
+    const at = `https://dash.cloudflare.com/${encodeURIComponent(a.id)}`
+    for (const p of (await optional(out, 'Pages projects could not be read. Give the token "Cloudflare Pages: Read".', () => all<CfPages>(`/accounts/${a.id}/pages/projects`))) ?? []) {
+      const id = `pages/${a.id}/${p.name}`
+      const newest = p.latest_deployment?.environment === 'production' ? p.latest_deployment : p.canonical_deployment
+      const repo = p.source?.config
+      const own = (p.domains ?? []).filter((x) => x !== p.subdomain)
+      const keys = new Map<string, LiveKey>()
+      for (const where of ['production', 'preview'] as const)
+        for (const [name, v] of Object.entries(p.deployment_configs?.[where]?.env_vars ?? {})) {
+          if (!/^[\w.-]{1,200}$/.test(name) || HOST_OWN.test(name)) continue
+          const k = keys.get(name) ?? { name, at: [] }
+          k.at.push(where)
+          if (where === 'production' && v?.type === 'secret_text') k.hidden = true
+          keys.set(name, k)
+        }
+      out.projects.push({
+        id, name: p.name, description: 'Cloudflare Pages', url: own[0] ?? p.subdomain ? `https://${own[0] ?? p.subdomain}` : undefined, adminUrl: `${at}/pages/view/${encodeURIComponent(p.name)}`, domains: own,
+        repo: repo?.owner && repo.repo_name ? repoUrl(`https://${p.source?.type === 'gitlab' ? 'gitlab.com' : 'github.com'}/${repo.owner}/${repo.repo_name}`) : undefined,
+        updatedAt: cfRun(newest)?.at || since(p.created_on) || undefined, deploy: cfRun(newest), keys: [...keys.values()].sort((x, y) => x.name.localeCompare(y.name)),
+      })
+      for (const d of new Set([p.latest_deployment, p.canonical_deployment])) {
+        const run = cfRun(d)
+        if (run?.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: id, title: run.title ?? p.name, branch: run.branch, url: run.url, preview: d?.environment === 'preview' || undefined })
+      }
+    }
+    for (const w of (await optional(out, 'Workers could not be read. Give the token "Workers Scripts: Read".', () => all<CfWorker>(`/accounts/${a.id}/workers/workers`, 100))) ?? []) {
+      const id = `worker/${a.id}/${w.name}`
+      const released = since(w.deployed_on)
+      const adminUrl = `${at}/workers/services/view/${encodeURIComponent(w.name)}/production`
+      out.projects.push({
+        id, name: w.name, description: 'Cloudflare Worker', url: w.subdomain?.enabled && w.subdomain.url ? (/^https?:/.test(w.subdomain.url) ? w.subdomain.url : `https://${w.subdomain.url}`) : undefined, adminUrl,
+        updatedAt: released || since(w.updated_on) || undefined, deploy: released ? { state: 'ok', at: released, url: adminUrl } : undefined,
+      })
+      if (released) out.events.push({ type: 'deploy', state: 'ok', at: released, projectId: id, title: 'New version of the Worker', url: adminUrl })
+    }
+  }
+  const mine = new Set(chosen.map((a) => a.id))
+  const names = new Map<string, Live['domains'][number]>()
+  // The registrar knows the dates, and the zones are all domains whose DNS is here.
+  for (const z of (await optional(out, 'Domains could not be read. Give the token "Zone: Read".', () => all<{ name: string; account?: { id: string } }>('/zones', 50))) ?? [])
+    if (!z.account || mine.has(z.account.id)) names.set(z.name, { name: z.name })
+  for (const a of chosen) {
+    let cursor = ''
+    for (let i = 0; i < 20; i++) {
+      // Most tokens may not ask this, and a domain that was bought somewhere else is not in it. So nothing is said about it.
+      const r = await json<CfAnswer<{ domain_name: string; expires_at?: string | null; auto_renew?: boolean }>>(c, `https://api.cloudflare.com/client/v4/accounts/${a.id}/registrar/registrations?per_page=50${cursor && `&cursor=${encodeURIComponent(cursor)}`}`, { headers }).catch(() => null)
+      for (const x of r?.result ?? []) names.set(x.domain_name, { name: x.domain_name, expiresOn: x.expires_at?.slice(0, 10), autoRenew: x.auto_renew, registrar: 'Cloudflare' })
+      cursor = r?.result_info?.cursor ?? ''
+      if (!cursor || !r?.result?.length) break
+    }
+  }
+  out.domains = [...names.values()]
+  return out
+}
+
+// ------------------------------------------------------------------ Supabase
+
+interface SbProject { ref?: string; id: string; name: string; organization_slug?: string; organization_id?: string; region?: string; created_at?: string; status?: string }
+const SB_SAYS: Record<string, string> = { ACTIVE_UNHEALTHY: 'has problems', INIT_FAILED: 'could not be started', RESTORE_FAILED: 'could not be restored', PAUSE_FAILED: 'could not be paused', REMOVED: 'was removed', GOING_DOWN: 'is being removed', COMING_UP: 'is starting', RESTORING: 'is being restored', UPGRADING: 'is being upgraded' }
+
+async function supabase(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const orgs = (await json<{ id: string; slug?: string; name: string }[]>(c, 'https://api.supabase.com/v1/organizations', { headers })).map((o) => ({ ...o, slug: o.slug ?? o.id }))
+  const chosen = c.scope ? orgs.filter((o) => o.slug === c.scope || o.name.toLowerCase() === c.scope!.toLowerCase()) : orgs
+  if (!chosen.length) throw new Refused(404, orgs.length ? `This token sees no organization called "${c.scope}". It sees ${orgs.map((o) => o.name).join(', ')}.` : 'This token sees no Supabase organization.')
+  const out = empty(chosen.map((o) => o.name).join(', '))
+  const plans = await Promise.all(chosen.slice(0, 20).map((o) => json<{ plan?: string }>(c, `https://api.supabase.com/v1/organizations/${encodeURIComponent(o.slug)}`, { headers }).then((x) => x.plan, () => undefined)))
+  const plan = [...new Set(plans.filter((x) => x !== undefined))]
+  if (plan.length) out.plan = plan.map((x) => x[0]!.toUpperCase() + x.slice(1)).join(', ')
+  const mine = new Set(chosen.flatMap((o) => [o.slug, o.id]))
+  for (const p of await json<SbProject[]>(c, 'https://api.supabase.com/v1/projects', { headers })) {
+    if (!mine.has(p.organization_slug ?? p.organization_id ?? '')) continue
+    const id = p.ref ?? p.id
+    const says = SB_SAYS[p.status ?? '']
+    out.projects.push({
+      id, name: p.name, adminUrl: `https://supabase.com/dashboard/project/${encodeURIComponent(id)}`, domains: [`${id}.supabase.co`],
+      description: [`Database${p.region ? ` in ${p.region}` : ''}`, says && `It ${says}.`].filter(Boolean).join('. '), paused: p.status === 'INACTIVE' || p.status === 'PAUSING' || undefined,
+    })
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ Render
+
+interface RnService { id: string; name: string; type: string; ownerId?: string; repo?: string; branch?: string; suspended?: string; dashboardUrl?: string; updatedAt?: string; serviceDetails?: { url?: string; plan?: string } | null }
+interface RnDeploy { id: string; status: string; commit?: { message?: string } | null; createdAt?: string; finishedAt?: string | null }
+const RN_TYPE: Record<string, string> = { static_site: 'Static site', web_service: 'Web service', private_service: 'Private service', background_worker: 'Background worker', cron_job: 'Cron job' }
+const rnState = (s: string): RunState => (s === 'live' || s === 'deactivated' ? 'ok' : s.endsWith('_failed') ? 'failed' : s === 'canceled' ? 'stopped' : 'running')
+
+async function render(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+  const list = async <K extends string, T>(path: string, key: K, pages = 10): Promise<T[]> => {
+    const out: T[] = []
+    let cursor = ''
+    for (let i = 0; i < pages; i++) {
+      const r = await json<(Record<K, T> & { cursor?: string })[]>(c, `https://api.render.com/v1${path}${path.includes('?') ? '&' : '?'}limit=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`, { headers })
+      out.push(...r.map((x) => x[key]))
+      cursor = r.at(-1)?.cursor ?? ''
+      if (r.length < 100 || !cursor) break
+    }
+    return out
+  }
+  const owners = await list<'owner', { id: string; name: string; email?: string }>('/owners', 'owner')
+  const chosen = c.scope ? owners.filter((o) => o.id === c.scope || o.name.toLowerCase() === c.scope!.toLowerCase()) : owners
+  if (!chosen.length) throw new Refused(404, owners.length ? `This key sees no workspace called "${c.scope}". It sees ${owners.map((o) => o.name).join(', ')}.` : 'This key sees no Render workspace.')
+  const out = empty(chosen.map((o) => o.name).join(', '))
+  const mine = new Set(chosen.map((o) => o.id))
+  for (const s of await list<'service', RnService>('/services?includePreviews=false', 'service')) {
+    if (s.ownerId && !mine.has(s.ownerId)) continue
+    const plan = s.serviceDetails?.plan
+    out.projects.push({
+      id: s.id, name: s.name, url: s.serviceDetails?.url || undefined, adminUrl: s.dashboardUrl, repo: s.repo && repoUrl(s.repo), updatedAt: since(s.updatedAt) || undefined,
+      description: [RN_TYPE[s.type] ?? 'Service', plan && `${plan.replaceAll('_', ' ')} plan`].filter(Boolean).join(', '), paused: s.suspended === 'suspended' || undefined,
+    })
+  }
+  const ask = out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40)
+  const next = async (): Promise<void> => {
+    for (let p = ask.shift(); p; p = ask.shift()) {
+      const project = p
+      const runs = await optional(out, 'Some releases could not be read.', () => json<{ deploy: RnDeploy }[]>(c, `https://api.render.com/v1/services/${encodeURIComponent(project.id)}/deploys?limit=5`, { headers }))
+      for (const [i, { deploy: d }] of (runs ?? []).entries()) {
+        const run: LiveRun = { state: rnState(d.status), at: since(d.finishedAt) || since(d.createdAt), title: firstLine(d.commit?.message), url: project.adminUrl }
+        if (!i) project.deploy = run
+        if (run.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: project.id, title: run.title ?? project.name, url: run.url })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, next))
+  await readKeys(c, out, out.projects, async (id) => (await list<'envVar', { key: string }>(`/services/${encodeURIComponent(id)}/env-vars`, 'envVar')).map((x) => ({ name: x.key, at: ['production' as const] })))
+  return out
+}
+
 // ------------------------------------------------------------------
 
 const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   github: (s) => /^(gh[a-z]_|github_pat_)\w{20,}$/.test(s),
   vercel: (s) => /^(vc[a-z]_\w{20,}|[A-Za-z0-9]{24})$/.test(s),
   netlify: (s) => /^(nf[a-z]_[\w-]{20,}|[\w-]{43})$/.test(s),
+  // No older version could save these, so there is nothing to tell apart.
+  cloudflare: (s) => /^\S{20,}$/.test(s),
+  supabase: (s) => /^\S{20,}$/.test(s),
+  render: (s) => /^\S{20,}$/.test(s),
   sentry: (s) => /^(sntry[a-z]_\S{20,}|[0-9a-f]{64})$/.test(s),
   aws: (s) => /^A[KS]IA[A-Z0-9]{16}$/.test(awsKeys(s)?.accessKeyId ?? ''),
 }
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, sentry, aws }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, cloudflare, supabase, render, sentry, aws }
 
 const MAX_ALERTS = 300
 
