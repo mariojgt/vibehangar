@@ -193,6 +193,17 @@ test('a token for a GitHub of their own does not go to github.com', () => shop(a
     await setVariables(v, env, [{ key: 'GITHUB_API_URL', value }], { newId })
     assert.deepEqual(await ask(), ['api.stripe.com'], value)
   }
+  await setVariables(v, env, [{ key: 'GITHUB_API_URL', value: '' }], { newId })
+  // Whatever the address is called, and however it is written.
+  for (const [key, value, usual] of [
+    ['GITHUB_URL', 'https://git.example.com'], ['GITHUB_ENDPOINT', 'git.example.com/api/v3'], ['GIT_HOST', 'git.example.com'], ['NEXT_PUBLIC_GITHUB_API_URL', 'https://git.example.com'], ['OCTOKIT_BASE_URL', 'https://git.example.com'],
+    ['GIT_REMOTE', 'git@git.example.com:shop/web.git'], ['GIT_REMOTE', 'ssh://git@git.example.com:2222/shop/web.git'], ['GIT_REMOTE', 'git@github.com:shop/web.git', true], ['GITHUB_REPO', 'https://github.com/shop/web', true],
+    ['GITHUB_CALLBACK_URL', 'https://shop.example.com/auth', true], ['GIT_AUTHOR_EMAIL', 'ana@example.com', true], ['DIGITAL_URL', 'https://example.com', true],
+  ] as const) {
+    await setVariables(v, env, [{ key, value }], { newId })
+    assert.equal((await ask()).includes('api.github.com'), !!usual, `${key} ${value}`)
+    await setVariables(v, env, [{ key, value: '' }], { newId })
+  }
 }))
 
 test('a change on another device, a damaged value or a new note does not lose what the services said', () => shop(async (v, url) => {
