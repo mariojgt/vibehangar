@@ -47,10 +47,10 @@ export function liveRows(d: Data): LiveRow[] {
   return out
 }
 
-/** Whether everybody can read the code of this app. Only GitHub says so, and about each of its repositories. */
+/** Whether everybody can read the code of this app. GitHub and GitLab say so, about each of its repositories. */
 export function isPublic(d: Data, app: Rec<App>): boolean {
   // One that only has the same name may be something else.
-  const mine = liveRows(d).filter((r) => r.app?.id === app.id && r.provider === 'github' && (r.connection.projects[r.id] === app.id || app.repos?.some((x) => repoKey(x.url) === repoKey(r.repo))))
+  const mine = liveRows(d).filter((r) => r.app?.id === app.id && (r.provider === 'github' || r.provider === 'gitlab') && (r.connection.projects[r.id] === app.id || app.repos?.some((x) => repoKey(x.url) === repoKey(r.repo))))
   return mine.length > 0 && mine.every((r) => !r.private) && (app.repos ?? []).every((x) => mine.some((r) => repoKey(r.repo) === repoKey(x.url)))
 }
 
@@ -135,6 +135,7 @@ export function actionsSecrets(d: Data, app: Rec<App>): { row: LiveRow; same: st
 /** The page on which a host lets you change the variables of a project. */
 export const settingsPage = (r: LiveRow): string | undefined => {
   if (r.provider === 'cloudflare') return onlyAt('dash.cloudflare.com', r.adminUrl)
+  if (r.provider === 'digitalocean') return onlyAt('cloud.digitalocean.com', r.adminUrl)
   if (r.provider === 'render') return onlyAt('dashboard.render.com', r.adminUrl)
   const page = onlyAt(r.provider === 'vercel' ? 'vercel.com' : 'app.netlify.com', r.adminUrl)
   return page && (page.endsWith('/dashboard') ? page : `${page}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
@@ -350,7 +351,7 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
 // ------------------------------------------------------------------ bringing projects in
 
 type Put = Extract<Change, { put: unknown }>
-const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify' || p === 'cloudflare' || p === 'render'
+const isHost = (p: LinkProvider) => p === 'vercel' || p === 'netlify' || p === 'cloudflare' || p === 'render' || p === 'digitalocean'
 /** Fills in what the app does not have yet: repository, production address and the service. Never overwrites. */
 function fillIn(d: Data, row: LiveRow, app: App & { id: string }, newId: () => string, pending: Map<string, Put>): void {
   const current = <T>(id: string, saved?: T): T | undefined => (pending.get(id)?.put as T | undefined) ?? saved

@@ -550,6 +550,44 @@ test('Render: services, releases and names of variables, page by page', async ()
   assert.equal(seen.length, 5, 'only what belongs to an app is asked about')
 })
 
+const GL = 'https://gitlab.com/api/v4'
+test('GitLab: pipelines, open merge requests and who can see the code', async () => {
+  const project = (id: number, name: string, extra = {}) => ({ id, name, path_with_namespace: `ana/${name}`, web_url: `https://gitlab.com/ana/${name}`, last_activity_at: '2027-03-09T10:00:00Z', default_branch: 'main', open_issues_count: 3, visibility: 'private', ...extra })
+  const routes = {
+    [`${GL}/user`]: { username: 'ana' },
+    [`${GL}/projects?membership=true`]: [project(1, 'shop'), project(2, 'blog', { visibility: 'public', default_branch: null })],
+    [`${GL}/groups/team%2Fweb/projects?include_subgroups=true`]: [project(1, 'shop')],
+    [`${GL}/projects/1/repository/commits/main`]: { title: 'Fix cart', committed_date: '2027-03-09T10:00:00Z', web_url: 'https://gitlab.com/ana/shop/-/commit/1', last_pipeline: { status: 'failed', web_url: 'https://gitlab.com/ana/shop/-/pipelines/7', updated_at: '2027-03-09T10:05:00Z' } },
+    [`${GL}/projects/1/merge_requests`]: new Response('[{"title":"x"}]', { headers: { 'x-total': '4' } }),
+  }
+  const seen: Seen[] = []
+  const r = await readAccount('gitlab', 'tok', { now: NOW, fetch: fake(routes, seen) })
+  assert.deepEqual([r.account, r.notes, r.projects.map((p) => [p.name, p.private, p.pulls, p.issues, p.check?.state, p.repo])], ['ana', [], [['shop', true, 4, 3, 'failed', 'https://gitlab.com/ana/shop'], ['blog', false, undefined, 3, undefined, 'https://gitlab.com/ana/blog']]])
+  assert.deepEqual(r.events.map((e) => [e.type, e.state, e.title]), [['push', 'failed', 'Fix cart']])
+  assert.ok(seen.every((s) => s.auth === 'Bearer tok' && s.url.startsWith(`${GL}/`)))
+  assert.deepEqual((await readAccount('gitlab', 'tok', { scope: 'team/web', now: NOW, fetch: fake(routes) })).projects.map((p) => p.name), ['shop'])
+})
+
+const DO = 'https://api.digitalocean.com/v2'
+test('DigitalOcean: apps, servers, domains and the real invoices', async () => {
+  const routes = {
+    [`${DO}/account`]: { account: { email: 'ana@mail.example', team: { name: 'Shop' } } },
+    [`${DO}/apps?`]: { apps: [{ id: 'a1', live_url: 'https://shop-x.ondigitalocean.app', updated_at: '2027-03-09T10:00:00Z', spec: { name: 'shop', envs: [{ key: 'SITE', value: 'a-value-that-must-not-be-kept' }], services: [{ github: { repo: 'ana/shop', branch: 'main' }, envs: [{ key: 'MAIL_KEY', value: 'EV[1:x]', type: 'SECRET' }] }] } }], links: {} },
+    [`${DO}/apps/a1/deployments`]: { deployments: [{ phase: 'ERROR', cause: 'commit 9a4df0b pushed', updated_at: '2027-03-09T10:00:00Z' }, { phase: 'SUPERSEDED', cause: 'manual', created_at: '2027-03-08T10:00:00Z' }] },
+    [`${DO}/droplets`]: { droplets: [{ id: 7, name: 'box', status: 'off', created_at: '2026-01-01T00:00:00Z', region: { slug: 'fra1' }, size: { price_monthly: 6 }, networks: { v4: [{ ip_address: '10.0.0.2', type: 'private' }, { ip_address: '203.0.113.9', type: 'public' }] } }] },
+    [`${DO}/domains`]: refuse(403),
+    [`${DO}/customers/my/invoices`]: { invoices: [{ amount: '12.50', invoice_period: '2027-02' }, { amount: '11.00', invoice_period: '2027-01' }], invoice_preview: { amount: '3.10', invoice_period: '2027-03' } },
+  }
+  const r = await readAccount('digitalocean', 'tok', { now: NOW, fetch: fake(routes) })
+  assert.equal(r.account, 'ana@mail.example, Shop')
+  assert.deepEqual(r.projects.map((p) => [p.name, p.part, p.paused, p.deploy?.state, p.repo, p.domains]), [['shop', undefined, undefined, 'failed', 'https://github.com/ana/shop', undefined], ['box', true, true, undefined, undefined, ['203.0.113.9']]])
+  assert.equal(r.projects[1]!.description, 'Server in fra1, 203.0.113.9, $6 a month')
+  assert.deepEqual(r.projects[0]!.keys, [{ name: 'MAIL_KEY', at: ['production'], hidden: true }, { name: 'SITE', at: ['production'] }])
+  assert.ok(!/must-not-be-kept|EV\[1/.test(JSON.stringify(r)))
+  assert.deepEqual(r.costs.map((m) => [m.month, m.total]), [['2027-01', 11], ['2027-02', 12.5], ['2027-03', 3.1]])
+  assert.deepEqual([r.domains, r.notes], [[], ['Domains could not be read. Give the token "domain: read".']])
+})
+
 test('an account that only the program can read: it waits, is read when it is time, and a new token is used at once', async () => {
   const s = await startServer()
   try {

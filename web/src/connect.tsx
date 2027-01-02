@@ -23,6 +23,11 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['The page opens with the right permissions filled in, all of them read only.', <>Under <strong className="font-medium text-ink">Repository access</strong>, choose "All repositories" or the ones you want to see.</>, 'Create the token and paste it here.'],
     note: 'This token can read your code, your alerts and the names of your Actions secrets. GitHub shows their values to nobody. It cannot change anything.', scope: 'Organization', scopeHint: 'Leave empty for your own account. Fill it in before you open the link.',
   },
+  gitlab: {
+    gives: 'Pipelines, open merge requests and issues of your projects on gitlab.com', link: () => `https://gitlab.com/-/user_settings/personal_access_tokens?${new URLSearchParams({ name: 'Vibehangar', scopes: 'read_api' })}`, open: 'Create the token on GitLab',
+    steps: ['The page opens with the permission "read_api" filled in, which can only read.', 'Set an end date, create it and paste it here.'],
+    note: 'This token can read your code and your projects. It cannot change anything.', scope: 'Group', scopeHint: 'Leave empty for all projects that you are a member of.',
+  },
   vercel: {
     gives: 'Releases, addresses, domains, the names of your variables and real charges for each project', link: () => 'https://vercel.com/account/settings/tokens', open: 'Create the token on Vercel',
     steps: ['Give it a name and choose your team as the scope.', 'Set an end date, create it and paste it here.'],
@@ -47,6 +52,11 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     gives: 'Services, releases, the names of your variables and what is suspended', link: () => 'https://dashboard.render.com/u/settings#api-keys', open: 'Create the key on Render',
     steps: ['Create an API key. If Render asks what it may do, choose only reading.', 'Paste it here.'],
     note: 'A key without limits could also make changes. Vibehangar only reads, and throws away the values of your variables at once.', scope: 'Workspace', scopeHint: 'Only needed when the key can see several workspaces.',
+  },
+  digitalocean: {
+    gives: 'Apps with their releases and the names of their variables, servers, domains and what you were really charged', link: () => 'https://cloud.digitalocean.com/account/api/tokens/new', open: 'Create the token on DigitalOcean',
+    steps: ['Give it a name and an end date, and choose "Read Only".', 'Create it and paste it here.'],
+    note: 'This token can only read.', scope: '', scopeHint: '',
   },
   aws: {
     gives: 'What each AWS service really charged in the last 12 months', link: () => 'https://console.aws.amazon.com/iam/home#/users/create', open: 'Create a user in AWS',

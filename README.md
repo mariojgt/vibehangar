@@ -21,8 +21,8 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 400 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
-- **Reads your accounts.** Connect GitHub, Vercel, Netlify, Cloudflare, Supabase, Render, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
-- **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages or Render, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
+- **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
+- **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
@@ -117,11 +117,13 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | | What you see | Costs | Token |
 |---|---|---|---|
 | GitHub | Builds, pull requests, Dependabot alerts, names of Actions secrets | Actions, Packages and other metered products | Read only |
+| GitLab | Pipelines, merge requests, issues of projects on gitlab.com | | Read only |
 | Vercel | Releases, addresses, domains, names of variables | Each project, on paid teams | Vercel has no read-only tokens |
 | Netlify | Releases, addresses, plan, names of variables | Netlify does not share them | Netlify has no read-only tokens |
 | Cloudflare * | Workers, Pages releases, domains, names of Pages variables | | Read only |
 | Supabase * | Databases, plan, which free ones were paused | | Can be limited to reading |
 | Render * | Services, releases, names of variables, what is suspended | | Can be limited to reading |
+| DigitalOcean | Apps, releases, names of variables, servers, domains | Your invoices | Read only |
 | AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
 | Sentry | Open errors, how often and for how many people | | Read only |
 

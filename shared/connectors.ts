@@ -7,16 +7,14 @@ import { signAws, type AwsKeys } from './aws.ts'
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', aws: 'AWS', sentry: 'Sentry' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry' }
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
  */
 export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render'])
-/** What is found there is a part of an app, such as its database, and no app by itself. */
-export const PARTS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['supabase'])
 /** The only hosts the web app may contact besides its own server. */
-export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io']
+export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io']
 
 export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts'>
 interface Ctx {
@@ -575,7 +573,7 @@ async function supabase(c: Ctx, token: string): Promise<LiveResult> {
     const id = p.ref ?? p.id
     const says = SB_SAYS[p.status ?? '']
     out.projects.push({
-      id, name: p.name, adminUrl: `https://supabase.com/dashboard/project/${encodeURIComponent(id)}`, domains: [`${id}.supabase.co`],
+      id, name: p.name, part: true, adminUrl: `https://supabase.com/dashboard/project/${encodeURIComponent(id)}`, domains: [`${id}.supabase.co`],
       description: [`Database${p.region ? ` in ${p.region}` : ''}`, says && `It ${says}.`].filter(Boolean).join('. '), paused: p.status === 'INACTIVE' || p.status === 'PAUSING' || undefined,
     })
   }
@@ -615,20 +613,124 @@ async function render(c: Ctx, token: string): Promise<LiveResult> {
       description: [RN_TYPE[s.type] ?? 'Service', plan && `${plan.replaceAll('_', ' ')} plan`].filter(Boolean).join(', '), paused: s.suspended === 'suspended' || undefined,
     })
   }
-  const ask = out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40)
-  const next = async (): Promise<void> => {
-    for (let p = ask.shift(); p; p = ask.shift()) {
-      const project = p
-      const runs = await optional(out, 'Some releases could not be read.', () => json<{ deploy: RnDeploy }[]>(c, `https://api.render.com/v1/services/${encodeURIComponent(project.id)}/deploys?limit=5`, { headers }))
-      for (const [i, { deploy: d }] of (runs ?? []).entries()) {
-        const run: LiveRun = { state: rnState(d.status), at: since(d.finishedAt) || since(d.createdAt), title: firstLine(d.commit?.message), url: project.adminUrl }
-        if (!i) project.deploy = run
-        if (run.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: project.id, title: run.title ?? project.name, url: run.url })
-      }
+  await sixAtATime(out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40), async (project) => {
+    const runs = await optional(out, 'Some releases could not be read.', () => json<{ deploy: RnDeploy }[]>(c, `https://api.render.com/v1/services/${encodeURIComponent(project.id)}/deploys?limit=5`, { headers }))
+    for (const [i, { deploy: d }] of (runs ?? []).entries()) {
+      const run: LiveRun = { state: rnState(d.status), at: since(d.finishedAt) || since(d.createdAt), title: firstLine(d.commit?.message), url: project.adminUrl }
+      if (!i) project.deploy = run
+      if (run.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: project.id, title: run.title ?? project.name, url: run.url })
     }
+  })
+  await readKeys(c, out, out.projects, async (id) => (await list<'envVar', { key: string }>(`/services/${encodeURIComponent(id)}/env-vars`, 'envVar')).map((x) => ({ name: x.key, at: ['production' as const] })))
+  return out
+}
+
+/** Goes through a list with six questions at a time. */
+async function sixAtATime<T>(list: T[], ask: (x: T) => Promise<void>): Promise<void> {
+  const left = [...list]
+  const next = async (): Promise<void> => {
+    for (let x = left.shift(); x !== undefined; x = left.shift()) await ask(x)
   }
   await Promise.all(Array.from({ length: 6 }, next))
-  await readKeys(c, out, out.projects, async (id) => (await list<'envVar', { key: string }>(`/services/${encodeURIComponent(id)}/env-vars`, 'envVar')).map((x) => ({ name: x.key, at: ['production' as const] })))
+}
+
+// ------------------------------------------------------------------ GitLab
+
+interface GlProject { id: number; name: string; path_with_namespace: string; web_url: string; last_activity_at?: string; default_branch?: string | null; open_issues_count?: number; visibility?: string; description?: string | null; forked_from_project?: unknown }
+interface GlCommit { title?: string; committed_date?: string; web_url?: string; last_pipeline?: { status?: string; web_url?: string; updated_at?: string } | null }
+const glState = (s?: string): RunState => (s === 'success' ? 'ok' : s === 'failed' ? 'failed' : s === 'canceled' || s === 'canceling' || s === 'skipped' || s === 'manual' ? 'stopped' : 'running')
+
+async function gitlab(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const api = 'https://gitlab.com/api/v4'
+  const me = await json<{ username: string }>(c, `${api}/user`, { headers })
+  const out = empty(c.scope || me.username)
+  const found: GlProject[] = []
+  for (let page = 1; page <= 2; page++) {
+    const r = await json<GlProject[]>(c, `${api}/${c.scope ? `groups/${encodeURIComponent(c.scope)}/projects?include_subgroups=true` : 'projects?membership=true'}&archived=false&order_by=last_activity_at&per_page=100&page=${page}`, { headers })
+    found.push(...r)
+    if (r.length < 100) break
+  }
+  const by = new Map<string, GlProject>()
+  for (const p of found) {
+    by.set(String(p.id), p)
+    out.projects.push({
+      id: String(p.id), name: p.name, repo: p.web_url, adminUrl: p.web_url, description: p.description || undefined, private: p.visibility !== 'public', fork: p.forked_from_project ? true : undefined,
+      updatedAt: since(p.last_activity_at) || undefined, issues: p.open_issues_count,
+    })
+  }
+  await sixAtATime(out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40), async (p) => {
+    const branch = by.get(p.id)?.default_branch
+    if (!branch) return
+    const [last, pulls] = await Promise.all([
+      optional(out, 'Some builds could not be read.', () => json<GlCommit>(c, `${api}/projects/${p.id}/repository/commits/${encodeURIComponent(branch)}`, { headers })),
+      // Only the number is wanted, which comes with the answer.
+      call(c, `${api}/projects/${p.id}/merge_requests?state=opened&per_page=1`, { headers }).then(async (r) => (await r.arrayBuffer(), r.headers.get('x-total')), () => null),
+    ])
+    if (pulls && /^\d+$/.test(pulls)) p.pulls = Number(pulls)
+    if (!last) return
+    const run = last.last_pipeline
+    const title = firstLine(last.title)
+    if (run) p.check = { state: glState(run.status), at: since(run.updated_at) || since(last.committed_date), title, branch, url: run.web_url }
+    const at = since(last.committed_date)
+    if (at) out.events.push({ type: 'push', state: run ? glState(run.status) : undefined, at, projectId: p.id, title: title ?? p.name, branch, url: last.web_url })
+  })
+  return out
+}
+
+// ------------------------------------------------------------------ DigitalOcean
+
+interface DoSource { github?: { repo?: string }; gitlab?: { repo?: string }; envs?: { key: string; type?: string }[] }
+interface DoApp { id: string; live_url?: string; updated_at?: string; spec?: { name?: string; envs?: DoSource['envs'] } & Partial<Record<'services' | 'static_sites' | 'workers' | 'jobs' | 'functions', DoSource[]>> }
+interface DoDeployment { phase?: string; cause?: string; created_at?: string; updated_at?: string }
+interface DoDroplet { id: number; name: string; status?: string; created_at?: string; region?: { slug?: string }; size?: { price_monthly?: number }; networks?: { v4?: { ip_address: string; type: string }[] } }
+const doState = (s = ''): RunState => (s === 'ACTIVE' || s === 'SUPERSEDED' ? 'ok' : s === 'ERROR' ? 'failed' : s === 'CANCELED' ? 'stopped' : 'running')
+
+async function digitalocean(c: Ctx, token: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${token}` }
+  const api = 'https://api.digitalocean.com/v2'
+  const { account } = await json<{ account: { email?: string; team?: { name?: string } } }>(c, `${api}/account`, { headers })
+  const out = empty([account.email, account.team?.name].filter(Boolean).join(', ') || 'DigitalOcean')
+  const all = async <K extends string, T>(path: string, key: K): Promise<T[]> => {
+    const list: T[] = []
+    for (let page = 1; page <= 5; page++) {
+      const r = await json<Partial<Record<K, T[] | null>> & { links?: { pages?: { next?: string } } }>(c, `${api}${path}?per_page=200&page=${page}`, { headers })
+      list.push(...(r[key] ?? []))
+      if (!r.links?.pages?.next) break
+    }
+    return list
+  }
+  for (const a of (await optional(out, 'Apps could not be read. Give the token "app: read".', () => all<'apps', DoApp>('/apps', 'apps'))) ?? []) {
+    const parts = (['services', 'static_sites', 'workers', 'jobs', 'functions'] as const).flatMap((k) => a.spec?.[k] ?? [])
+    const from = parts.find((x) => x.github?.repo || x.gitlab?.repo)
+    const keys = new Map<string, LiveKey>()
+    for (const v of [...(a.spec?.envs ?? []), ...parts.flatMap((x) => x.envs ?? [])])
+      if (/^\w{1,200}$/.test(v.key) && !HOST_OWN.test(v.key)) keys.set(v.key, { name: v.key, at: ['production'], ...((v.type === 'SECRET' || keys.get(v.key)?.hidden) && { hidden: true }) })
+    out.projects.push({
+      id: a.id, name: a.spec?.name ?? 'App', description: 'App Platform', url: a.live_url || undefined, adminUrl: `https://cloud.digitalocean.com/apps/${encodeURIComponent(a.id)}`, updatedAt: since(a.updated_at) || undefined,
+      repo: from?.github?.repo ? `https://github.com/${from.github.repo}` : from?.gitlab?.repo ? `https://gitlab.com/${from.gitlab.repo}` : undefined, keys: [...keys.values()].sort((x, y) => x.name.localeCompare(y.name)),
+    })
+  }
+  await sixAtATime(out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40), async (p) => {
+    const r = await optional(out, 'Some releases could not be read.', () => json<{ deployments?: DoDeployment[] | null }>(c, `${api}/apps/${encodeURIComponent(p.id)}/deployments?per_page=5`, { headers }))
+    for (const [i, x] of (r?.deployments ?? []).entries()) {
+      const run: LiveRun = { state: doState(x.phase), at: since(x.updated_at) || since(x.created_at), title: firstLine(x.cause), url: p.adminUrl }
+      if (!i) p.deploy = run
+      if (run.at) out.events.push({ type: 'deploy', state: run.state, at: run.at, projectId: p.id, title: run.title ?? p.name, url: run.url })
+    }
+  })
+  for (const s of (await optional(out, 'Servers could not be read. Give the token "droplet: read".', () => all<'droplets', DoDroplet>('/droplets', 'droplets'))) ?? []) {
+    const ip = s.networks?.v4?.find((x) => x.type === 'public')?.ip_address
+    out.projects.push({
+      id: `droplet/${s.id}`, name: s.name, part: true, paused: s.status === 'off' || undefined, adminUrl: `https://cloud.digitalocean.com/droplets/${s.id}`, domains: ip ? [ip] : undefined, updatedAt: since(s.created_at) || undefined,
+      description: [`Server${s.region?.slug ? ` in ${s.region.slug}` : ''}`, ip, s.size?.price_monthly && `$${s.size.price_monthly} a month`].filter(Boolean).join(', '),
+    })
+  }
+  out.domains = ((await optional(out, 'Domains could not be read. Give the token "domain: read".', () => all<'domains', { name: string }>('/domains', 'domains'))) ?? []).map((x) => ({ name: x.name }))
+  const bills = await optional(out, 'Costs could not be read. Give the token "billing: read".', () => json<{ invoices?: { amount: string; invoice_period: string }[] | null; invoice_preview?: { amount?: string; invoice_period?: string } | null }>(c, `${api}/customers/my/invoices?per_page=24`, { headers }))
+  const ledger = new Ledger('USD')
+  for (const b of [...(bills?.invoices ?? []), bills?.invoice_preview]) if (b?.amount && /^\d{4}-\d{2}$/.test(b.invoice_period ?? '')) ledger.add(b.invoice_period!, 'DigitalOcean', Number(b.amount))
+  out.costs = ledger.result(c.before?.costs, undefined, c.now)
   return out
 }
 
@@ -639,6 +741,8 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   vercel: (s) => /^(vc[a-z]_\w{20,}|[A-Za-z0-9]{24})$/.test(s),
   netlify: (s) => /^(nf[a-z]_[\w-]{20,}|[\w-]{43})$/.test(s),
   // No older version could save these, so there is nothing to tell apart.
+  gitlab: (s) => /^\S{20,}$/.test(s),
+  digitalocean: (s) => /^\S{20,}$/.test(s),
   cloudflare: (s) => /^\S{20,}$/.test(s),
   supabase: (s) => /^\S{20,}$/.test(s),
   render: (s) => /^\S{20,}$/.test(s),
@@ -648,7 +752,7 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, cloudflare, supabase, render, sentry, aws }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, digitalocean, sentry, aws }
 
 const MAX_ALERTS = 300
 
