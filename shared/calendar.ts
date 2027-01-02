@@ -32,8 +32,13 @@ export function calendarFile(events: DateEvent[], now = Date.now()): string {
     'END:VEVENT',
   ]
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vibehangar//Dates//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Vibehangar']
+  const used = new Map<string, number>()
   for (const e of events) {
-    const id = `${e.type}-${encodeURIComponent(e.id ?? e.title)}-${e.date.slice(0, 4)}`
+    // Everything but a token comes back every year, perhaps on another day.
+    let id = `${e.type}-${encodeURIComponent((e.id ?? e.title).toWellFormed())}-${e.type === 'access' ? e.date : e.date.slice(0, 4)}`
+    const n = (used.get(id) ?? 0) + 1
+    used.set(id, n)
+    if (n > 1) id += `-${n}`
     lines.push(...event(e, e.date, sayDate(e), id))
     const early = later(e.date, -EARLY)
     if (e.urgent && early >= dayOf(now)) lines.push(...event(e, early, `${e.title} expires in ${EARLY} days. Renew it.`, `${id}-early`))

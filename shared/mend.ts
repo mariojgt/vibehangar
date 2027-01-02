@@ -15,6 +15,8 @@ type Fix = (v: unknown) => unknown
 type Spec<T> = { [K in Exclude<keyof T, 'kind'>]-?: object extends Pick<T, K> ? Fix : [Fix, T[K] | undefined] }
 
 const text: Fix = (v) => (typeof v === 'string' ? v : undefined)
+/** A date such as 2027-3-5, as 2027-03-05. Anything else stays as somebody wrote it. */
+const day: Fix = (v) => (typeof v === 'string' ? v.replace(/^(\d{4})-(\d{1,2})-(\d{1,2})$/, (_, y: string, m: string, d: string) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`) : undefined)
 const number: Fix = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const yesNo: Fix = (v) => (typeof v === 'boolean' ? v : undefined)
 const oneOf = (all: readonly string[]): Fix => (v) => (all.includes(v as string) ? v : undefined)
@@ -75,12 +77,12 @@ const ENTITY: Record<Kind, Fix> = {
   computer: shape<Computer>({ name: [text, NAMELESS], os: text, at: [number, 0], clients: [list(shape<Computer['clients'][number]>({ id: [text, undefined], file: text })), []], ai: [ai, { servers: [], guides: [], skills: [], exposed: [] }] }),
   environment: shape<Environment>({ appId: [text, ''], name: [text, NAMELESS], type: [oneOf(ENV_TYPES), 'other'], url: text, hostId: text, region: text, deploy: text, envFile: text, notes: text }),
   service: shape<Service>({
-    name: [text, NAMELESS], provider: [text, 'custom'], category: [oneOf(CATEGORIES), 'other'], appIds: [list(text), []], purpose: text, account: text, dashboardUrl: text, plan: text, cost, renewsOn: text, setup: text, notes: text,
+    name: [text, NAMELESS], provider: [text, 'custom'], category: [oneOf(CATEGORIES), 'other'], appIds: [list(text), []], purpose: text, account: text, dashboardUrl: text, plan: text, cost, renewsOn: day, setup: text, notes: text,
   }),
-  domain: shape<Domain>({ name: [text, NAMELESS], appIds: [list(text), []], environmentId: text, registrar: text, dnsProvider: text, account: text, expiresOn: text, autoRenew: yesNo, cost, notes: text }),
+  domain: shape<Domain>({ name: [text, NAMELESS], appIds: [list(text), []], environmentId: text, registrar: text, dnsProvider: text, account: text, expiresOn: day, autoRenew: yesNo, cost, notes: text }),
   secret: shape<Secret>({ appId: [text, ''], environmentId: [text, ''], key: [text, 'WITHOUT_A_NAME'], serviceId: text, note: text, order: [number, 0], fp: text, changedAt: [number, 0] }),
   file: shape<FileEntry>({ appId: [text, ''], name: [text, NAMELESS], purpose: text, size: [number, 0], mime: text, path: text, notes: text }),
-  task: shape<Task>({ appId: [text, ''], title: [text, NAMELESS], done: [yesNo, false], priority: oneOf(['low', 'normal', 'high']), due: text, notes: text, createdAt: [number, 0] }),
+  task: shape<Task>({ appId: [text, ''], title: [text, NAMELESS], done: [yesNo, false], priority: oneOf(['low', 'normal', 'high']), due: day, notes: text, createdAt: [number, 0] }),
   settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text }),
   connection: shape<Connection>({ provider: [oneOf(LINK_PROVIDERS), undefined], name: [text, NAMELESS], scope: text, serviceId: text, updatePrice: yesNo, projects: [byName(orNull(text)), {}] }),
   live: shape<Live>({
@@ -90,7 +92,7 @@ const ENTITY: Record<Kind, Fix> = {
       month: [text, undefined], currency: [text, undefined], total: [number, undefined], items: [list(shape<LiveCost['items'][number]>({ name: [text, undefined], amount: [number, undefined] })), []],
       projects: [list(shape<LiveCost['projects'][number]>({ id: [text, undefined], amount: [number, undefined] })), []],
     })), []],
-    domains: [list(shape<Live['domains'][number]>({ name: [text, undefined], expiresOn: text, autoRenew: yesNo, registrar: text })), []],
+    domains: [list(shape<Live['domains'][number]>({ name: [text, undefined], expiresOn: day, autoRenew: yesNo, registrar: text })), []],
     alerts: [list(shape<LiveAlert>({ projectId: [text, undefined], level: [oneOf(levels), undefined], package: [text, ''], ecosystem: [text, ''], title: [text, ''], fixedIn: text, url: [text, ''], at: [number, 0] })), []],
   }),
 }
