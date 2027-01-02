@@ -210,12 +210,12 @@ function findPhones(dir: string, paths: string[]): Phones {
   const expoAndroid = first(/["']?\bpackage["']?\s*:\s*["']([\w.]+)["']/, expo)
   if (gradle || twa || expoAndroid) {
     // The signing settings usually sit in a properties file next to the build. Only the path of the key is taken from it.
-    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]*key[\w./-]*\.properties)["']/gi)].flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(home(), m[1]!)]).map((x) => read(x)).find(Boolean)
+    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]{1,300}\.properties)["']/gi)].filter((m) => /key/i.test(m[1]!)).flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(home(), m[1]!)]).map((x) => read(x)).find(Boolean)
     out.android = {
-      id: expoAndroid ?? first(/applicationId\s*=?\s*["']([\w.]+)["']/, gradle?.text) ?? first(/"packageId"\s*:\s*"([\w.]+)"/, twa?.text) ?? appId,
-      version: version ?? first(/versionName\s*=?\s*["']([\w.-]+)["']/, gradle?.text) ?? first(/"appVersionName"\s*:\s*"([\w.-]+)"/, twa?.text),
-      build: first(/["']?versionCode["']?\s*:\s*(\d+)/, expo) ?? first(/versionCode\s*=?\s*(\d+)/, gradle?.text) ?? pub?.[2] ?? first(/"appVersionCode"\s*:\s*(\d+)/, twa?.text),
-      keystore: first(/^[ \t]*storeFile[ \t]*=[ \t]*(.+)$/m, props) ?? first(/storeFile\s*=?\s*file\(\s*["']([^"']+)["']/, gradle?.text),
+      id: expoAndroid ?? first(/applicationId\s{0,20}=?\s{0,20}["']([\w.]+)["']/, gradle?.text) ?? first(/"packageId"\s*:\s*"([\w.]+)"/, twa?.text) ?? appId,
+      version: version ?? first(/versionName\s{0,20}=?\s{0,20}["']([\w.-]+)["']/, gradle?.text) ?? first(/"appVersionName"\s*:\s*"([\w.-]+)"/, twa?.text),
+      build: first(/["']?versionCode["']?\s*:\s*(\d+)/, expo) ?? first(/versionCode\s{0,20}=?\s{0,20}(\d+)/, gradle?.text) ?? pub?.[2] ?? first(/"appVersionCode"\s*:\s*(\d+)/, twa?.text),
+      keystore: first(/^[ \t]*storeFile[ \t]*=[ \t]*(.+)$/m, props) ?? first(/storeFile\s{0,20}=?\s{0,20}file\(\s*["']([^"']+)["']/, gradle?.text),
     }
   }
   const xcode = open(/\.xcodeproj\/project\.pbxproj$/)

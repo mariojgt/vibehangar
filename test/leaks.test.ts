@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { scanProject } from '../cli/scan.ts'
 import { keysIn, leaksOf, leakTask, sayLeak, sentToBrowser } from '../shared/leaks.ts'
-import type { App, Data, Rec } from '../shared/model.ts'
+import { toData, type App, type Data, type Rec } from '../shared/model.ts'
 import { findIssues } from '../shared/report.ts'
 
 // Made up here, in pieces, so that no program takes them for keys that leaked.
@@ -97,6 +97,53 @@ test('a signing key in git is found, also after it was deleted there', (t) => {
   r.write('.gitignore', '*.jks\n')
   r.commit()
   assert.deepEqual(r.leaks(), ['history android/upload.jks (Android signing key)'])
+})
+
+test('odd files and settings do not hide anything, and do not stop the rest', (t) => {
+  const r = repo(t)
+  const dashed = `-${made('', 30, 9)}`
+  // On a Mac the accent of this name can be a letter of its own.
+  const cafe = 'cafe\u0301'
+  r.write('.env', `TOKEN_SECRET=${dashed}\n`)
+  r.write('.gitignore', '/.env\n')
+  r.write('src/a.ts', `const t = '${dashed}'`)
+  r.write(`${cafe}/.env`, `SESSION_SECRET=${session}\n`)
+  r.write('sign.p12', 'x')
+  r.commit()
+  r.write('sign.p12', 'y')
+  chmodSync(join(r.dir, 'sign.p12'), 0)
+  const expected = [`repo ${cafe}/.env (SESSION_SECRET)`, 'repo sign.p12 (Signing certificate)', 'code src/a.ts:1 (TOKEN_SECRET)']
+  const same = () => assert.deepEqual(r.leaks().map((x) => x.normalize()).sort(), expected.map((x) => x.normalize()).sort())
+  same()
+  // Git runs a hook with names like these, which are about another repository.
+  const other = repo(t)
+  process.env.GIT_DIR = join(other.dir, '.git')
+  t.after(() => void delete process.env.GIT_DIR)
+  same()
+})
+
+test('what was only put aside is not in the history', (t) => {
+  const r = repo(t)
+  r.write('a.txt', '')
+  r.commit()
+  r.write('.env', `SESSION_SECRET=${session}\n`)
+  r.git('stash', '-q', '-u')
+  r.write('.env', `SESSION_SECRET=${session}\n`)
+  r.write('.gitignore', '.env\n')
+  assert.deepEqual(r.leaks(), [])
+})
+
+test('what every AI token can read has no key in it', (t) => {
+  const r = repo(t)
+  r.write('.env', `SESSION_SECRET=${session.slice(0, 12)}\n`)
+  r.write('package.json', JSON.stringify({ description: `Shop ${stripe}` }))
+  r.write('README.md', `# Shop\n\n## Setup\n\ncp .env.example .env\nexport STRIPE_SECRET_KEY=${stripe}\nlog in with ${session.slice(0, 12)}\ndocker run -e POSTGRES_PASSWORD=pw postgres\nPORT=3000 npm run dev\n`)
+  const s = scanProject(r.dir)
+  assert.equal(s.setup, 'cp .env.example .env\nPORT=3000 npm run dev')
+  assert.equal(s.description, undefined)
+  const app = { id: 'a', kind: 'app', name: 'Shop', slug: 'shop', status: 'live', setup: `export X=${stripe}` } as Rec<App>
+  assert.deepEqual(findIssues(toData([app])).filter((x) => x.level === 'critical').map((x) => x.title), ['Shop: what looks like a key is in its texts'])
+  assert.deepEqual(findIssues(toData([{ ...app, setup: s.setup }])).filter((x) => x.level === 'critical'), [])
 })
 
 test('a project from somebody else cannot start a program through the settings of git', (t) => {

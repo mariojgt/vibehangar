@@ -1,3 +1,4 @@
+import { holdsValue } from './dotenv.ts'
 import type { App, Data, Leak, Rec } from './model.ts'
 import { environmentsOf, variables } from './lookup.ts'
 import { looksSensitive, providerForKey } from './providers.ts'
@@ -71,6 +72,20 @@ export function keysIn(text: string): { what: string; at: number }[] {
   const out: { what: string; at: number }[] = []
   for (const [what, looks] of KINDS) for (const m of text.matchAll(looks)) if (what === 'Supabase service role key' ? serviceRole(m[0]) : looksReal(m[0])) out.push({ what, at: m.index })
   return out
+}
+
+/**
+ * A text that people wrote, without the lines that have a key in them. Every AI token can read what is saved of it.
+ * `mine` are the keys of the project, which may look like anything.
+ */
+export function withoutKeys(text: string, mine: Iterable<string> = []): string {
+  const keys = [...mine]
+  return text.split('\n').filter((line) => {
+    if (keysIn(line).length || keys.some((k) => line.includes(k))) return false
+    // "PORT=3000 npm start" is a step like any other. Only what comes after the name of a key is not.
+    const rest = line.replace(/\b([A-Za-z_]\w{0,80})(\s{0,5}[=:]\s{0,5})(?=["']?\S)/g, (all, name: string, is: string) => (looksSensitive(name) && (is.includes('=') || /_/.test(name)) ? all : `${name} `))
+    return !holdsValue(rest)
+  }).join('\n')
 }
 
 /** For the list of things the owner says are fine as they are. */

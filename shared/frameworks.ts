@@ -108,7 +108,7 @@ export function packagesIn(file: string, text: string): string[] {
   if (name === 'pyproject.toml' || name === 'Pipfile') return [...lines(text, /^\s*["']([A-Za-z][\w.-]*)[^"'\n]*["']\s*,?\s*(?:#.*)?$/gm, 'py'), ...lines(text, /["']([A-Za-z][\w.-]*)(?:\[[^\]\n]*\])?\s*[<>=~!][^"'\n]*["']/g, 'py'), ...lines(text, /^([A-Za-z][\w.-]*)\s*=\s*["'{]/gm, 'py')]
   if (name === 'Gemfile') return lines(text, /^\s*gem\s+["']([\w-]+)["']/gm, 'rb')
   if (name === 'go.mod') return lines(text, /^\s*(?:require\s+)?([\w.-]+\.[a-z]+\/[\w./-]+)\s+v\d/gm, 'go')
-  if (name === 'Cargo.toml') return lines(/^\s*\[(?:workspace\.)?(?:[\w-]+-)?dependencies[^\]]*\][\s\S]*/m.exec(text)?.[0] ?? '', /^\s*(?:\[(?:[\w-]+-)?dependencies\.)?([a-z][\w-]*)(?:\s*=|\])/gm, 'rs')
+  if (name === 'Cargo.toml') return lines(/^\s*\[(?:workspace\.)?(?:[\w-]+-)?dependencies[^\]\n]*\][\s\S]*/m.exec(text)?.[0] ?? '', /^\s*(?:\[(?:[\w-]+-)?dependencies\.)?([a-z][\w-]*)(?:\s*=|\])/gm, 'rs')
   if (name === 'pubspec.yaml') return lines(text, /^ {2}([a-z][\w]*):/gm, 'dart')
   if (name === 'mix.exs') return lines(text, /\{:([a-z_]+),/g, 'ex')
   if (name === 'pom.xml') return lines(text, /<groupId>([\w.-]+)<\/groupId>/g, 'jvm')
