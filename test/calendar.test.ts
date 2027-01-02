@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createToken, createVault } from '../shared/auth.ts'
 import { calendarFile, datesAhead } from '../shared/calendar.ts'
-import type { Data } from '../shared/model.ts'
+import { mend } from '../shared/mend.ts'
+import type { Data, Domain } from '../shared/model.ts'
 import { cli, startServer } from './helpers.ts'
 
 const now = Date.UTC(2027, 0, 2, 12)
@@ -41,6 +42,16 @@ test('the calendar file has what needs attention in the next twelve months, in a
   const ids = all('UID:')
   assert.equal(new Set(ids).size, ids.length)
   assert.ok(calendarFile(datesAhead(data, [], now + 86400000), now + 86400000).includes(`UID:${ids[2]}`))
+})
+
+test('one odd date or name cannot stop the calendar', () => {
+  const odd = { ...data, services: [], tasks: [], domains: ['2027-3-15', 'soon', '2027-13-45', '2027-04-01'].map((expiresOn, i) => ({ id: `d${i}`, kind: 'domain', name: `${i}.dev`, appIds: [], expiresOn })) } as unknown as Data
+  // Two tokens with the same name, in the same year and on the same day.
+  const tokens = [10, 40, 40].map((days) => ({ name: 'Cursor \ud83d', expiresAt: now + days * 86400000 }))
+  const ids = calendarFile(datesAhead(odd, tokens, now), now).replaceAll('\r\n ', '').split('\r\n').filter((l) => l.startsWith('UID:'))
+  assert.equal(ids.length, 5)
+  assert.equal(new Set(ids).size, 5)
+  assert.equal((mend({ kind: 'domain', name: 'a.dev', appIds: [], expiresOn: '2027-3-5' }) as Domain).expiresOn, '2027-03-05')
 })
 
 test('the command line lists the dates and writes the file', async () => {

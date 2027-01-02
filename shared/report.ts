@@ -379,7 +379,7 @@ const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date
 /** Everything with a date between two days, both included. Payments repeat as often as they are billed. */
 export function datesBetween(d: Data, from: string, to: string, tokens: { name: string; expiresAt: number | null }[] = []): DateEvent[] {
   const out: DateEvent[] = []
-  const add = (e: DateEvent) => e.date >= from && e.date <= to && out.push(e)
+  const add = (e: DateEvent) => /^\d{4}-\d\d-\d\d$/.test(e.date) && Number.isFinite(Date.parse(e.date)) && e.date >= from && e.date <= to && out.push(e)
   for (const s of d.services) {
     if (daysUntil(s.renewsOn) === null) continue
     const start = s.renewsOn!.slice(0, 10)

@@ -13,10 +13,11 @@ const PAGE = 500
 interface Seen {
   seq: number
   at: number
-  /** When the newest items were saved. */
+  /** When each item was saved. */
   items: Record<string, number>
 }
-const SEEN_ITEMS = 300
+/** About 50 letters for each, and a browser keeps five million. More than this nobody has, and the newest ones stay. */
+const SEEN_ITEMS = 20_000
 
 /**
  * Part of what locks a value. The token of a connected account has its own word, because a program that may edit but

@@ -61,6 +61,7 @@ export const frontStatus = (signups: Signups, accounts: boolean): Status => ({ a
 export function createRegistry(db: Db, o: RegistryOptions) {
   prepareRegistry(db)
   const tries = brake(db)
+  const salt = randomBytes(16).toString('hex')
 
   /** Returns the code for an invitation link. Only its hash is stored. */
   function invite(uses = 1, days = 14): string {
@@ -169,8 +170,13 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (mine.last && mine.last > now - 30000) throw new HttpError(429, 'A code is on its way. Wait half a minute before you ask for another one.')
     const everyone = fresh ? SIGN_UPS : SIGN_INS
     const room = (o.mailsPerDay ?? 1e9) * (fresh ? FOR_SIGNUPS : 1 - FOR_SIGNUPS) * (!fresh && sent(address).n ? FOR_REPEATS : 1)
-    // The end is not always at the same number. Otherwise someone could see whether the code for another address used up the last one.
-    if (sent(everyone).n >= room - randomInt(Math.ceil(room / 10))) throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
+    // The end is not at the same number for everybody. Otherwise someone could see whether the code for another address
+    // used up the last one. It stays the same for one visitor, and asking again counts, so that trying often says no more.
+    const less = parseInt(sha(`${salt} ${visitor} ${Math.floor(now / DAY)}`).slice(0, 8), 16) % Math.ceil(room / 10)
+    if (sent(everyone).n >= room - less) {
+      db.run('INSERT INTO mails (who, at) VALUES (?, ?)', visitor, now)
+      throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
+    }
     for (const by of [pair, address, visitor]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
 
     // The page that asked keeps this, and has to show it together with the code. So nobody else can use up the tries or replace the code.

@@ -77,3 +77,24 @@ test('the answer to a new account does not show whether somebody else has one', 
   }
   for (const n of rooms) assert.ok(n >= 34 && n <= 38, rooms.join())
 })
+
+test('asking again and again does not show whether a code for somebody else used up the last email', async (t) => {
+  const { post, account, wait } = setup(t, 'open')
+  for (let i = 0; i < 30; i++) await account(`p${i}@example.com`, `198.51.100.${i}`)
+  wait(25 * 60 * MINUTE)
+  const ask = async (who: string, ip: string) => (await post('/code', { email: `${who}@example.com` }, ip)).status
+  for (let i = 0; i < 30; i++) await ask(`p${i}`, `198.51.100.${i}`)
+  wait(MINUTE)
+  // Now the emails for whoever already had one are about to run out.
+  for (let i = 0; i < 10; i++) await ask(`p${i}`, `198.51.100.${i}`)
+  const first = new Set<number>()
+  for (let v = 0; v < 25; v++) {
+    const ip = `203.0.113.${v}`
+    await ask(`nobody${v}`, ip)
+    const answers: number[] = []
+    for (let i = 0; i < 4; i++) wait(31000), answers.push(await ask(`nobody${v}`, ip))
+    assert.equal(new Set(answers).size, 1, answers.join())
+    first.add(answers[0]!)
+  }
+  assert.deepEqual([...first].sort(), [200, 429], 'where it ends is not the same for everybody')
+})

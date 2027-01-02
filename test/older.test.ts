@@ -59,6 +59,19 @@ test('an old copy of one item is noticed, in an open page and the next time', as
   assert.equal(vault.isOlder, false)
 })
 
+test('an old copy is noticed however much was saved since', async (t) => {
+  const { s, vault, copy, put, again } = await start(t)
+  const id = await vault.create(secret('STRIPE_KEY'), 'the first value')
+  const old = (await copy()).find((r) => r.id === id)!
+  await vault.commit([{ id, put: secret('STRIPE_KEY'), secret: 'the second value' }])
+  await vault.commit(Array.from({ length: 400 }, (_, i) => ({ put: secret(`LATER_${i}`) })))
+  const highest = Math.max(...(await copy()).map((r) => Number(r.seq)))
+  await put([{ ...old, seq: highest, rev: highest }])
+  assert.deepEqual([...(await again(vault)).older], [id])
+  assert.ok((await vault.memory()).length < 401 * 70, 'and it stays small')
+  void s
+})
+
 test('a whole vault that goes back in time is noticed', async (t) => {
   const { s, vault, copy, put, again } = await start(t)
   const id = await vault.create(secret('A'), 'one')
