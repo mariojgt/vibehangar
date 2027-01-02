@@ -46,6 +46,7 @@ const SERVICES: Service[] = [
   { id: 'netlify', name: 'Netlify', looks: /^nf[a-z]_[\w-]{20,}$/, url: 'https://api.netlify.com/api/v1/user' },
   { id: 'digitalocean', name: 'DigitalOcean', looks: /^do[op]_v1_[0-9a-f]{64}$/, url: 'https://api.digitalocean.com/v2/account' },
   { id: 'render', name: 'Render', looks: /^rnd_[A-Za-z0-9]{20,}$/, url: 'https://api.render.com/v1/owners?limit=1', named: /./ },
+  { id: 'fly', name: 'Fly.io', looks: /^FlyV1 fm\d[a-z]?_\S{40,}$/, url: 'https://api.machines.dev/v1/tokens/current' },
   { id: 'supabase', name: 'Supabase', looks: /^sbp_[0-9a-f]{40}$/, url: 'https://api.supabase.com/v1/projects' },
   { id: 'resend', name: 'Resend', looks: /^re_[A-Za-z0-9]{8}_[A-Za-z0-9]{20,}$/, url: 'https://api.resend.com/domains', limited: /restricted to only send/i },
   { id: 'sendgrid', name: 'SendGrid', looks: /^SG\.[\w-]{22}\.[\w-]{43}$/, url: 'https://api.sendgrid.com/v3/scopes' },

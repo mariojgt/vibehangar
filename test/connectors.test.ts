@@ -4,7 +4,7 @@ import { addDemoData } from '../scripts/demo-data.ts'
 import { addDemoLive } from '../scripts/demo-live.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { signAws } from '../shared/aws.ts'
-import { monthStart, readAccount, readValues } from '../shared/connectors.ts'
+import { looksRight, monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
 import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, replaceToken, saveDomains, usageShares } from '../shared/live.ts'
 import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
@@ -548,6 +548,48 @@ test('Render: services, releases and names of variables, page by page', async ()
   assert.ok(!JSON.stringify(r).includes('must-not-be-kept'))
   assert.deepEqual(r.events.map((e) => e.state), ['failed', 'ok'])
   assert.equal(seen.length, 5, 'only what belongs to an app is asked about')
+})
+
+const FL = 'https://api.machines.dev/v1'
+test('Fly.io: apps of the organization of the token, releases, addresses and names of secrets', async () => {
+  const image = (app: string, id: string) => `registry.fly.io/${app}:deployment-${id}`
+  const machine = (app: string, extra = {}) => ({ id: 'm1', app_name: app, name: 'x', state: 'started', region: 'ams', updated_at: '2027-03-09T10:00:00Z', config: { image: image(app, '01ARZ3NDEKTSV4RRFFQ69G5FAV'), metadata: { fly_release_version: '12' } }, ...extra })
+  const routes = {
+    [`${FL}/tokens/current`]: { tokens: [{ token_id: 't', org_slug: 'ana-shop', organization: 'Ana Shop', user: 'abc1234' }, { token_id: 'u', org_slug: 'ana-shop', organization: 'Ana Shop' }] },
+    [`${FL}/apps?org_slug=ana-shop`]: { total_apps: 5, apps: [{ name: 'shop-prod', machine_count: 2, status: 'deployed' }, { name: 'shop-db', machine_count: 1 }, { name: 'worker', machine_count: 1 }, { name: 'new-one', machine_count: 0, status: 'pending' }, { name: 'other', machine_count: 1 }] },
+    [`${FL}/orgs/ana-shop/machines?limit=1000`]: { next_cursor: 'two', machines: [machine('shop-prod'), machine('shop-prod', { region: 'iad', state: 'stopped' }), machine('shop-prod', { region: 'sin', state: 'destroyed' }), machine('shop-db', { config: { image: 'registry-1.docker.io/flyio/postgres-flex:17' } })] },
+    [`${FL}/orgs/ana-shop/machines?limit=1000&cursor=two`]: { machines: [machine('worker', { state: 'failed', config: { image: 'registry.fly.io/worker:latest' } }), machine('other', { state: 'stopped' })] },
+    [`${FL}/apps/shop-prod/certificates`]: { total_count: 2, certificates: [{ hostname: '*.shop.example', status: 'Ready' }, { hostname: 'Shop.example', status: 'Ready' }] },
+    [`${FL}/apps/shop-prod/secrets`]: { secrets: [{ name: 'MAIL_KEY', digest: 'abc' }] },
+    [`${FL}/apps/shop-prod/machines`]: [{ id: 'm1', config: { services: [{ internal_port: 80 }], env: { PORT: '80', FLY_PROCESS_GROUP: 'app', SITE: 'a-value-that-must-not-be-kept' } } }],
+    [`${FL}/apps/worker/certificates`]: { total_count: 0, certificates: null },
+    [`${FL}/apps/worker/secrets`]: { secrets: [] },
+    [`${FL}/apps/worker/machines`]: [{ id: 'm1', config: { env: {} } }],
+  }
+  const seen: Seen[] = []
+  const r = await readAccount('fly', ' FlyV1 fm2_made,fm2_up\n', { now: NOW, fetch: fake(routes, seen), mine: (p) => p.name === 'shop-prod' || p.name === 'worker' })
+  assert.deepEqual([r.account, r.notes], ['Ana Shop', []])
+  const at = Date.parse('2016-07-30T23:54:10.259Z') // What the time in that id stands for.
+  assert.deepEqual(r.projects.map((p) => [p.name, p.url, p.part, p.description, p.deploy && [p.deploy.state, p.deploy.at, p.deploy.title]]), [
+    ['shop-prod', 'https://shop.example', undefined, '2 machines, 1 running, in ams, iad', ['ok', at, 'Release 12']],
+    ['shop-db', undefined, true, '1 machine, 1 running, in ams', undefined],
+    ['worker', undefined, undefined, '1 machine, asleep, in ams', ['failed', 0, undefined]],
+    ['new-one', 'https://new-one.fly.dev', undefined, '0 machines', undefined],
+    ['other', 'https://other.fly.dev', undefined, '1 machine, asleep, in ams', ['ok', at, 'Release 12']],
+  ])
+  assert.deepEqual(r.projects[0]!.domains, ['*.shop.example', 'shop.example'])
+  assert.deepEqual(r.projects[0]!.keys, [{ name: 'MAIL_KEY', at: ['production'], hidden: true }, { name: 'PORT', at: ['production'] }, { name: 'SITE', at: ['production'] }])
+  assert.deepEqual(r.projects.map((p) => p.paused), [undefined, undefined, undefined, undefined, undefined], 'machines that sleep are no problem')
+  assert.deepEqual(r.events.map((e) => e.projectId), ['shop-prod', 'other'], 'a release without a time is no event')
+  assert.ok(!JSON.stringify(r).includes('must-not-be-kept'))
+  assert.ok(seen.every((s) => s.auth === 'Bearer FlyV1 fm2_made,fm2_up' && !s.url.includes('show_secrets')))
+  assert.equal(seen.length, 10, 'only what belongs to an app is asked about')
+  seen.length = 0
+  await readAccount('fly', 'fm2_made', { now: NOW, fetch: fake(routes, seen), mine: () => false })
+  assert.equal(seen[0]!.auth, 'Bearer FlyV1 fm2_made', 'the word in front was left out')
+  await assert.rejects(readAccount('fly', 'x', { fetch: fake({ [`${FL}/tokens/current`]: { tokens: [] } }) }), /no Fly.io organization/)
+  await assert.rejects(readAccount('fly', 'x', { fetch: fake({ [`${FL}/tokens/current`]: new Response('{"error":"Authenticate: token validation error"}', { status: 401 }) }) }), /Fly.io did not accept this token/)
+  assert.ok(looksRight('fly', 'FlyV1 fm2_a-made-up-token-of-fly') && !looksRight('fly', 'see my notes'))
 })
 
 const GL = 'https://gitlab.com/api/v4'

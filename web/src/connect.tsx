@@ -55,6 +55,11 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['Create an API key. If Render asks what it may do, choose only reading.', 'Paste it here.'],
     note: 'A key without limits could also make changes. Vibehangar only reads, and throws away the values of your variables at once.', scope: 'Workspace', scopeHint: 'Only needed when the key can see several workspaces.',
   },
+  fly: {
+    gives: 'Apps, releases, machines, addresses and the names of your secrets', link: () => 'https://fly.io/dashboard', open: 'Open Fly.io',
+    steps: [<>Open a terminal and run <code className="font-mono text-[0.9em] text-ink">fly tokens create readonly --name vibehangar --expiry 8760h</code></>, 'Choose your organization. Copy all of the token, also the word FlyV1 in front.', 'Paste it here. It works for a year.'],
+    note: 'This token can only read, and only one organization. Connect it again for another one. Fly.io shows the values of secrets to nobody in its dashboard, and Vibehangar never asks for them.', scope: '', scopeHint: '',
+  },
   digitalocean: {
     gives: 'Apps with their releases and the names of their variables, servers, domains and what you were really charged', link: () => 'https://cloud.digitalocean.com/account/api/tokens/new', open: 'Create the token on DigitalOcean',
     steps: ['Give it a name and an end date, and choose "Read Only".', 'Create it and paste it here.'],

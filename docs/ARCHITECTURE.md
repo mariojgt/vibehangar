@@ -14,7 +14,7 @@ flowchart LR
   end
   agent -->|"MCP, or plain commands"| cli
   cli <--> files
-  providers["GitHub, GitLab, Vercel, Netlify,<br/>Cloudflare, Supabase, Render,<br/>DigitalOcean, AWS, Sentry,<br/>Google, Microsoft Clarity"]
+  providers["GitHub, GitLab, Vercel, Netlify,<br/>Cloudflare, Supabase, Render, Fly.io,<br/>DigitalOcean, AWS, Sentry,<br/>Google, Microsoft Clarity"]
   browser & cli -->|your token, read only| providers
   browser -->|ciphertext| api
   cli -->|ciphertext| api
