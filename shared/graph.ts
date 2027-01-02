@@ -2,6 +2,7 @@ import type { App, Data, Rec, Service } from './model.ts'
 import { CATEGORY_LABEL } from './model.ts'
 import { PROVIDER } from './providers.ts'
 import { costReport, money } from './report.ts'
+import { plural } from './text.ts'
 
 export type NodeType = 'app' | 'domain' | 'repo' | 'environment' | 'service' | 'files'
 export interface GraphNode {
@@ -39,7 +40,6 @@ export const NODE_H = 84
 const GAP_X = 110
 const GAP_Y = 18
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const host = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
 function place(columns: Omit<GraphNode, 'x' | 'y'>[][], saved?: App['layout'], gapX = GAP_X): GraphNode[] {

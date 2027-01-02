@@ -266,6 +266,11 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     if (files.length) out.push({ level: files.some((f) => !f.includes('.local.')) ? 'critical' : 'warning', title: `${a.name}: ${open.length === 1 ? 'a key is' : `${open.length} keys are`} written out in ${files.length === 1 ? files[0] : 'AI settings'}`, detail: `${list(open.map((x) => x.what))}. Make a new key, and let the file read it from a variable. If the file was committed, the old key is in the history too.`, appId: a.id, link: `apps/${a.slug}/setup` })
   }
 
+  for (const c of d.computers) {
+    const n = c.ai.exposed.length
+    if (n) out.push({ level: 'warning', title: `${c.name}: ${n === 1 ? 'a key is' : `${n} keys are`} written out in the settings of your AI tools`, detail: `${list(c.ai.exposed.map((x) => x.what))}. Every program on that computer can read them.`, link: 'tools' })
+  }
+
   const order = { critical: 0, warning: 1, info: 2 }
   return out.sort((a, b) => order[a.level] - order[b.level])
 }

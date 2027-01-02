@@ -42,6 +42,7 @@ export const create = <K extends Editable['kind']>(kind: K, defaults: Partial<Ex
 export const edit = (id: string): void => {
   const r = getVault().get<Entity>(id)
   if (r?.kind === 'connection' || r?.kind === 'live') return go('accounts')
+  if (r?.kind === 'computer') return go('tools')
   if (r && r.kind !== 'secret' && r.kind !== 'file' && r.kind !== 'settings') set({ id, draft: structuredClone(r) as Editable })
 }
 

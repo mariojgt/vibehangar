@@ -15,9 +15,9 @@ import { getVault, go, useData } from '../store.ts'
 import { Button, Card, cx, Page } from '../ui.tsx'
 import { TaskRows } from './app.tsx'
 import { MissingRates, YearChart } from './money.tsx'
+import { plural } from '../../../shared/text.ts'
 
 const cents = (n: number) => Math.round(n * 100) / 100
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export function DashboardPage() {
   const d = useData()

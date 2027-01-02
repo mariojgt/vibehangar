@@ -9,13 +9,13 @@ import { create, edit } from '../editor.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { go, useData } from '../store.ts'
 import { Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
+import { plural } from '../../../shared/text.ts'
 
 const STATUS: Record<AppStatus, { label: string; tone: 'plain' | 'good' | 'warn' }> = {
   idea: { label: 'Idea', tone: 'plain' }, building: { label: 'Building', tone: 'warn' }, live: { label: 'Live', tone: 'good' }, paused: { label: 'Paused', tone: 'plain' }, archived: { label: 'Archived', tone: 'plain' },
 }
 export const StatusTag = ({ status }: { status: AppStatus }) => <Tag tone={STATUS[status]?.tone}>{STATUS[status]?.label ?? status}</Tag>
 export const INTERVAL = { month: 'a month', year: 'a year', usage: 'a month, estimated', once: 'once' }
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 const AppIcons = ({ ids, d, except }: { ids: string[]; d: Data; except?: string }) => {
   const apps = d.apps.filter((a) => ids.includes(a.id) && a.id !== except)

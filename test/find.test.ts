@@ -16,7 +16,7 @@ const d = {
   domains: [rec({ id: 'd1', kind: 'domain', name: 'tidewatch.example', appIds: ['a1'], registrar: 'Porkbun', dnsProvider: 'Cloudflare' })],
   tasks: [rec({ id: 't1', kind: 'task', appId: 'a1', title: 'Renew the certificate', done: false, createdAt: 1 }), rec({ id: 't2', kind: 'task', appId: 'a1', title: 'Renew old things', done: true, createdAt: 1 })],
   connections: [rec({ id: 'c1', kind: 'connection', provider: 'github', name: 'My GitHub', projects: {} })],
-  live: [], settings: { kind: 'settings', currency: 'USD' },
+  live: [], computers: [], settings: { kind: 'settings', currency: 'USD' },
 } as unknown as Data
 const all = findable(d)
 const titles = (q: string) => find(all, q).map((f) => f.title)

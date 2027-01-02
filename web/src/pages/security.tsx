@@ -8,6 +8,7 @@ import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { loadCounts, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { ago, Button, Card, copy, cx, Empty, Page, Segmented } from '../ui.tsx'
+import { plural } from '../../../shared/text.ts'
 
 type Alert = ReturnType<typeof liveAlerts>[number]
 const LEVEL: Record<AlertLevel, { name: string; look: string; number: string; Icon: LucideIcon }> = {
@@ -16,7 +17,6 @@ const LEVEL: Record<AlertLevel, { name: string; look: string; number: string; Ic
   medium: { name: 'Medium', look: 'bg-warn-soft text-warn', number: 'text-warn', Icon: TriangleAlert },
   low: { name: 'Low', look: 'bg-ink/6 text-ink2', number: 'text-ink', Icon: TriangleAlert },
 }
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export function AlertRows({ list, compact }: { list: Alert[]; compact?: boolean }) {
   return (
