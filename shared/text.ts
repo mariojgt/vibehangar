@@ -12,3 +12,10 @@ export function olderText(v: { older: Set<string>; wentBack: number | null; get:
   const what = v.wentBack !== null ? `The server sent an older copy of this vault than ${here} saw before${list && `, for example of ${list}`}.` : `The server sent an older or different copy of ${list} than ${here} saw before.`
   return `${what} That is normal after somebody put back a backup. If nobody did, the server may have been tampered with: do not use or save keys until you know why.`
 }
+
+/** A name to recognise a device by, such as "Chrome on Mac", from what its browser says about itself. Always one of these words, whatever it says. */
+export function deviceName(ua: string): string {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
+  const on = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
+  return on ? `${browser} on ${on}` : browser
+}

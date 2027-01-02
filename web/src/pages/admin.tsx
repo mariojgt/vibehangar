@@ -1,4 +1,4 @@
-import { nameOf, plural } from '../../../shared/text.ts'
+import { deviceName, nameOf, plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, PasskeyInfo, SecondStep, SecretsScope, TokenInfo } from '../../../shared/api.ts'
@@ -15,7 +15,7 @@ import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { SecondStepCard } from '../second.tsx'
-import { canUsePasskeys, deviceName, makePasskey, passkeyHere } from '../passkey.ts'
+import { canUsePasskeys, makePasskey, passkeyHere } from '../passkey.ts'
 import { account, accountHere, act, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
@@ -317,10 +317,10 @@ function Passkeys() {
   const [list, reload] = useLoad(() => getVault().api.json<PasskeyInfo[]>('GET', '/passkeys'))
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
-  const [name, setName] = useState(deviceName)
+  const [name, setName] = useState(() => deviceName(navigator.userAgent))
   const [error, setError] = useState('')
   const [busy, run] = useBusy()
-  const close = () => (setOpen(false), setPassword(''), setError(''), setName(deviceName()))
+  const close = () => (setOpen(false), setPassword(''), setError(''), setName(deviceName(navigator.userAgent)))
   const add = async () => {
     setError('')
     try {

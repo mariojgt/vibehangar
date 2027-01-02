@@ -11,7 +11,7 @@
 | The vault keys | Password settings (Argon2id cost and salt) |
 | | Names and last use of your passkeys |
 | | If you ask for a code from your phone: the secret that makes the codes |
-| | Sessions, stored hashed, and for about an hour the address of a device that entered a wrong password |
+| | Sessions, stored hashed, with the kind of browser, such as "Chrome on Mac", and for about an hour the address of a device that entered a wrong password |
 
 Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
 
@@ -132,6 +132,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - An agent that was talked into writing where it should not: it can only write `.env` files and key files such as `.jks` or `.p8`, which no program runs. It cannot touch hidden folders such as `.ssh`, start files such as `.zshrc`, or folders in a project that programs start from, such as `.git` and `node_modules`. It never replaces a key file, and replaces a `.env` file only inside the app's folder, and not when that has a key you have not saved
 - A stolen write token planting code on your computer: saved file names cannot lead out of the project, and `vibehangar run` leaves out variables that make programs load other code
 - Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
+- Somebody who is signed in without you knowing: the Security page lists every browser that is signed in and can sign it out, and the log says which kind of browser signed in or tried to. A page that is closed or loaded again signs itself out
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
 - Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server and the services you can connect
 - An easy master password, which is refused when you choose it

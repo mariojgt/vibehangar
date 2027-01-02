@@ -96,6 +96,12 @@ export function lock(): void {
   if (v) void v.api.json('POST', '/logout').catch(() => {})
 }
 
+// A page that is closed or loaded again has forgotten its keys. Its sign-in is of no use any more, so it ends too.
+addEventListener('pagehide', (e) => {
+  // Nobody waits for the answer any more, and it is sent all the same.
+  if (vault && !e.persisted) void fetch(`${vault.api.base}/api/logout`, { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${vault.api.auth}` } }).catch(() => {})
+})
+
 // ---- toasts
 export interface Toast {
   id: number

@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
-  AiAccess, AuditCount, AuditEntry, PasskeyInfo, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
+  AiAccess, AuditCount, AuditEntry, PasskeyInfo, BackupHead, Revision, Scopes, SessionInfo, SignedIn, SetupBody, Status, TokenInfo, WireOp, WireRecord,
 } from '../shared/api.ts'
+import { deviceName } from '../shared/text.ts'
 import type { WrappedKeys } from '../shared/crypto.ts'
 import pkg from '../package.json' with { type: 'json' }
 import type { Db } from './db.ts'
@@ -142,8 +143,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   const vault = () => db.get<VaultRow>('SELECT * FROM vault WHERE id = 1')
   const seq = () => db.get<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM records')!.n
 
-  const audit = (actor: string, action: string, ids: string[] = []) => {
-    db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids))
+  const audit = (actor: string, action: string, ids: string[] = [], device: string | null = null) => {
+    db.run('INSERT INTO audit (at, actor, action, record_ids, device) VALUES (?, ?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids), device)
     // Each part has its own end. Only now and then, because counting reads the whole log, and at once for what strangers cause.
     const all = db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0
     for (const [part, keep] of Object.entries(LOG_PARTS))
@@ -199,10 +200,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (a.scopes.secrets === 'none') throw new HttpError(403, 'This token has no access to secret values.')
   }
 
-  const startSession = (via: 'password' | 'recovery' | 'passkey') => {
+  const startSession = (via: SignedIn['via'], device: string) => {
     db.run('DELETE FROM sessions WHERE expires < ?', Date.now())
     const token = randomBytes(32).toString('base64url')
-    db.run('INSERT INTO sessions (id, expires, via, started) VALUES (?, ?, ?, ?)', sha(token), Date.now() + SESSION_IDLE, via, Date.now())
+    db.run('INSERT INTO sessions (id, expires, via, started, device) VALUES (?, ?, ?, ?, ?)', sha(token), Date.now() + SESSION_IDLE, via, Date.now(), device)
     return `s.${token}`
   }
 
@@ -357,7 +358,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         b.terms === undefined ? null : termsOf(b.terms), b.terms === undefined ? null : Date.now(),
       )
       audit('You', 'vault.created')
-      return { session: startSession('password') }
+      return { session: startSession('password', deviceName(req.header('user-agent') ?? '')) }
     }
 
     if (route === 'POST /login') {
@@ -366,16 +367,17 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       if (!v) throw new HttpError(409, 'This Vibehangar is not set up yet.')
       guard(ip)
       const via = b.method === 'recovery' || b.method === 'passkey' ? b.method : 'password'
+      const from = deviceName(req.header('user-agent') ?? '')
       const withCode = via === 'password' && second.needsCode(b)
       const passkey = via === 'passkey' ? db.get<PasskeyRow>('SELECT * FROM passkeys WHERE id = ?', String(b.id)) : undefined
       if (!same(sha(auth(b.auth)), via === 'passkey' ? (passkey?.auth_hash ?? '') : via === 'recovery' ? v.recovery_hash : v.password_hash)) {
         failed(ip)
-        audit('Unknown', 'login.failed')
+        audit('Unknown', 'login.failed', [], from)
         throw new HttpError(401, { password: withCode ? WRONG_CODE : 'Wrong password.', recovery: 'That recovery key is not right.', passkey: 'That passkey does not open this vault. It may have been removed. Use your password.' }[via])
       }
       if (withCode && !second.codeIsRight(b.code, b.device)) {
         failed(ip)
-        audit('Unknown', 'login.stopped')
+        audit('Unknown', 'login.stopped', [], from)
         throw new HttpError(401, WRONG_CODE)
       }
       passed(ip)
@@ -385,8 +387,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const wrong = since("action = 'login.failed'")
       // Somebody who knows the password. The last minutes are left out, since that was probably a typing mistake just now.
       const stopped = since(`action = 'login.stopped' AND at < ${Date.now() - 5 * 60000}`)
-      audit('You', via === 'password' ? 'login' : `login.${via}`)
-      return { session: startSession(via), wrong, stopped, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
+      audit('You', via === 'password' ? 'login' : `login.${via}`, [], from)
+      return { session: startSession(via, from), wrong, stopped, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
     }
 
     // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
@@ -538,8 +540,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
 
     if (route === 'GET /audit')
-      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
-        .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids) }))
+      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string; device: string | null }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
+        .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids), device: r.device ?? undefined }))
 
     // Quarter-hour buckets, so the browser can group them by day in any time zone.
     if (route === 'GET /audit/counts')
@@ -610,6 +612,17 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const { version } = await readJson(req, SMALL)
       db.run('UPDATE vault SET terms = ?, terms_at = ?', termsOf(version), Date.now())
       audit('You', 'terms.accepted')
+      return { ok: true }
+    }
+    if (route === 'GET /sessions')
+      return db.all<{ id: string; expires: number; via: SignedIn['via']; started: number; device: string | null }>('SELECT * FROM sessions WHERE expires > ? ORDER BY expires DESC', Date.now()).map((s): SignedIn => ({
+        id: s.id, device: s.device, via: s.via, since: s.started, here: s.id === a.sessionId,
+        // Good to five minutes, because it is not written more often.
+        lastUsedAt: s.id === a.sessionId ? Date.now() : Math.max(s.started, s.expires - SESSION_IDLE),
+      }))
+    if (route === 'POST /sessions/end') {
+      const { id } = await readJson(req, SMALL)
+      if (typeof id === 'string' && db.run('DELETE FROM sessions WHERE id = ?', id)) audit('You', 'session.ended')
       return { ok: true }
     }
     if (route === 'DELETE /sessions') {

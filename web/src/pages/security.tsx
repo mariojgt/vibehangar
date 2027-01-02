@@ -1,15 +1,15 @@
-import { ArrowUpRight, Check, ClipboardCopy, KeyRound, OctagonAlert, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, Check, ClipboardCopy, KeyRound, Monitor, OctagonAlert, ShieldCheck, Smartphone, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
-import type { SecondStep, TokenInfo } from '../../../shared/api.ts'
+import type { SecondStep, SignedIn, TokenInfo } from '../../../shared/api.ts'
 import { allLeaks } from '../../../shared/leaks.ts'
 import { LEVELS, liveAlerts, liveRows } from '../../../shared/live.ts'
 import { safeUrl, type AlertLevel, type Data } from '../../../shared/model.ts'
 import { keyReview } from '../../../shared/report.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { Leaks } from '../leaks.tsx'
-import { loadCounts, useLastBackup, useLive } from '../log.tsx'
-import { getVault, go, useData } from '../store.ts'
-import { ago, Button, Card, copy, cx, Empty, Page, Segmented } from '../ui.tsx'
+import { loadCounts, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { act, getVault, go, useData } from '../store.ts'
+import { ago, Button, Card, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 
 type Alert = ReturnType<typeof liveAlerts>[number]
@@ -92,7 +92,7 @@ export function SecurityPage() {
         )}
       </Card>
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card title="Keys to replace" flush><KeyRows d={d} keys={keys} /></Card>
+        <div className="grid gap-5"><Card title="Keys to replace" flush><KeyRows d={d} keys={keys} /></Card><SignedInNow /></div>
         <Card title="This vault" flush>
           <ul>{checks.map(([ok, title, text, to]) => (
             <li key={title}><a href={`#/${to}`} className="flex gap-3 px-5 py-3 transition-colors hover:bg-ink/4"><span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', ok ? 'bg-good-soft text-good' : 'bg-warn-soft text-warn')}>{ok ? <Check size={16} strokeWidth={2.4} aria-label="Fine" /> : <TriangleAlert size={16} aria-label="Look at this" />}</span><span className="min-w-0"><span className="block font-medium">{title}</span><span className="block text-[0.92rem] text-ink2">{text}</span></span></a></li>
@@ -100,6 +100,29 @@ export function SecurityPage() {
         </Card>
       </div>
     </Page>
+  )
+}
+
+const VIA = { password: 'with the password', passkey: 'with a passkey', recovery: 'with the recovery key' }
+
+/** Every browser that can read the vault at this moment. */
+function SignedInNow() {
+  const [list, reload] = useLoad(() => getVault().api.json<SignedIn[]>('GET', '/sessions'))
+  const end = async (s: SignedIn) => (await act((v) => v.api.json('POST', '/sessions/end', { id: s.id }), 'Signed out')) && reload()
+  return (
+    <Card title="Signed in now" flush>
+      <ul>{list?.map((s) => {
+        const Icon = /iPhone|iPad|Android/.test(s.device ?? '') ? Smartphone : Monitor
+        return (
+          <li key={s.id} className="flex items-center gap-3 px-5 py-2.5">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><Icon size={16} aria-hidden /></span>
+            <p className="min-w-0 flex-1"><span className="font-medium">{s.device ?? 'A browser'}</span>{s.here && <> <Tag tone="good">This one</Tag></>}<span className="block text-[0.92rem] text-ink2">Signed in {ago(s.since)} {VIA[s.via]}{!s.here && `, last used ${ago(s.lastUsedAt)}`}</span></p>
+            {!s.here && <ConfirmButton small label="Sign out" question={`${s.device ?? 'That browser'} then needs the password again.`} onConfirm={() => void end(s)} />}
+          </li>
+        )
+      })}</ul>
+      <p className="px-5 pt-1.5 pb-4 text-[0.92rem] text-ink2">You do not know one of these? Somebody may have your password. <a href="#/settings" className="underline underline-offset-3">Change it now</a>, which signs out everybody else.</p>
+    </Card>
   )
 }
 

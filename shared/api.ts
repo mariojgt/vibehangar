@@ -61,6 +61,16 @@ export interface PasskeyInfo {
   createdAt: number
   lastUsedAt: number | null
 }
+/** A browser that is signed in. */
+export interface SignedIn {
+  id: string
+  device: string | null
+  via: 'password' | 'recovery' | 'passkey'
+  since: number
+  lastUsedAt: number
+  /** The one that asks. */
+  here: boolean
+}
 /** The code from a phone that is asked for next to the password. */
 export interface SecondStep {
   on: boolean
@@ -80,6 +90,8 @@ export interface AuditEntry {
   actor: string
   action: string
   recordIds: string[]
+  /** For a sign-in: what kind of browser it was, such as "Chrome on Mac". */
+  device?: string
 }
 /** How many items one actor touched with one action, in a quarter of an hour. */
 export interface AuditCount {

@@ -39,7 +39,7 @@ export function useLastBackup(): number | null | undefined {
 const ACTIONS: Record<string, [text: string, icon: LucideIcon]> = {
   'vault.created': ['created the vault', LockKeyhole], login: ['signed in', LogIn], 'login.recovery': ['signed in with the recovery key', LogIn], 'login.passkey': ['signed in with a passkey', LogIn], 'login.failed': ['tried a wrong password', ShieldAlert], 'login.stopped': ['had the right password, but not the code', ShieldAlert], 'second.on': ['turned on the code from the phone', Smartphone], 'second.off': ['turned off the code from the phone', Smartphone],
   'record.created': ['added', Plus], 'record.updated': ['changed', Pencil], 'record.deleted': ['deleted', Trash2], 'record.restored': ['restored', RotateCcw], 'live.refreshed': ['refreshed', RefreshCw], 'secret.read': ['read the value of', KeyRound], 'file.read': ['downloaded', Download],
-  'token.created': ['created a token', Plug], 'token.revoked': ['revoked a token', Plug], 'token.paused': ['turned off a token', PowerOff], 'token.resumed': ['turned on a token', Power], 'ai.on': ['turned on AI access', Power], 'ai.off': ['turned off AI access', PowerOff], 'password.changed': ['changed the password', LockKeyhole], 'terms.accepted': ['accepted the terms', FileCheck2], 'sessions.ended': ['locked all other devices', LockKeyhole], 'recovery.changed': ['replaced the recovery key', LockKeyhole], 'passkey.added': ['added a passkey', Fingerprint], 'passkey.removed': ['removed a passkey', Fingerprint], 'keys.changed': ['gave the vault new encryption keys', KeyRound],
+  'token.created': ['created a token', Plug], 'token.revoked': ['revoked a token', Plug], 'token.paused': ['turned off a token', PowerOff], 'token.resumed': ['turned on a token', Power], 'ai.on': ['turned on AI access', Power], 'ai.off': ['turned off AI access', PowerOff], 'password.changed': ['changed the password', LockKeyhole], 'terms.accepted': ['accepted the terms', FileCheck2], 'sessions.ended': ['locked all other devices', LockKeyhole], 'session.ended': ['signed out another browser', LockKeyhole], 'recovery.changed': ['replaced the recovery key', LockKeyhole], 'passkey.added': ['added a passkey', Fingerprint], 'passkey.removed': ['removed a passkey', Fingerprint], 'keys.changed': ['gave the vault new encryption keys', KeyRound],
   'backup.downloaded': ['downloaded a backup', Archive], 'backup.restored': ['restored a backup', Archive], 'history.cleared': ['emptied the trash and history', Trash2],
 }
 export const isChange = (action: string) => action.startsWith('record.')
@@ -69,11 +69,11 @@ export function LogList({ entries, gone }: { entries: AuditEntry[]; gone?: Map<s
       <h3 className="px-5 pt-3 pb-1 text-[0.9rem] font-medium text-ink2">{dayTitle(day)}</h3>
       <ul>{list.map((l) => {
         const [text, Icon] = ACTIONS[l.action] ?? [l.action, Pencil]
-        const failed = l.action === 'login.failed'
+        const failed = l.action === 'login.failed' || l.action === 'login.stopped'
         return (
           <li key={l.id} className="flex items-start gap-3 px-5 py-1.5">
             <span className={cx('mt-px grid size-6 shrink-0 place-items-center rounded-md', failed ? 'bg-danger-soft text-danger' : isTool(l.actor) ? 'bg-soft text-accent-ink' : 'bg-ink/6 text-ink2')}><Icon size={14} /></span>
-            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="font-semibold">{l.actor}</strong> <span className={failed ? 'text-danger' : ''}>{text}</span>{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l.recordIds)}</span></>}</p>
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="font-semibold">{l.actor}</strong> <span className={failed ? 'text-danger' : ''}>{text}</span>{l.device && <span className="text-ink2">, {l.device}</span>}{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l.recordIds)}</span></>}</p>
             <time dateTime={new Date(l.at).toISOString()} title={new Date(l.at).toLocaleString()} className="shrink-0 pt-px text-[0.9rem] text-ink2 tabular-nums">{new Date(l.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
           </li>
         )
