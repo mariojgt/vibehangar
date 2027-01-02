@@ -29,7 +29,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **AI access has an off switch.** One click stops every AI tool, from any page. Turn it on for an hour and it goes off by itself.
-- **Finds your apps.** Point the scanner at a folder and it reads the stack, repository, `.env` files, services, domains and setup steps of each project.
+- **Finds your apps.** Point the scanner at a folder, even your home folder, and it finds every project in it, also a repository inside another one. It reads the stack, repository, `.env` files, services, domains and setup steps of each project.
 
 | | |
 |---|---|
