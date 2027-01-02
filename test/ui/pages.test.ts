@@ -86,6 +86,35 @@ describe('every page', { concurrency: 3 }, () => {
       assert.deepEqual(ui.problems, [])
     })
 
+  test('a phone neither zooms in on a field nor corrects what is typed there, and no browser sends it away', async () => {
+    const p = await ui.page({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+    const found = new Set<string>()
+    const check = async (where: string) => {
+      for (const x of await p.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('input:not([type=checkbox], [type=radio], [type=file], .sr-only), textarea, select')].flatMap((e) => {
+        const name = e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? e.placeholder
+        const literal = e.matches('select, [type=date], [type=number]') || (!e.spellcheck && (e.matches('textarea:not(.font-mono)') || (e.getAttribute('autocorrect') === 'off' && e.getAttribute('autocapitalize') === 'none')))
+        return [...(parseFloat(getComputedStyle(e).fontSize) < 16 ? [`${name}: small text`] : []), ...(literal ? [] : [`${name}: may be corrected`])]
+      }))) found.add(`${where}, ${x}`)
+    }
+    await p.goto(url)
+    await p.getByLabel('Master password').waitFor()
+    await check('unlock')
+    await unlock(p, url)
+    for (const page of ['/apps', '/keys', '/needs', '/tools', '/accounts', '/connect', '/settings', '/apps/tidewatch/tasks']) {
+      await open(p, page)
+      await check(page)
+    }
+    for (const [page, button] of [['/apps/tidewatch/map', 'Edit'], ['/apps/tidewatch/needs', 'Add 3 missing keys'], ['/apps/tidewatch/variables', 'Paste'], ['/apps/tidewatch/variables', 'Add variable'], ['/services', 'Add service'], ['/domains', 'Add domain']] as const) {
+      await open(p, page)
+      await p.locator('main').getByRole('button', { name: button, exact: true }).first().click()
+      await p.getByRole('dialog').waitFor()
+      await check(`${page}, ${button}`)
+      await p.keyboard.press('Escape')
+      await p.getByRole('dialog').waitFor({ state: 'detached' })
+    }
+    assert.deepEqual([...found], [])
+  })
+
   // Takes away what iOS 16.4 does not have. The newest functions are in the browser of whoever builds this, but not in everybody's.
   test('every page works in the browser of an older phone', async () => {
     const p = await ui.page({ viewport: { width: 390, height: 800 }, hasTouch: true })

@@ -36,7 +36,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
         {isOwnCopy && <p className="mt-6 text-[0.95rem] text-ink2">This page comes from your own copy of the code. Your vault stays at <span className="break-words text-ink">{ADDRESS.replace(/^https?:\/\//, '')}</span>, which only gets encrypted data from it.</p>}
-        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab />{isShared(hosted) && <> <TermsLink newTab to="privacy">Privacy</TermsLink></>} <TermsLink newTab to="help">Help</TermsLink></p>
+        <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <span className="mt-1.5 flex flex-wrap gap-x-4"><TermsLink newTab />{isShared(hosted) && <TermsLink newTab to="privacy">Privacy</TermsLink>}<TermsLink newTab to="help">Help</TermsLink></span></p>
       </div>
       </div>
       <Suspense fallback={<div data-theme="dark" className="board dots hidden lg:block" />}><PatchArt /></Suspense>

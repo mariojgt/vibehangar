@@ -11,7 +11,7 @@ import { create, edit } from '../editor.tsx'
 import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { act, go, toast, useData } from '../store.ts'
 import { FirstSteps } from '../first.tsx'
-import { ago, Button, Card, CodeBlock, CopyButton, cx, Dialog, Empty, Ext, Field, IconButton, Input, Page, PasswordInput, Select, Tag, Textarea } from '../ui.tsx'
+import { ago, Button, Card, CodeBlock, CopyButton, cx, Dialog, Empty, Ext, Field, IconButton, Input, LITERAL, Page, PasswordInput, Select, Tag, Textarea } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 
 /** One socket for each thing an app needs: filled when it is there, open when it is missing. */
@@ -273,7 +273,7 @@ function FillKeys({ app, d, keys, onClose }: { app: Rec<App>; d: Data; keys: str
         {list.length ? list.map((k) => {
           const p = providerForKey(k)
           const url = safeUrl(keyPage(p))
-          const box = { value: values[k] ?? '', autoComplete: 'off', spellCheck: false, className: 'font-mono text-[0.9rem]' }
+          const box = { ...LITERAL, value: values[k] ?? '', className: 'font-mono text-[0.9rem]' }
           return (
             <div key={k} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2">
               <Field label={k}>{LONG.test(k) ? <Textarea rows={3} {...box} onChange={(e) => set(k, e.target.value)} /> : <PasswordInput {...box} onChange={(e) => set(k, e.target.value)} />}</Field>

@@ -7,7 +7,7 @@ import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf, version, type El
 import { plural } from '../../shared/text.ts'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { act, useData } from './store.ts'
-import { Button, CodeBlock, CopyButton, Dialog, Ext, Field, IconButton, LastDay, Segmented, Textarea, useBusy } from './ui.tsx'
+import { Button, CodeBlock, CopyButton, Dialog, Ext, Field, IconButton, LastDay, LITERAL, Segmented, Textarea, useBusy } from './ui.tsx'
 
 let target: string | null = null
 const subs = new Set<() => void>()
@@ -73,7 +73,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
         {issuer.url && <Ext href={issuer.url} className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg bg-surface px-3.5 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><ExternalLink size={16} />Open {issuer.at ?? issuer.name}</Ext>}
       </Step>
       <Step n={2} title="Paste it here">
-        <Field label="New value"><Textarea value={value} onChange={(e) => (setValue(e.target.value), onTyped(!!e.target.value))} required rows={3} autoComplete="off" className="font-mono text-[0.88rem] break-all" /></Field>
+        <Field label="New value"><Textarea value={value} onChange={(e) => (setValue(e.target.value), onTyped(!!e.target.value))} required rows={3} {...LITERAL} className="font-mono text-[0.88rem] break-all" /></Field>
         <LastDay className="mt-4" value={end} onChange={setEnd} from={value} />
       </Step>
       {moved && <div role="alert" className="rounded-xl bg-warn-soft p-4 text-warn"><p className="font-semibold">{key.key} got another value while this window was open</p><p className="mt-0.5 mb-3">Somebody, or one of your AI tools, may have replaced it already. Look at the activity log before you save over it.</p><Button small onClick={() => setOpened(look())}>Replace it anyway</Button></div>}

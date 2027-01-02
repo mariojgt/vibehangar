@@ -16,7 +16,7 @@ import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
 import { ProviderInput } from './picker.tsx'
 import { replaceKey } from './replace.tsx'
 import { act, getVault, go, message, toast, useData } from './store.ts'
-import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle, useBusy } from './ui.tsx'
+import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, LITERAL, Select, Textarea, Toggle, useBusy } from './ui.tsx'
 
 export type Editable = App | Environment | Service | Domain | Task
 type Target = { id?: string; draft: Editable; after?: (id: string) => void }
@@ -200,7 +200,7 @@ function AppFields({ d, patch }: P<App>) {
         <Field label="App Store number" hint="The digits after “id” in the address of the store page."><Input value={d.phones?.ios?.appleId ?? ''} onChange={(e) => phone('ios', { appleId: e.target.value.replace(/\D/g, '') })} inputMode="numeric" /></Field>
       </Section>
       <Section title="Know-how">
-        <Field label="How to set it up" hint="Markdown. Write it for someone starting on a new machine."><Textarea value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={8} className="font-mono text-[0.87rem]" /></Field>
+        <Field label="How to set it up" hint="Markdown. Write it for someone starting on a new machine."><Textarea {...LITERAL} value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={8} className="font-mono text-[0.87rem]" /></Field>
         <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} /></Field>
       </Section>
     </>
@@ -238,7 +238,7 @@ function EnvironmentFields({ d, patch, data }: P<Environment> & { data: Data }) 
         <Field label="Region"><Input value={d.region ?? ''} onChange={(e) => patch({ region: e.target.value })} placeholder="eu-west-1" /></Field>
       </Row>
       <Field label=".env file" hint="Path inside the app folder, used when AI tools write the file."><Input value={d.envFile ?? ''} onChange={(e) => patch({ envFile: e.target.value })} className="font-mono text-[0.9rem]" placeholder=".env.production" /></Field>
-      <Field label="How to deploy" hint="Markdown"><Textarea value={d.deploy ?? ''} onChange={(e) => patch({ deploy: e.target.value })} rows={4} className="font-mono text-[0.87rem]" /></Field>
+      <Field label="How to deploy" hint="Markdown"><Textarea {...LITERAL} value={d.deploy ?? ''} onChange={(e) => patch({ deploy: e.target.value })} rows={4} className="font-mono text-[0.87rem]" /></Field>
       <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
     </>
   )
@@ -321,7 +321,7 @@ function ServiceFields({ d, patch, data, isNew }: P<Service> & { data: Data; isN
         </Row>
       </Section>
       <Section title="Know-how">
-        <Field label="How to set it up" hint="Markdown"><Textarea value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={4} /></Field>
+        <Field label="How to set it up" hint="Markdown"><Textarea {...LITERAL} value={d.setup ?? ''} onChange={(e) => patch({ setup: e.target.value })} rows={4} /></Field>
         <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
       </Section>
     </>
