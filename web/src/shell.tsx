@@ -23,7 +23,7 @@ import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { closeReplace, Replace } from './replace.tsx'
 import { SearchBox, type PageLink } from './search.tsx'
 import { Legal, NewTerms } from './terms.tsx'
-import { Button, cx, IconButton, Page } from './ui.tsx'
+import { Button, Crash, cx, IconButton, Page } from './ui.tsx'
 
 const NAV: PageLink[] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['tools', 'AI tools', Sparkles], ['domains', 'Domains', Globe],
@@ -137,7 +137,7 @@ export default function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged />{route[0] !== 'settings' && <RecoveryUnsaved />}<NewTerms />{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged />{route[0] !== 'settings' && <RecoveryUnsaved />}<NewTerms /><Crash page={route.join('/')}>{view(route)}</Crash></main>
       <Editor />
       <Replace />
       <SearchBox open={search} onClose={() => setSearch(false)} pages={PAGES} />

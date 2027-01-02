@@ -14,7 +14,7 @@ const cents = (n: number) => Math.round(n * 100) / 100
 /** One measure, one hue: bars from a shared baseline with the value at the tip. */
 function Bars({ rows, currency }: { rows: { key: string; name: string; value: number; icon?: ReactNode; onClick?: () => void }[]; currency: string }) {
   const max = Math.max(...rows.map((r) => r.value), 0.01)
-  const total = rows.reduce((n, r) => n + r.value, 0)
+  const total = rows.reduce((n, r) => n + Math.max(0, r.value), 0)
   return (
     <ul className="space-y-0.5">
       {rows.map((r) => (
@@ -26,7 +26,7 @@ function Bars({ rows, currency }: { rows: { key: string; name: string; value: nu
               <span className="text-[0.92rem] whitespace-nowrap tabular-nums">{money(cents(r.value), currency, true)}</span>
             </span>
             <span role="tooltip" className="pointer-events-none absolute -top-8 left-1/2 z-10 -translate-x-1/2 rounded-lg bg-ink px-2.5 py-1 text-[0.85rem] whitespace-nowrap text-surface opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-              {r.name}: {Math.round((r.value / total) * 100)}% of the total, {money(cents(r.value * 12), currency)} a year
+              {r.name}: {r.value > 0 && `${Math.round((r.value / total) * 100)}% of the total, `}{money(cents(r.value * 12), currency)} a year
             </span>
           </button>
         </li>
@@ -41,8 +41,9 @@ const monthName = (m: string, month: 'short' | 'long') => new Date(`${m}-01T00:0
 export function YearChart({ d }: { d: Data }) {
   const { months, undated } = yearAhead(d)
   const cur = d.settings.currency
-  const max = Math.max(...months.map((m) => m.total), 0.01)
-  const pct = (n: number) => `${(n / max) * 100}%`
+  // A credit has no height, and must not make the other bars taller than the chart.
+  const max = Math.max(...months.flatMap((m) => [m.total, m.recurring, m.total - m.recurring]), 0.01)
+  const pct = (n: number) => `${Math.max(0, n / max) * 100}%`
   return (
     <div className="pt-1">
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[0.92rem] text-ink2">
@@ -53,7 +54,7 @@ export function YearChart({ d }: { d: Data }) {
         {months.map((m, i) => (
           <li key={m.month} tabIndex={0} aria-label={`${monthName(m.month, 'long')}: ${money(cents(m.total), cur)}${m.renewals.length ? `, including ${m.renewals.map((r) => `${r.name} ${money(cents(r.amount), cur)}`).join(', ')}` : ''}`} className="group relative flex min-w-0 flex-1 flex-col justify-end rounded-t-lg transition-colors hover:bg-ink/4">
             {m.renewals.length > 0 && <span aria-hidden className="mb-1 flex justify-center text-[0.82rem] font-medium whitespace-nowrap tabular-nums">{money(Math.round(m.total), cur)}</span>}
-            {m.renewals.length > 0 && <span className="mx-auto mb-0.5 w-full max-w-14 shrink-0 rounded-t-[4px] bg-series2" style={{ height: `calc(${pct(m.total - m.recurring)} - 2px)`, minHeight: 2 }} />}
+            {m.renewals.length > 0 && <span className="mx-auto mb-0.5 w-full max-w-14 shrink-0 rounded-t-[4px] bg-series2" style={{ height: `max(2px, calc(${pct(m.total - m.recurring)} - 2px))` }} />}
             {m.recurring > 0 && <span className={cx('mx-auto w-full max-w-14 shrink-0 bg-series', !m.renewals.length && 'rounded-t-[4px]')} style={{ height: pct(m.recurring) }} />}
             <span role="tooltip" className={cx('pointer-events-none absolute bottom-[calc(100%+1.6rem)] z-10 w-max max-w-[260px] rounded-xl bg-ink px-3 py-2 text-[0.87rem] text-surface opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100', i < 3 ? 'left-0' : i > 8 ? 'right-0' : 'left-1/2 -translate-x-1/2')}>
               <span className="flex justify-between gap-5 font-semibold"><span>{monthName(m.month, 'long')}</span><span className="tabular-nums">{money(cents(m.total), cur)}</span></span>

@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import type { Page } from 'playwright-core'
+import type { App, Service } from '../../shared/model.ts'
+import { demo, open, startUi, unlock, type Ui } from './browser.ts'
+
+let ui: Ui
+let p: Page
+let url: string
+let vault: Awaited<ReturnType<typeof demo>>['vault']
+before(async () => {
+  ui = await startUi()
+  ;({ url, vault } = await demo(ui))
+  p = await ui.page()
+})
+after(() => ui.stop())
+/** As when someone comes back to the window. */
+const look = () => p.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+test('an app that got more money back than it costs does not break the dashboard', async () => {
+  const app = vault.data.apps.find((a) => a.slug === 'pingboard')!
+  await vault.create({ kind: 'service', name: 'Refunds', provider: 'aws', category: 'hosting', appIds: [app.id], cost: { amount: -900, currency: 'USD', interval: 'usage' } } as Service)
+  await unlock(p, url)
+  await p.getByRole('region', { name: 'Where the money goes' }).getByRole('button', { name: /^Supabase/ }).waitFor()
+  await open(p, '/costs')
+  await p.getByText('Refunds').first().waitFor()
+  await open(p, '/apps/pingboard')
+  await p.getByRole('heading', { name: /Pingboard/ }).waitFor()
+  assert.deepEqual(ui.problems, [])
+})
+
+test('the chart survives when what the pointer is on goes away', async () => {
+  const id = await vault.create({ kind: 'service', name: 'Gone soon', provider: 'render', category: 'hosting', appIds: [vault.data.apps[0]!.id], cost: { amount: 400, currency: 'USD', interval: 'month' } } as Service)
+  await open(p, '/')
+  await look()
+  const flow = p.getByRole('region', { name: 'Where the money goes' })
+  await flow.getByRole('button', { name: /^Gone soon/ }).hover()
+  await flow.getByText('Gone soon: $400 across 1 app').waitFor()
+  await vault.commit([{ remove: id }])
+  await look()
+  await flow.getByText('Gone soon').first().waitFor({ state: 'hidden' })
+  await p.mouse.move(0, 0)
+  await flow.getByText(/ each month$/).waitFor()
+  assert.deepEqual(ui.problems, [])
+})
+
+test('setup steps with unusual line breaks are shown', async () => {
+  const app = vault.data.apps.find((a) => a.slug === 'panela')!
+  await vault.patch<App>(app.id, { setup: '# Setup\u2028Steps\u2029\u2029## \n\nInstall it\r- one\r- two' })
+  await look()
+  await open(p, '/apps/panela/setup')
+  await p.getByRole('heading', { name: 'Setup', exact: true }).waitFor()
+  await p.getByText('Steps').first().waitFor()
+  await p.getByRole('listitem').filter({ hasText: /^two$/ }).waitFor()
+})
+
+test('a page that breaks leaves the others alone', async () => {
+  const start = ui.problems.length
+  await open(p, '/services')
+  await p.evaluate(() => {
+    const w = window as unknown as { sort: typeof Array.prototype.sort }
+    w.sort = Array.prototype.sort
+    Array.prototype.sort = () => { throw new Error('made up') }
+  })
+  await p.evaluate(() => void (location.hash = '#/keys'))
+  await p.getByRole('heading', { name: 'This page stopped working' }).waitFor()
+  await p.getByText('the other pages still work. The browser reported: made up').waitFor()
+  await p.evaluate(() => void (Array.prototype.sort = (window as unknown as { sort: typeof Array.prototype.sort }).sort))
+  await p.getByRole('button', { name: 'Try again' }).click()
+  await p.getByLabel('Find a key, file or login').waitFor()
+  assert.ok(ui.problems.splice(start).every((x) => /made up|Crash|error/i.test(x)))
+})
