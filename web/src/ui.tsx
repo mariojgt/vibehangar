@@ -68,8 +68,10 @@ export function Field({ label, hint, error, children, className }: { label: stri
   )
 }
 const control = 'w-full rounded-lg bg-surface px-3 text-ink shadow-card transition-shadow placeholder:text-ink3/80 hover:shadow-card-hover focus:outline-2 focus:outline-offset-0 focus:outline-accent-ink dark:bg-sunken'
+/** For what has to stay as it is typed, such as names and keys: a phone may not correct it, and no browser may send it away to check the spelling. */
+export const LITERAL = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input id={useContext(LabelId)} autoComplete="off" spellCheck={false} className={cx(control, 'h-10', className)} {...p} />
+  return <input id={useContext(LabelId)} {...LITERAL} className={cx(control, 'h-10', className)} {...p} />
 }
 /** The last day a key or a file works. What the value says about itself counts. */
 export function LastDay({ value, onChange, from = '', className }: { value: string; onChange: (day: string) => void; from?: string; className?: string }) {

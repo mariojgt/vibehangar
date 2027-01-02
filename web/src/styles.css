@@ -176,6 +176,15 @@ dialog[open]::backdrop { opacity: 1; }
 .lane { background: var(--brand); animation: lane 0.75s cubic-bezier(0.3, 0, 0.1, 1) backwards; }
 @keyframes spark { from { transform: translateX(-100%); } }
 .spark { background: linear-gradient(90deg, transparent calc(100% - 46px), rgb(255 255 255 / 0.85)); animation: spark 7s linear infinite; }
+/* Safari on a phone zooms into the page when the text of a field is smaller than this, and stays there. In no layer, so that it counts more than the size of each field. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { animation: none !important; transition-duration: 0.01ms !important; }
   .stream, .pulse, .spark { display: none; }

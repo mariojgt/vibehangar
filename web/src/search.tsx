@@ -9,7 +9,7 @@ import { renderDotenv } from '../../shared/ops.ts'
 import { create, edit } from './editor.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { act, editor, go, useData } from './store.ts'
-import { copy, cx, Dialog } from './ui.tsx'
+import { copy, cx, Dialog, LITERAL } from './ui.tsx'
 
 export type PageLink = [path: string, label: string, icon: LucideIcon]
 
@@ -78,6 +78,7 @@ function SearchPanel({ onClose, pages: menu }: { onClose: () => void; pages: Pag
   return (
     <>
       <input
+        {...LITERAL}
         autoFocus
         aria-label="Find a key, login, file, domain, service or app"
         placeholder="Where is my…  key, login, file, domain, app"

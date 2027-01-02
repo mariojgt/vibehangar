@@ -24,7 +24,7 @@ import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
 import { ActionsCards, HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
-import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
+import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, LITERAL, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
@@ -486,7 +486,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
       <div className="space-y-4">
         <Field label="Name"><Input value={key} onChange={(e) => setKey(e.target.value.trim())} autoFocus={!cur} className="font-mono text-[0.9rem]" placeholder="STRIPE_SECRET_KEY" /></Field>
         <Field label="Value">
-          <Textarea value={value ?? ''} onChange={(e) => change(opened === undefined && !e.target.value ? null : e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
+          <Textarea {...LITERAL} value={value ?? ''} onChange={(e) => change(opened === undefined && !e.target.value ? null : e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
         </Field>
         <div className="-mt-2 flex flex-wrap gap-1">
         {cur?.hasSecret && (value === null || looking) && <Button small look="quiet" icon={looking ? EyeOff : Eye} onClick={looking ? hide : show}>{looking ? 'Hide value' : 'Show value'}</Button>}
@@ -535,7 +535,7 @@ function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Enviro
   return (
     <Dialog kind="modal" className="wide" open={open} typed={() => !!text.trim()} onClose={onClose} title={`Paste into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${plural(pairs.length, 'variable')} found${found.as ? `, read as ${found.as}` : ''}` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!fine} busy={busy} onClick={() => void run(save)}>Save {pairs.length === 1 ? 'variable' : 'variables'}</Button></>}>
       <p className="mb-2 text-[0.95rem] text-ink2">A .env file, JSON, YAML, a table, the output of a host's tool, or just one key. You can also drop a file here.</p>
-      <Textarea aria-label="Names and values" value={text} onChange={(e) => write(e.target.value)} rows={pairs.length || found.parts ? 7 : 11} autoFocus spellCheck={false} autoComplete="off" className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
+      <Textarea aria-label="Names and values" value={text} onChange={(e) => write(e.target.value)} rows={pairs.length || found.parts ? 7 : 11} autoFocus {...LITERAL} className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
         const f = e.dataTransfer.files[0]
         if (f) (e.preventDefault(), void f.text().then(write))
       }} />
