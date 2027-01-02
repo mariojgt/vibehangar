@@ -1,4 +1,4 @@
-import { safeUrl, type Category } from './model.ts'
+import { parseUrl, safeUrl, type Category } from './model.ts'
 
 export interface Provider {
   id: string
@@ -528,7 +528,7 @@ const siteOf = (host: string): string => host.split('.').slice(/\.(com?|net|org|
  * somebody else may have written it, so it has to be seen. It can well be right, as with a server of your own.
  */
 export function otherHost(url: string | undefined, provider: string | undefined): string | undefined {
-  const at = URL.parse(safeUrl(url) ?? '')?.hostname
-  const own = URL.parse(PROVIDER.get(provider ?? '')?.dashboard ?? '')?.hostname
+  const at = parseUrl(safeUrl(url))?.hostname
+  const own = parseUrl(PROVIDER.get(provider ?? '')?.dashboard)?.hostname
   return !at || (own && (at === siteOf(own) || at.endsWith(`.${siteOf(own)}`))) ? undefined : at
 }

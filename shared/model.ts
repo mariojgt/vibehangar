@@ -375,15 +375,20 @@ export function slugify(s: string, none = 'app'): string {
   return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || none
 }
 
-/** Only these schemes may become links: a stored `javascript:` URL must never be clickable. */
-export function safeUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined
+/** URL.parse, which phones from before 2024 do not have. */
+export function parseUrl(url: string | undefined): URL | undefined {
   try {
-    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[^/]+:\d+/.test(url) ? url : `https://${url}`)
-    return ['http:', 'https:', 'mailto:'].includes(u.protocol) ? u.href : undefined
+    return url ? new URL(url) : undefined
   } catch {
     return undefined
   }
+}
+
+/** Only these schemes may become links: a stored `javascript:` URL must never be clickable. */
+export function safeUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  const u = parseUrl(/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[^/]+:\d+/.test(url) ? url : `https://${url}`)
+  return u && ['http:', 'https:', 'mailto:'].includes(u.protocol) ? u.href : undefined
 }
 
 /** Turns git remotes such as git@github.com:me/app.git into a clean web URL, dropping credentials. */
