@@ -65,6 +65,7 @@ export function lock(): void {
   const v = vault
   vault = null
   toasts = []
+  openDialogs.clear()
   for (const d of document.querySelectorAll('dialog')) d.close()
   emit()
   if (v) void v.api.json('POST', '/logout').catch(() => {})
@@ -165,8 +166,30 @@ const readRoute = () => {
     return []
   }
 }
+/** Forms and questions on top of the page. Before the page behind one changes, it gets to ask about what was typed in it. */
+export interface Open {
+  state: () => 'free' | 'typed' | 'stays'
+  /** Asks whether to throw away what was typed, and if so does what comes next. */
+  ask: (then: () => void) => void
+  close: () => void
+}
+export const openDialogs = new Set<Open>()
+addEventListener('beforeunload', (e) => {
+  if ([...openDialogs].some((x) => x.state() !== 'free')) e.preventDefault()
+})
+
 let route = readRoute()
+let address = location.hash
 addEventListener('hashchange', () => {
+  const holds = [...openDialogs].find((x) => x.state() !== 'free')
+  if (holds) {
+    const to = location.hash
+    history.pushState(null, '', address || '#/')
+    if (holds.state() === 'typed') holds.ask(() => (location.hash = to))
+    return
+  }
+  for (const x of openDialogs) x.close()
+  address = location.hash
   route = readRoute()
   emit()
   document.querySelector('main')?.scrollTo(0, 0)

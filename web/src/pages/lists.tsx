@@ -41,7 +41,7 @@ export function AppsPage() {
       ) : (
         <>
           <Segmented label="Status" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All', count: d.apps.filter((a) => a.status !== 'archived').length }, ...APP_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, count: d.apps.filter((a) => a.status === s).length })).filter((o) => o.count)]} />
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.map((a) => {
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.map((a) => {
             const services = d.services.filter((s) => s.appIds.includes(a.id))
             const site = d.domains.find((x) => x.appIds.includes(a.id))?.name ?? d.environments.find((e) => e.appId === a.id && e.type === 'production')?.url?.replace(/^https?:\/\//, '')
             const monthly = appMonthly(report, a.id)

@@ -316,20 +316,26 @@ function Compare({ envs, d }: { envs: Rec<Environment>[]; d: Data }) {
 function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> | 'new' | null; env: Rec<Environment>; app: Rec<App>; d: Data; onClose: () => void }) {
   const cur = target && target !== 'new' ? target : null
   const [key, setKey] = useState(cur?.key ?? '')
-  const [value, setValue] = useState<string | null>(cur ? null : '')
+  // Nothing until it is shown or typed over, so that opening the form does not put a key on the screen.
+  const [value, setValue] = useState<string | null>(cur?.hasSecret ? null : '')
   const [serviceId, setServiceId] = useState(cur?.serviceId ?? '')
   const [note, setNote] = useState(cur?.note ?? '')
   const [error, setError] = useState<string | null>(null)
-  const [opened, setOpened] = useState('')
+  const [opened, setOpened] = useState<string | undefined>(cur?.hasSecret ? undefined : '')
   const [accept, setAccept] = useState<string[]>([])
   const [busy, run] = useBusy()
   const services = d.services.filter((s) => s.appIds.includes(app.id) || s.id === serviceId)
   const guess = !cur && !serviceId ? providerForKey(key) : undefined
 
+  const show = () => void getVault().readSecrets([cur!.id]).then((m) => (setOpened(m.get(cur!.id) ?? ''), setValue(m.get(cur!.id) ?? '')), (e: unknown) => setError(message(e)))
+  const hide = () => (setOpened(undefined), setValue(null))
+  const looking = !!cur?.hasSecret && opened !== undefined && value === opened
   useEffect(() => {
-    if (!cur) return
-    getVault().readSecrets([cur.id]).then((m) => (setOpened(m.get(cur.id) ?? ''), setValue(m.get(cur.id) ?? '')), (e: unknown) => setError(message(e)))
-  }, [cur?.id])
+    if (!looking) return
+    const t = setTimeout(hide, 2 * 60000)
+    return () => clearTimeout(t)
+  }, [looking])
+  const typed = () => key !== (cur?.key ?? '') || note !== (cur?.note ?? '') || serviceId !== (cur?.serviceId ?? '') || (value !== null && value !== (opened ?? ''))
 
   const save = async () => {
     if (!VARIABLE_NAME.test(key)) return setError('Use letters, numbers and underscores for the name.')
@@ -344,7 +350,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
         await setVariables(v, env, [{ key, value: value ?? '', note: note || undefined }], { newId })
         if (serviceId) await v.patch<Secret>(variables(v.data, env.id).find((s) => s.key === key)!.id, { serviceId })
       } else {
-        await saveChanges(v, cur.id, cur, { ...cur, key, serviceId: serviceId || undefined, note: note || undefined }, { value: { before: opened, after: value ?? '' }, accept }).catch((e: unknown) => {
+        await saveChanges(v, cur.id, cur, { ...cur, key, serviceId: serviceId || undefined, note: note || undefined }, { value: value === null ? undefined : { before: opened, after: value }, accept }).catch((e: unknown) => {
           if (!(e instanceof Conflict)) throw e
           clash = e
         })
@@ -356,16 +362,19 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
     onClose()
   }
   return (
-    <Dialog kind="modal" open={!!target} onClose={onClose} title={cur ? 'Edit variable' : `Add variable to ${env.name}`} footer={<>
+    <Dialog kind="modal" open={!!target} typed={typed} onClose={onClose} title={cur ? 'Edit variable' : `Add variable to ${env.name}`} footer={<>
       {cur && <ConfirmButton label="Delete variable" question="You can restore it from the trash under Activity." onConfirm={() => void act((v) => deleteRecord(v, cur.id), 'Moved to trash').then(onClose)} icon={Trash2} />}
-      <span className="flex-1" /><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={value === null} busy={busy} onClick={() => void run(save)}>{cur ? 'Save' : 'Add variable'}</Button>
+      <span className="flex-1" /><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" busy={busy} onClick={() => void run(save)}>{cur ? 'Save' : 'Add variable'}</Button>
     </>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={key} onChange={(e) => setKey(e.target.value.trim())} autoFocus={!cur} className="font-mono text-[0.9rem]" placeholder="STRIPE_SECRET_KEY" /></Field>
         <Field label="Value">
-          <Textarea value={value ?? ''} disabled={value === null} onChange={(e) => setValue(e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" />
+          <Textarea value={value ?? ''} onChange={(e) => setValue(opened === undefined && !e.target.value ? null : e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
         </Field>
-        <Button small look="quiet" icon={WandSparkles} className="-mt-2" onClick={() => setValue(Array.from(crypto.getRandomValues(new Uint8Array(40)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join(''))}>Create a random value</Button>
+        <div className="-mt-2 flex flex-wrap gap-1">
+        {cur?.hasSecret && (value === null || looking) && <Button small look="quiet" icon={looking ? EyeOff : Eye} onClick={looking ? hide : show}>{looking ? 'Hide value' : 'Show value'}</Button>}
+        <Button small look="quiet" icon={WandSparkles} onClick={() => setValue(Array.from(crypto.getRandomValues(new Uint8Array(40)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join(''))}>Create a random value</Button>
+        </div>
         <Field label="Belongs to" hint={guess ? `Will be linked to ${guess.name}.` : undefined}><Select value={serviceId} onChange={(e) => setServiceId(e.target.value)}><option value="">{guess ? `${guess.name} (from the name)` : 'No service'}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Restricted key, read only" /></Field>
         {cur && <History id={cur.id} onRestored={onClose} />}
@@ -392,7 +401,7 @@ function PasteDialog({ open, env, onClose }: { open: boolean; env: Rec<Environme
     }
   }
   return (
-    <Dialog kind="modal" className="wide" open={open} onClose={onClose} title={`Paste .env into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${pairs.length} ${pairs.length === 1 ? 'variable' : 'variables'} found` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!pairs.length} busy={busy} onClick={() => void run(save)}>Save variables</Button></>}>
+    <Dialog kind="modal" className="wide" open={open} typed={() => !!text.trim()} onClose={onClose} title={`Paste .env into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${pairs.length} ${pairs.length === 1 ? 'variable' : 'variables'} found` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!pairs.length} busy={busy} onClick={() => void run(save)}>Save variables</Button></>}>
       <Textarea aria-label=".env content" value={text} onChange={(e) => setText(e.target.value)} rows={12} autoFocus className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
         const f = e.dataTransfer.files[0]
         if (f) (e.preventDefault(), void f.text().then(setText))

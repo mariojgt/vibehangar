@@ -3,7 +3,7 @@ import {
   createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
 import { safeUrl } from '../../shared/model.ts'
-import { toast, useToasts } from './store.ts'
+import { openDialogs, toast, useToasts, type Open } from './store.ts'
 
 export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ')
 
@@ -114,35 +114,66 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   )
 }
 
-/** With `stay` nothing closes it, not even Escape: for what is shown only once, and for work that is going on. */
-export function Dialog({ kind, open, onClose, stay, title, children, footer, className }: { kind: 'sheet' | 'modal'; open: boolean; onClose: () => void; stay?: boolean; title: string; children: ReactNode; footer?: ReactNode; className?: string }) {
+/**
+ * With `stay` nothing closes it, not even Escape: for what is shown only once, and for work that is going on.
+ * With `typed` it asks before Escape, a click beside it or another page throws away what somebody typed.
+ */
+export function Dialog({ kind, open, onClose, stay, typed, title, children, footer, className }: { kind: 'sheet' | 'modal'; open: boolean; onClose: () => void; stay?: boolean; typed?: () => boolean; title: string; children: ReactNode; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdrop = useRef(false)
+  const [then, setThen] = useState<(() => void) | null>(null)
+  const state = () => (stay ? 'stays' : typed?.() ? 'typed' : 'free')
+  const leave = () => (state() === 'free' ? onClose() : state() === 'typed' && setThen(() => () => {}))
+  const latest = useRef({ state, onClose })
+  useEffect(() => void (latest.current = { state, onClose }))
   useEffect(() => {
     const d = ref.current!
-    if (open && !d.open) d.showModal()
+    if (open && !d.open) {
+      d.showModal()
+      // Start in the first field. On a phone that would push up the keyboard, so there only the search does.
+      if (className === 'palette' || matchMedia('(pointer: fine)').matches) d.querySelector<HTMLElement>('input:not([type=checkbox], [type=radio], [disabled]), textarea:not([disabled]), select')?.focus()
+    }
     if (!open && d.open) d.close()
+    if (!open) return setThen(null)
+    const me: Open = { state: () => latest.current.state(), ask: (next) => setThen(() => next), close: () => latest.current.onClose() }
+    openDialogs.add(me)
+    return () => void openDialogs.delete(me)
   }, [open])
   return (
     <dialog
       ref={ref}
       aria-label={title}
       className={cx(kind, className)}
-      onCancel={(e) => stay && e.preventDefault()}
-      // A question inside a form also reports that it closed, and the form has to stay. Browsers let a second Escape through.
-      onClose={(e) => e.target === e.currentTarget && (stay && ref.current?.isConnected ? ref.current.showModal() : onClose())}
+      onCancel={(e) => {
+        // A question inside a form also reports here that it closed, and then the form has to stay.
+        if (e.target !== e.currentTarget || state() === 'free') return
+        e.preventDefault()
+        leave()
+      }}
+      onClose={(e) => {
+        if (e.target !== e.currentTarget || !open) return
+        if (state() === 'free' || !ref.current?.isConnected) return onClose()
+        // Browsers let a second Escape through.
+        ref.current.showModal()
+        leave()
+      }}
       onPointerDown={(e) => (pressedBackdrop.current = e.target === ref.current)}
-      onClick={(e) => !stay && pressedBackdrop.current && e.target === ref.current && onClose()}
+      onClick={(e) => pressedBackdrop.current && e.target === ref.current && leave()}
     >
       {open && (
         <div className={cx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
           <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
             <h2 className="font-display text-[1.3rem] font-semibold tracking-[-0.01em]">{title}</h2>
-            {!stay && <IconButton icon={X} label="Close" onClick={onClose} />}
+            {!stay && <IconButton icon={X} label="Close" onClick={leave} />}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
           {footer && <footer className="flex items-center gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}
         </div>
+      )}
+      {then && (
+        <Dialog kind="modal" open onClose={() => setThen(null)} title="Discard what you typed?" footer={<><span className="flex-1" /><Button look="danger" onClick={() => (setThen(null), onClose(), setTimeout(then))}>Discard</Button><Button look="primary" onClick={() => setThen(null)}>Keep editing</Button></>}>
+          <p className="text-ink2">It has not been saved yet.</p>
+        </Dialog>
       )}
     </dialog>
   )
@@ -186,12 +217,18 @@ export function useBusy() {
   return [busy, run] as const
 }
 
-/** Secret values on the screen. They hide again by themselves, in case the page is left open. */
+const SHOW_FOR = 2 * 60000
+/** Secret values on the screen. Each one hides again by itself, in case the page is left open. */
 export function useShown() {
   const [shown, setShown] = useState<Map<string, string>>(new Map())
+  const since = useRef(new Map<string, number>())
   useEffect(() => {
+    const now = Date.now()
+    for (const id of since.current.keys()) if (!shown.has(id)) since.current.delete(id)
+    for (const id of shown.keys()) if (!since.current.has(id)) since.current.set(id, now)
     if (!shown.size) return
-    const t = setTimeout(() => setShown(new Map()), 2 * 60000)
+    const over = (id: string) => (since.current.get(id) ?? 0) + SHOW_FOR <= Date.now() + 500
+    const t = setTimeout(() => setShown((m) => new Map([...m].filter(([id]) => !over(id)))), Math.min(...since.current.values()) + SHOW_FOR - now)
     return () => clearTimeout(t)
   }, [shown])
   return [shown, setShown] as const

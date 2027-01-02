@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
-import type { Service } from '../../shared/model.ts'
+import { PASSWORD } from '../../scripts/demo-data.ts'
+import type { Secret, Service } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
@@ -59,4 +60,91 @@ test('renaming an app stays on its page', async () => {
   assert.match(p.url(), /#\/apps\/tide-clock\/tasks$/)
   // The browser logs the refusal of an outdated save, which the form then sorts out.
   assert.deepEqual(ui.problems.filter((x) => !x.includes('409 (Conflict)')), [])
+})
+
+test('typed text is not thrown away by Escape, a click beside the form, Back or the search shortcut', async () => {
+  await open(p, '/apps')
+  await open(p, '/domains')
+  await p.getByRole('button', { name: 'Add domain' }).first().click()
+  const form = p.getByRole('dialog', { name: 'Add domain' })
+  const name = form.getByLabel('Domain', { exact: true })
+  assert.ok(await name.evaluate((e) => e === document.activeElement), 'starts in the first field')
+  // Nothing typed yet, so it just closes.
+  await p.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+
+  await p.getByRole('button', { name: 'Add domain' }).first().click()
+  await name.fill('typed.example')
+  const question = p.getByRole('dialog', { name: 'Discard what you typed?' })
+  const keep = async () => {
+    await question.getByRole('button', { name: 'Keep editing' }).click()
+    await question.waitFor({ state: 'detached' })
+    assert.equal(await name.inputValue(), 'typed.example')
+  }
+  await p.keyboard.press('Escape')
+  await keep()
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(150)
+  assert.equal(await name.inputValue(), 'typed.example', 'two times Escape only closes the question')
+  await p.mouse.click(300, 500)
+  await keep()
+  await p.keyboard.press('ControlOrMeta+k')
+  await p.waitForTimeout(150)
+  assert.equal(await p.getByRole('dialog', { name: 'Find anything' }).count(), 0)
+  await p.goBack()
+  await keep()
+  assert.match(p.url(), /#\/domains$/)
+  await p.goBack()
+  await question.getByRole('button', { name: 'Discard' }).click()
+  await p.getByRole('heading', { name: 'Apps', exact: true }).waitFor()
+  assert.equal(await form.count(), 0)
+  await other.sync()
+  assert.ok(!other.data.domains.some((x) => x.name === 'typed.example'))
+
+  // A form without changes closes when the page behind it changes.
+  await p.getByRole('button', { name: 'Add app' }).first().click()
+  await p.getByRole('dialog', { name: 'Add app' }).waitFor()
+  await open(p, '/domains')
+  assert.equal(await p.getByRole('dialog', { name: 'Add app' }).count(), 0)
+})
+
+test('editing a variable does not show its value until asked, and can replace it unseen', async () => {
+  const app = other.data.apps.find((a) => a.name === 'Tide Clock')!
+  const env = other.data.environments.find((e) => e.appId === app.id && e.name === 'production')!
+  const key = other.data.secrets.find((x) => x.environmentId === env.id && x.hasSecret)!
+  const saved = (await other.readSecrets([key.id])).get(key.id)!
+  await open(p, '/apps/tide-clock/variables')
+  await p.getByRole('button', { name: `Edit ${key.key}` }).click()
+  const form = p.getByRole('dialog', { name: 'Edit variable' })
+  const value = form.getByLabel('Value', { exact: true })
+  assert.equal(await value.inputValue(), '')
+  await form.getByLabel('Note').fill('Only a note')
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await form.waitFor({ state: 'detached' })
+  const read = async () => (await other.sync(), (await other.readSecrets([key.id])).get(key.id))
+  assert.equal(await read(), saved)
+  assert.equal(other.get<Secret>(key.id)!.note, 'Only a note')
+
+  await p.getByRole('button', { name: `Edit ${key.key}` }).click()
+  await form.getByRole('button', { name: 'Show value' }).click()
+  await p.waitForFunction((v) => document.querySelector<HTMLTextAreaElement>('dialog[open] textarea')?.value === v, saved)
+  await form.getByRole('button', { name: 'Hide value' }).click()
+  assert.equal(await value.inputValue(), '')
+  await value.fill('typed over it')
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await form.waitFor({ state: 'detached' })
+  assert.equal(await read(), 'typed over it')
+})
+
+test('locking closes an open form, and nothing of it is left after signing in again', async () => {
+  await open(p, '/domains')
+  await p.getByRole('button', { name: 'Add domain' }).first().click()
+  await p.getByLabel('Domain', { exact: true }).fill('left.example')
+  await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Lock')!.click())
+  await p.getByRole('heading', { name: /^Unlock / }).waitFor()
+  await p.getByLabel('Master password').fill(PASSWORD)
+  await p.keyboard.press('Enter')
+  await p.getByRole('heading', { name: 'Domains', exact: true }).waitFor()
+  assert.equal(await p.getByRole('dialog').count(), 0)
 })
