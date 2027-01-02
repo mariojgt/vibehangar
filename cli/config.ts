@@ -39,8 +39,13 @@ export async function connect(): Promise<Vault> {
   const vault = await Vault.fromToken(c.url, c.token)
   // A login from a variable belongs to a pipeline or a container, which starts with an empty folder every time.
   if (!env('TOKEN')) await compareWithLast(c.url, vault)
+  // Some of it only shows when a value is read. This is said before anything is done with the value.
+  let said = false
+  vault.onOlder = () => void (said || (said = true, warn(vault)))
   return vault
 }
+
+const warn = (vault: Vault) => console.error(`WARNING: ${olderText(vault, 'this computer')}\n`)
 
 /** Keeps how new the vault was, and says so once when the server comes back with an older copy. */
 async function compareWithLast(url: string, vault: Vault): Promise<void> {
@@ -52,7 +57,7 @@ async function compareWithLast(url: string, vault: Vault): Promise<void> {
     // The first time.
   }
   await vault.lookBack(all[url])
-  if (vault.isOlder) console.error(`WARNING: ${olderText(vault, 'this computer')}\n`)
+  if (vault.isOlder) warn(vault)
   try {
     writePrivate(file, JSON.stringify({ ...all, [url]: await vault.memory() }))
   } catch {

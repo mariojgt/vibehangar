@@ -51,6 +51,8 @@ export const seen = {
   async save(v: Vault | null): Promise<void> {
     if (!v || v.isOlder) return
     const text = await v.memory(seen.get())
+    // Another tab saw something newer. What that one kept stays, so that the next sign-in knows too.
+    if (v.isOlder) return
     try {
       localStorage.setItem(SEEN, text)
     } catch {
@@ -93,6 +95,7 @@ export function openVault(v: Vault): void {
   whyLocked = ''
   lastActive = Date.now()
   emit()
+  v.onOlder = emit
   void v.lookBack(seen.get()).then(() => (emit(), seen.save(v)))
 }
 function forget(): void {
