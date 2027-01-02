@@ -121,7 +121,7 @@ function view(r: string[]): ReactNode {
     case 'releases': return <ReleasesPage />
     case 'security': return <SecurityPage />
     case 'accounts': return <AccountsPage />
-    case 'connect': return <ConnectPage />
+    case 'connect': return <ConnectPage key={r[1]} cli={r[1] === 'cli'} />
     case 'activity': return <ActivityPage />
     case 'settings': return <SettingsPage />
     case 'terms': return <Page title={TERMS.title}><Legal doc={TERMS} /></Page>

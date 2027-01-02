@@ -203,16 +203,15 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
   }
 
-  const putRecord = (r: { id: string; rev: number; deleted: boolean; meta: string; secret: string | null; live?: boolean }, by: string) =>
+  const putRecord = (r: { id: string; rev: number; deleted: boolean; meta: string; secret: string | null; live?: boolean }, by: string, now = Date.now()) =>
     db.run(
       `INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, seq = excluded.seq, deleted = excluded.deleted, meta = excluded.meta,
          secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-      r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, Date.now(), by, r.live ? 1 : 0,
+      r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, now, by, r.live ? 1 : 0,
     )
-  const keepRevision = (r: RecordRow) => {
+  const keepRevision = (r: RecordRow, now = Date.now()) => {
     if (r.deleted || r.live) return
-    const now = Date.now()
     db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by, until) VALUES (?, ?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by, now)
     // A program that writes the same record over and over must not push out the version worth going back to:
     // the ones that were in use for a day, and the last one the owner saved.
@@ -281,23 +280,25 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return { op: 'put', id: o.id, baseRev: o.baseRev as number, meta: o.meta, ...(o.secret !== undefined ? { secret: o.secret } : {}), ...(o.live === true && { live: true as const }) }
     })
     if (ops.some((o) => o.op === 'put')) checkRoom()
+    // One moment for all of it, so that what was deleted or unlinked together can come back together.
+    const now = Date.now()
     const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[], refreshed: [] as string[] }
     db.tx(() => {
       for (const o of ops) {
         const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', o.id)
         if ((cur && !cur.deleted ? cur.rev : 0) !== o.baseRev)
           throw new HttpError(409, 'Someone or something else changed this at the same time. Reload and try again.')
-        if (cur) keepRevision(cur)
+        if (cur) keepRevision(cur, now)
         const rev = (cur?.rev ?? 0) + 1
         if (o.op === 'delete') {
           if (!cur || cur.deleted) continue
-          putRecord({ id: o.id, rev, deleted: true, meta: '', secret: null }, a.name)
+          putRecord({ id: o.id, rev, deleted: true, meta: '', secret: null }, a.name, now)
           did[cur.live ? 'refreshed' : 'deleted'].push(o.id)
         } else {
           const secret = o.secret === undefined ? (cur && !cur.deleted ? cur.secret : null) : o.secret
           // Decided once, when the record is made: nobody can later switch off the history of an existing one.
           const live = cur ? !!cur.live : !!o.live
-          putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name)
+          putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name, now)
           did[live ? 'refreshed' : cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
         }
       }
@@ -491,10 +492,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'GET /revisions') {
       const id = req.query.get('id')
+      const together = req.query.get('with')
       const base = `SELECT r.seq, v.record_id, v.rev, v.meta, v.secret IS NOT NULL AS has_secret, v.at, v.by, r.deleted
         FROM revisions v JOIN records r ON r.id = v.record_id`
       type Row = { seq: number; record_id: string; rev: number; meta: string; has_secret: number; at: number; by: string; deleted: number }
-      const rows = id
+      const rows = together
+        ? db.all<Row>(`${base} JOIN records x ON x.id = ? AND x.deleted = 1 AND v.until BETWEEN x.updated_at - 250 AND x.updated_at + 250 WHERE r.deleted = 0 OR v.rev = r.rev - 1`, together)
+        : id
         ? db.all<Row>(`${base} WHERE v.record_id = ? ORDER BY v.rev DESC`, id)
         : db.all<Row>(`${base} WHERE r.deleted = 1 AND v.rev = r.rev - 1 AND r.seq < ? ORDER BY r.seq DESC LIMIT ${TRASH_PAGE}`, Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
       return rows.map((r): Revision => ({

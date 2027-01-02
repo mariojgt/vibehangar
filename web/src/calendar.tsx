@@ -2,9 +2,9 @@ import { ChevronLeft, ChevronRight, CreditCard, Globe, Plug, SquareCheck, type L
 import { useState } from 'react'
 import type { TokenInfo } from '../../shared/api.ts'
 import type { Data } from '../../shared/model.ts'
-import { convert, datesBetween, money, type DateEvent } from '../../shared/report.ts'
+import { convert, datesBetween, dayOf, money, type DateEvent } from '../../shared/report.ts'
 import { edit } from './editor.tsx'
-import { addDays, dayOf, showDay } from './log.tsx'
+import { addDays, showDay } from './log.tsx'
 import { go } from './store.ts'
 import { Button, Card, cx, IconButton } from './ui.tsx'
 

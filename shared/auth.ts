@@ -1,5 +1,5 @@
 import { argon2id } from 'hash-wasm'
-import { Api, type SessionInfo, type SetupBody, type Status, type Scopes } from './api.ts'
+import { Api, ApiError, type SessionInfo, type SetupBody, type Status, type Scopes } from './api.ts'
 import {
   assertKdf, DEFAULT_KDF, fromB64, newRecoveryKey, newToken, newVaultKeys, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys,
   wrapKeys, type Bytes, type KdfParams, type WrappedKeys,
@@ -32,7 +32,14 @@ export async function createVault(base: string, setupCode: string, password: str
     setupCode, kdf: DEFAULT_KDF, salt, passwordAuth: pw.auth, recoveryAuth: rec.auth,
     passwordKeys: await wrapKeys(keys, pw.wrapKey, 'password'), recoveryKeys: await wrapKeys(keys, rec.wrapKey, 'recovery'), terms,
   }
-  const { session } = await new Api(base).json<{ session: string }>('POST', '/setup', body)
+  const { session } = await new Api(base).json<{ session: string }>('POST', '/setup', body).catch(async (e: unknown) => {
+    // The vault can be there although its answer got lost on the way. Only this try knows the salt, so this also proves that the recovery key is the right one.
+    if (e instanceof ApiError && e.status === 0) return new Api(base).json<{ session: string }>('POST', '/login', { method: 'password', auth: pw.auth }).catch(() => Promise.reject(e))
+    // From an earlier try, which had another recovery key.
+    if (e instanceof ApiError && e.status === 409 && (await unlock(base, password).catch(() => null)))
+      throw new Error('Your vault was already created, but the answer got lost on the way. Reload this page, sign in with your password, and make a new recovery key in Settings.')
+    throw e
+  })
   const vault = new Vault(new Api(base, session), keys, OWNER)
   vault.terms = terms ?? null
   return { vault, recoveryKey }

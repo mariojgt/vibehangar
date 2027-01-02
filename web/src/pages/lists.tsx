@@ -97,7 +97,7 @@ export function ServiceRows({ list, d, hideApp }: { list: Rec<Service>[]; d: Dat
             <ProviderIcon id={s.provider} size={34} />
             <span className="min-w-0"><span className="block truncate font-semibold">{s.name}</span><span className="block truncate text-[0.9rem] text-ink2">{line}</span></span>
             <span className="hidden md:block">{s.appIds.length ? <AppIcons ids={s.appIds} d={d} except={hideApp} /> : <Tag tone="warn">Not used</Tag>}</span>
-            <span className="text-right tabular-nums">{s.cost?.amount ? <>{money(s.cost.amount, s.cost.currency)} <span className="text-ink2">{INTERVAL[s.cost.interval]}</span></> : <span className="text-ink3">No price</span>}</span>
+            <span className="text-right tabular-nums">{s.cost?.amount ? <>{money(s.cost.amount, s.cost.currency)} <span className="text-ink2">{INTERVAL[s.cost.interval]}</span></> : <span className="text-ink3">{s.cost ? 'Free' : 'No price'}</span>}</span>
           </a>
           {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${s.name} dashboard`} title="Open dashboard" className="ml-3 grid size-9 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={18} /></a> : <span className="ml-3 size-9" />}
         </li>
@@ -134,8 +134,8 @@ export function DomainRows({ list, d }: { list: Rec<Domain>[]; d: Data }) {
           <button type="button" onClick={() => edit(x.id)} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-5 py-3 text-left transition-colors hover:bg-ink/4 md:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,4fr)_minmax(0,2fr)]">
             <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="block truncate text-[0.9rem] text-ink2">{[x.registrar && `Bought at ${x.registrar}`, x.dnsProvider && `DNS at ${x.dnsProvider}`].filter(Boolean).join(', ') || 'Registrar not saved'}</span></span>
             <span className="hidden md:block"><AppIcons ids={x.appIds} d={d} /></span>
-            <span className={cx('flex items-center justify-end gap-2 md:justify-start', !x.expiresOn && 'text-ink3')}>{x.expiresOn ? <>{soon ? <Tag tone={days < 15 ? 'bad' : 'warn'}>{days < 0 ? 'Expired' : `${plural(days, 'day')} left`}</Tag> : <span className="text-ink2 tabular-nums">{x.autoRenew ? 'Renews' : 'Expires'} {x.expiresOn}</span>}</> : 'No expiry date'}</span>
-            <span className="hidden text-right tabular-nums md:block">{x.cost?.amount ? <>{money(x.cost.amount, x.cost.currency)} <span className="text-ink2">{INTERVAL[x.cost.interval]}</span></> : ''}</span>
+            <span className={cx('flex items-center justify-end gap-2 md:justify-start', !x.expiresOn && 'text-ink3')}>{x.expiresOn ? <>{soon ? <Tag tone={days < 15 ? 'bad' : 'warn'}>{days < 0 ? 'Expired' : days ? `${plural(days, 'day')} left` : 'Today'}</Tag> : <span className="text-ink2 tabular-nums">{x.autoRenew ? 'Renews' : 'Expires'} {x.expiresOn}</span>}</> : 'No expiry date'}</span>
+            <span className="hidden text-right tabular-nums md:block">{x.cost?.amount ? <>{money(x.cost.amount, x.cost.currency)} <span className="text-ink2">{INTERVAL[x.cost.interval]}</span></> : x.cost ? <span className="text-ink3">Free</span> : ''}</span>
           </button>
         </li>
       )

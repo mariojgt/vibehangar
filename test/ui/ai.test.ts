@@ -17,7 +17,7 @@ test('a token made in the page connects the downloaded program, and the open pag
     await unlock(p, url)
     await open(p, '/connect')
     await p.getByRole('button', { name: 'Create token' }).click()
-    const token = (await p.getByRole('dialog').locator('code').innerText()).trim()
+    const token = (await p.getByRole('dialog').locator('code').last().innerText()).trim()
     await p.getByRole('button', { name: 'Done' }).click()
 
     // The single file the server hands out, run from an empty folder: it must need nothing else.

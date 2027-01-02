@@ -105,7 +105,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   const EnvRef = z.string().describe('Environment name, e.g. "production" or "local"')
   const CostIn = z
     .object({
-      amount: z.number().nonnegative(),
+      amount: z.number().nonnegative().describe('0 when it is free'),
       currency: z.string().length(3).describe('ISO code, e.g. USD'),
       interval: z.enum(INTERVALS as [string, ...string[]]).describe('"usage" is a monthly estimate for pay-as-you-go; "once" is a one-off payment'),
     })

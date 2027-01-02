@@ -137,6 +137,33 @@ test('editing a variable does not show its value until asked, and can replace it
   assert.equal(await read(), 'typed over it')
 })
 
+test('prices can be written in more than one way, and 0 means free', async () => {
+  const id = await other.create({ kind: 'service', name: 'Priced', provider: 'custom', category: 'other', appIds: [] })
+  await open(p, '/services')
+  const row = p.getByRole('link', { name: /^Priced/ })
+  await row.getByText('No price').waitFor()
+  const price = async (text: string, shows: string) => {
+    await open(p, `/services/${id}`)
+    await p.getByRole('button', { name: 'Edit', exact: true }).click()
+    const form = p.getByRole('dialog', { name: 'Edit service' })
+    await form.getByLabel('Amount').fill(text)
+    await form.getByLabel('Amount').blur()
+    assert.equal(await form.getByLabel('Amount').inputValue(), shows)
+    await form.getByRole('button', { name: 'Save', exact: true }).click()
+    return form
+  }
+  for (const [text, shows, amount] of [['1,299.00', '1299', 1299], ['9,50', '9.50', 9.5], ['0', '0', 0]] as const) {
+    await (await price(text, shows)).waitFor({ state: 'detached' })
+    await other.sync()
+    assert.equal(other.get<Service>(id)!.cost!.amount, amount)
+  }
+  await open(p, '/services')
+  await row.getByText('Free').waitFor()
+  const form = await price('1.2.3', '1.2.3')
+  await form.getByText('The price is not a number').waitFor()
+  await form.getByRole('button', { name: 'Cancel' }).click()
+})
+
 test('locking closes an open form, and nothing of it is left after signing in again', async () => {
   await open(p, '/domains')
   await p.getByRole('button', { name: 'Add domain' }).first().click()

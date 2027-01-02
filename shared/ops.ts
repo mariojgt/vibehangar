@@ -1,5 +1,6 @@
+import type { Revision } from './api.ts'
 import { formatDotenv, holdsValue, type EnvPair } from './dotenv.ts'
-import type { App, Data, Environment, Rec, Secret, Service } from './model.ts'
+import type { App, Data, Entity, Environment, Rec, Secret, Service } from './model.ts'
 import { slugify } from './model.ts'
 import { PROVIDER, providerForKey } from './providers.ts'
 import type { Change, Vault } from './vault.ts'
@@ -145,6 +146,46 @@ export async function deleteService(vault: Vault, id: string): Promise<void> {
   for (const s of d.secrets) if (s.serviceId === id) changes.push({ id: s.id, put: { ...s, serviceId: undefined } })
   for (const e of d.environments) if (e.hostId === id) changes.push({ id: e.id, put: { ...e, hostId: undefined } })
   await vault.commit(changes)
+}
+
+/**
+ * Brings an item back from the trash: with everything that was deleted in the same step because it was inside it, linked
+ * again to what it was linked to, and together with the app and environment it belongs to when those are gone as well.
+ * Returns how many items came back.
+ */
+export async function restoreDeleted(vault: Vault, id: string): Promise<number> {
+  const items = new Map<string, number>()
+  const links: { id: string; fix: (now: Entity) => Entity }[] = []
+  const bring = async (id: string, inside: boolean): Promise<void> => {
+    if (items.has(id) || vault.get(id)) return
+    const open = async (query: string) => (await Promise.all((await vault.api.json<Revision[]>('GET', `/revisions?${query}`)).map((r) => vault.openRevision(r).then((was) => [{ ...r, was }], () => [])))).flat()
+    const all = await open(`with=${id}`)
+    const me = all.find((x) => x.recordId === id) ?? (await open(`id=${id}`))[0]
+    if (!me) throw new Error('That item is no longer in the trash.')
+    items.set(id, me.rev)
+    for (const { recordId, rev, deleted, was } of all) {
+      if (recordId === id) continue
+      if (deleted) {
+        if (inside && (('appId' in was && was.appId === id) || ('environmentId' in was && was.kind === 'secret' && was.environmentId === id))) items.set(recordId, rev)
+      } else if ('appIds' in was && was.appIds.includes(id)) links.push({ id: recordId, fix: (x) => ('appIds' in x && !x.appIds.includes(id) ? { ...x, appIds: [...x.appIds, id] } : x) })
+      else if (was.kind === 'domain' && was.environmentId === id) links.push({ id: recordId, fix: (x) => (x.kind === 'domain' && !x.environmentId ? { ...x, environmentId: id } : x) })
+      else if (was.kind === 'secret' && was.serviceId === id) links.push({ id: recordId, fix: (x) => (x.kind === 'secret' && !x.serviceId ? { ...x, serviceId: id } : x) })
+      else if (was.kind === 'environment' && was.hostId === id) links.push({ id: recordId, fix: (x) => (x.kind === 'environment' && !x.hostId ? { ...x, hostId: id } : x) })
+    }
+    if ('appId' in me.was && me.was.appId) await bring(me.was.appId, false)
+    if (me.was.kind === 'secret') await bring(me.was.environmentId, false)
+  }
+  await bring(id, true)
+  await vault.api.json('POST', '/revisions/restore', { items: [...items].map(([id, rev]) => ({ id, rev })) })
+  await vault.sync()
+  const fixed = new Map<string, Entity>()
+  for (const { id, fix } of links) {
+    const now = fixed.get(id) ?? vault.get(id)
+    const next = now && fix(now)
+    if (next && next !== now) fixed.set(id, next)
+  }
+  await vault.commit([...fixed].map(([id, put]) => ({ id, put })))
+  return items.size
 }
 
 /** Deletes any record, taking care of whatever depends on it. */

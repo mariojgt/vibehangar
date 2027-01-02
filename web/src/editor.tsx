@@ -7,6 +7,7 @@ import {
 import { newId } from '../../shared/crypto.ts'
 import { Conflict, saveChanges, saveNew } from '../../shared/forms.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
+import { readAmount } from '../../shared/report.ts'
 import { findProvider, PROVIDER, PROVIDERS } from '../../shared/providers.ts'
 import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
@@ -122,7 +123,7 @@ const DELETE_NOTE: Record<Editable['kind'], string> = {
 
 /** Checks and tidies a draft. Returns an error message when it cannot be saved. */
 function finish(d: Editable, before: Editable, data: Data, id?: string): Editable | string {
-  const cost = (c?: Cost | null) => (c && c.amount > 0 ? c : null)
+  if ('cost' in d && d.cost && Number.isNaN(d.cost.amount)) return 'The price is not a number. Write it like 12.50.'
   if (d.kind === 'task') return d.title.trim() ? (d.appId ? { ...d, title: d.title.trim() } : 'Choose an app.') : 'Write what needs doing.'
   const name = d.name.trim()
   if (!name && !(d.kind === 'service' && d.provider)) return 'Give it a name.'
@@ -139,9 +140,9 @@ function finish(d: Editable, before: Editable, data: Data, id?: string): Editabl
   if (d.kind === 'domain') {
     const host = name.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
     if (!/^[^\s.]+(\.[^\s.]+)+$/.test(host)) return 'That does not look like a domain, e.g. example.com.'
-    return { ...d, name: host, cost: cost(d.cost) }
+    return { ...d, name: host }
   }
-  return { ...d, name: name || PROVIDER.get(d.provider)?.name || d.provider, provider: d.provider || name, cost: cost(d.cost) }
+  return { ...d, name: name || PROVIDER.get(d.provider)?.name || d.provider, provider: d.provider || name }
 }
 
 // ------------------------------------------------------------------ fields
@@ -234,20 +235,24 @@ function EnvironmentFields({ d, patch, data }: P<Environment> & { data: Data }) 
 }
 
 function CostFields({ cost, onChange, currency, yearly }: { cost?: Cost | null; onChange: (c: Cost | null) => void; currency: string; yearly?: boolean }) {
-  const c: Cost = cost ?? { amount: 0, currency, interval: yearly ? 'year' : 'month' }
-  const [amount, setAmount] = useState(c.amount ? String(c.amount) : '')
+  const [c, setC] = useState<Cost>(cost ?? { amount: 0, currency, interval: yearly ? 'year' : 'month' })
+  const [amount, setAmount] = useState(cost ? String(cost.amount) : '')
+  const change = (text: string, o = c) => {
+    setAmount(text)
+    setC(o)
+    onChange(text.trim() ? { ...o, amount: readAmount(text) ?? NaN } : null)
+  }
   const LABEL: Record<Interval, string> = { month: 'per month', year: 'per year', usage: 'per month, estimated usage', once: 'once' }
   return (
-    <Field label="Price" hint={c.interval === 'usage' ? 'Your best guess for a normal month.' : 'Leave it empty if you pay nothing.'}>
+    <Field label="Price" hint={c.interval === 'usage' ? 'Your best guess for a normal month.' : 'Write 0 if it is free. Leave it empty if you do not know yet.'}>
       <div className="grid grid-cols-[1fr_6.25rem_1.3fr] gap-2">
-        <Input inputMode="decimal" aria-label="Amount" value={amount} placeholder="0" onChange={(e) => {
-          const raw = e.target.value.replace(',', '.')
-          if (!/^\d*\.?\d*$/.test(raw)) return
-          setAmount(raw)
-          onChange({ ...c, amount: Number(raw) || 0 })
+        <Input inputMode="decimal" aria-label="Amount" value={amount} onChange={(e) => /^[\d.,'’\s]*$/.test(e.target.value) && change(e.target.value)} onBlur={() => {
+          // Shows how 1,299.00 or 9,50 was understood.
+          const n = readAmount(amount)
+          if (n !== null) setAmount(/[.]\d$/.test(String(n)) ? n.toFixed(2) : String(n))
         }} />
-        <Select aria-label="Currency" value={c.currency} onChange={(e) => onChange({ ...c, currency: e.target.value })}>{[...new Set([currency, c.currency, ...CURRENCIES])].map((x) => <option key={x}>{x}</option>)}</Select>
-        <Select aria-label="How often" value={c.interval} onChange={(e) => onChange({ ...c, interval: e.target.value as Interval })}>{(Object.keys(LABEL) as Interval[]).map((i) => <option key={i} value={i}>{LABEL[i]}</option>)}</Select>
+        <Select aria-label="Currency" value={c.currency} onChange={(e) => change(amount, { ...c, currency: e.target.value })}>{[...new Set([currency, c.currency, ...CURRENCIES])].map((x) => <option key={x}>{x}</option>)}</Select>
+        <Select aria-label="How often" value={c.interval} onChange={(e) => change(amount, { ...c, interval: e.target.value as Interval })}>{(Object.keys(LABEL) as Interval[]).map((i) => <option key={i} value={i}>{LABEL[i]}</option>)}</Select>
       </div>
     </Field>
   )
