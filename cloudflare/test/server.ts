@@ -17,6 +17,7 @@ export async function startCloud(vars: Record<string, string> = {}) {
     url, worker, sql,
     /** Cloudflare does this by itself ten seconds after the last request. */
     sleep: (name: string) => worker.evictDurableObject('VaultObject', { name }),
+    sleepList: () => worker.evictDurableObject('RegistryObject', { name: 'registry' }),
     stop: () => server.close(),
   }
 }
@@ -25,9 +26,9 @@ let n = 0
 /** Stands in for startServer in test/helpers.ts: one empty vault with the setup code "test-code". */
 export async function startVault() {
   const cloud = await startCloud({ SIGNUPS: 'open' })
-  const name = `test-${++n}`
-  const res = await fetch(`${cloud.url}/api/vaults`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+  const res = await fetch(`${cloud.url}/api/vaults`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `test-${++n}` }) })
   if (!res.ok) throw new Error(await res.text())
+  const name = ((await res.json()) as { path: string }).path.split('/')[2]!
   await cloud.sql('VaultObject', name, "UPDATE about SET setup_code = 'test-code'")
   const all = async (query: string, ...args: (string | number)[]) =>
     ((await cloud.sql('VaultObject', name, query, ...args)) as Record<string, unknown>[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof ArrayBuffer ? new Uint8Array(v) : v])))

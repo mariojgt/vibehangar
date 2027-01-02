@@ -5,17 +5,18 @@ import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 
-/** Where this vault is served: empty for a private server, /v/<name> on a hosted one. Never starts with two slashes, which would be another site. */
-export const BASE = location.pathname.replace(/^\/+/, '/').replace(/\/[^/]*$/, '')
+const baseNow = () => location.pathname.replace(/^\/+/, '/').replace(/\/[^/]*$/, '')
+/** Where this vault is served: empty for a private server, /v/<address> on a hosted one. Never starts with two slashes, which would be another site. */
+export let BASE = baseNow()
 
 /** Set when this page comes from somebody's own copy of the code, and the vault is on another server. */
 const ELSEWHERE = document.querySelector<HTMLMetaElement>('meta[name="vibehangar-server"]')?.content
 export const isOwnCopy = !!ELSEWHERE
 /** What the browser keeps belongs to the server of the vault. Several can take turns behind the same address on this computer. */
-export const HERE = (ELSEWHERE ?? '') + BASE
+export let HERE = (ELSEWHERE ?? '') + BASE
 const ACCOUNT = `account${ELSEWHERE ? `:${ELSEWHERE}` : ''}`
 /** The address of this vault for other programs. */
-export const ADDRESS = (ELSEWHERE ?? location.origin) + BASE
+export let ADDRESS = (ELSEWHERE ?? location.origin) + BASE
 
 /** The top of a hosted server, where people sign in. */
 export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
@@ -23,6 +24,7 @@ export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
 interface Account {
   /** A username, or an email address on a server that asks for one. */
   login: string
+  /** Empty when the vault has another address by now. */
   path: string
   /** Until there is a password. So somebody who left halfway can go on later. */
   setup?: string
@@ -33,7 +35,9 @@ export const account = {
     try {
       const a = JSON.parse(localStorage.getItem(ACCOUNT) ?? 'null') as (Account & { email?: string }) | null
       // Before version 0.7.112 it was called email.
-      return a && /^\/v\/[a-z0-9-]+\/$/.test(a.path) ? { login: a.login ?? a.email ?? '', path: a.path, setup: a.setup } : null
+      if (!a) return null
+      // Before 0.7.114 the address could be the username.
+      return { login: a.login ?? a.email ?? '', path: /^\/v\/[uk]-[a-z0-9]{20}\/$/.test(a.path) ? a.path : '', setup: a.setup }
     } catch {
       return null
     }
@@ -44,33 +48,51 @@ export const account = {
 /** The account this page belongs to. */
 export const accountHere = () => {
   const a = account.get()
-  return a && FRONT + a.path === `${BASE}/` ? a : null
+  return a?.path && FRONT + a.path === `${BASE}/` ? a : null
+}
+
+/** From the page where everybody signs in to the vault of this account, without loading the page again. That would forget the password. */
+export function enter(login: string, path: string): void {
+  const old = `${FRONT}/v/${login}`
+  history.replaceState(null, '', `${FRONT}${path}`)
+  address = ''
+  route = []
+  BASE = baseNow()
+  HERE = (ELSEWHERE ?? '') + BASE
+  ADDRESS = (ELSEWHERE ?? location.origin) + BASE
+  account.set(login, path)
+  // What this browser kept for the vault when its address was the username.
+  for (const kept of ['seen:', 'known:', 'passkey ']) {
+    const value = localStorage.getItem(kept + old)
+    if (value !== null && localStorage.getItem(kept + HERE) === null) localStorage.setItem(kept + HERE, value)
+    localStorage.removeItem(kept + old)
+  }
 }
 
 /** What this browser made up when it gave a code from the phone. It stands for the code for a month, and opens nothing without the password. */
-const KNOWN = `known:${HERE}`
+const KNOWN = () => `known:${HERE}`
 export const knownHere = {
-  get: (): string | undefined => localStorage.getItem(KNOWN) ?? undefined,
-  set: (x: string) => localStorage.setItem(KNOWN, x),
-  clear: () => localStorage.removeItem(KNOWN),
+  get: (): string | undefined => localStorage.getItem(KNOWN()) ?? undefined,
+  set: (x: string) => localStorage.setItem(KNOWN(), x),
+  clear: () => localStorage.removeItem(KNOWN()),
 }
 
 /** How new the vault was when this browser saw it last, so that an old copy is noticed. Encrypted with a key of the vault. */
-const SEEN = `seen:${HERE}`
+const SEEN = () => `seen:${HERE}`
 export const seen = {
-  get: () => localStorage.getItem(SEEN),
+  get: () => localStorage.getItem(SEEN()),
   async save(v: Vault | null): Promise<void> {
     if (!v || v.isOlder) return
     const text = await v.memory(seen.get())
     // Another tab saw something newer. What that one kept stays, so that the next sign-in knows too.
     if (v.isOlder) return
     try {
-      localStorage.setItem(SEEN, text)
+      localStorage.setItem(SEEN(), text)
     } catch {
       // No room, or not allowed. The vault works without it.
     }
   },
-  clear: () => localStorage.removeItem(SEEN),
+  clear: () => localStorage.removeItem(SEEN()),
 }
 
 /** The decrypted vault lives only in this module's memory. Locking or reloading drops it. */

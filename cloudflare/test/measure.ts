@@ -7,8 +7,8 @@ import { Vault } from '../../shared/vault.ts'
 import { startCloud } from './server.ts'
 
 const c = await startCloud({ SIGNUPS: 'open', MAX_VAULT_MB: '200' })
-const base = `${c.url}/v/big`
-const made = (await (await fetch(`${c.url}/api/vaults`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name":"big"}' })).json()) as { setupCode: string }
+const made = (await (await fetch(`${c.url}/api/vaults`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name":"big"}' })).json()) as { path: string; setupCode: string }
+const base = c.url + made.path.slice(0, -1)
 const { vault } = await createVault(base, made.setupCode, 'a long enough password')
 
 let requests = 0
@@ -18,7 +18,7 @@ globalThis.fetch = (...a) => (requests++, real(...a))
 const cpu = () =>
   execSync('ps -Ao ppid,pid,time,command').toString().split('\n').filter((l) => l.includes('workerd') && l.trim().startsWith(`${process.pid} `))
     .reduce((n, l) => n + l.trim().split(/\s+/)[2]!.split(':').reduce((t, x) => t * 60 + Number(x), 0) * 1000, 0)
-const size = async () => ((await c.sql('VaultObject', 'big', 'SELECT COUNT(*) AS n, SUM(LENGTH(meta) + COALESCE(LENGTH(secret), 0)) AS b FROM records'))[0] as { n: number; b: number })
+const size = async () => ((await c.sql('VaultObject', made.path.split('/')[2]!, 'SELECT COUNT(*) AS n, SUM(LENGTH(meta) + COALESCE(LENGTH(secret), 0)) AS b FROM records'))[0] as { n: number; b: number })
 async function measure(what: string, times: number, run: () => Promise<unknown>) {
   await run()
   requests = 0

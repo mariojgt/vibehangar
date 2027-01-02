@@ -46,8 +46,11 @@ export async function createVault(base: string, setupCode: string, password: str
 }
 
 interface LoginAnswer { session: string; wrong?: number; stopped?: number; terms?: string | null; keys: WrappedKeys }
-async function login(base: string, method: 'password' | 'recovery' | 'passkey', auth: string, wrapKey: Bytes, { id, ...second }: { id?: string } & Second = {}): Promise<Vault> {
-  const res = await new Api(base).json<LoginAnswer>('POST', '/login', { method, auth, id, ...second })
+type Method = 'password' | 'recovery' | 'passkey'
+const login = async (base: string, method: Method, auth: string, wrapKey: Bytes, { id, ...second }: { id?: string } & Second = {}): Promise<Vault> =>
+  opened(base, await new Api(base).json<LoginAnswer>('POST', '/login', { method, auth, id, ...second }), method, wrapKey, id)
+
+async function opened(base: string, res: LoginAnswer, method: Method, wrapKey: Bytes, id?: string): Promise<Vault> {
   const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, id ? `passkey:${id}` : method), OWNER)
   vault.wrongTries = res.wrong ?? 0
   vault.stoppedTries = res.stopped ?? 0
@@ -67,6 +70,23 @@ export async function unlock(base: string, password: string, second?: Second): P
   if (!s.initialized) throw new Error('This Vibehangar is not set up yet.')
   const { auth, wrapKey } = await fromPassword(password, s.salt!, s.kdf!)
   return login(base, 'password', auth, wrapKey, second)
+}
+
+/** How somebody shows who they are on a server with many vaults. */
+export type Proof = { password: string } & Second | { recoveryKey: string } | { passkey: { id: string; secret: Bytes } }
+/** Signs in with a username. The server only says where the vault is when the rest is right as well. */
+export async function signIn(front: string, username: string, by: Proof): Promise<{ vault: Vault; path: string }> {
+  const api = new Api(front)
+  const method: Method = 'password' in by ? 'password' : 'recoveryKey' in by ? 'recovery' : 'passkey'
+  let keys: { auth: string; wrapKey: Bytes }
+  if ('password' in by) {
+    const s = await api.json<{ salt: string; kdf: KdfParams }>('POST', '/salt', { login: username })
+    keys = await fromPassword(by.password, s.salt, s.kdf)
+  } else keys = await splitSecret('recoveryKey' in by ? recoveryKeyBytes(by.recoveryKey) : by.passkey.secret, method)
+  const id = 'passkey' in by ? by.passkey.id : undefined
+  const res = await api.json<LoginAnswer & { path: string }>('POST', '/login', { login: username, method, auth: keys.auth, id, ...('password' in by && { code: by.code, device: by.device }) })
+  if (!/^\/v\/[a-z0-9-]+\/$/.test(res.path)) throw new Error('The server answered with an address that is not a vault.')
+  return { vault: await opened(front + res.path.slice(0, -1), res, method, keys.wrapKey, id), path: res.path }
 }
 
 export async function unlockWithRecovery(base: string, recoveryKey: string): Promise<Vault> {

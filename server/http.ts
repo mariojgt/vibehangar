@@ -89,31 +89,39 @@ export function caller(ip: string, parts = 4): string {
   return sha(all.slice(0, parts).map((x) => parseInt(x, 16) || 0).join(':'))
 }
 
+/** What a try counts for, and how many wrong ones are free. */
+export type Counted = [who: string, free: number]
+
+const HOUR = 3600000
+/** After a number of wrong tries, each further one has to wait longer, up to 15 minutes. Kept in the database, so a restart does not start it over. */
+export const limiter = (db: Db) => ({
+  guard(parts: Counted[]): void {
+    const until = Math.max(...parts.map(([who]) => db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', who)?.until ?? 0))
+    if (until <= Date.now()) return
+    const s = Math.ceil((until - Date.now()) / 1000)
+    throw new HttpError(429, `Too many attempts. Try again in ${s > 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? '1 second' : `${s} seconds`}.`)
+  },
+  failed(parts: Counted[]): void {
+    const now = Date.now()
+    db.run('DELETE FROM attempts WHERE at < ?', now - HOUR)
+    for (const [who, free] of parts) {
+      const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', who)?.count ?? 0) + 1
+      db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', who, count, count < free ? 0 : now + Math.min(900, 2 ** (count - free)) * 1000, now)
+    }
+  },
+  passed(...who: string[]): void {
+    for (const w of who) db.run('DELETE FROM attempts WHERE who = ? OR at < ?', w, Date.now() - HOUR)
+  },
+})
+
 /**
- * Slows down guessing: after five wrong tries from one address, each further one has to wait longer, up to 15 minutes.
- * Kept in the database, so a restart does not start it over. One customer of some providers has 65,000 networks that
- * count as an address each. So the larger part counts as well, after many more tries, because others may share it.
+ * The limit for one network address. One customer of some providers has 65,000 networks that count as an address each.
+ * So the larger part counts as well, after many more tries, because others may share it.
  */
+export function visitor(ip: string, free = 5, together = 200): Counted[] {
+  return [[caller(ip), free], ...(ip.includes(':') && !ip.includes('.') ? [[`${caller(ip, 3)}/48`, together] as Counted] : [])]
+}
 export function brake(db: Db) {
-  const HOUR = 3600000
-  const FREE = 5
-  const FREE_TOGETHER = 200
-  const parts = (ip: string): [who: string, free: number][] => [[caller(ip), FREE], ...(ip.includes(':') && !ip.includes('.') ? [[`${caller(ip, 3)}/48`, FREE_TOGETHER] as [string, number]] : [])]
-  return {
-    guard(ip: string): void {
-      const until = Math.max(...parts(ip).map(([who]) => db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', who)?.until ?? 0))
-      if (until <= Date.now()) return
-      const s = Math.ceil((until - Date.now()) / 1000)
-      throw new HttpError(429, `Too many attempts. Try again in ${s > 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? '1 second' : `${s} seconds`}.`)
-    },
-    failed(ip: string): void {
-      const now = Date.now()
-      db.run('DELETE FROM attempts WHERE at < ?', now - HOUR)
-      for (const [who, free] of parts(ip)) {
-        const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', who)?.count ?? 0) + 1
-        db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', who, count, count < free ? 0 : now + Math.min(900, 2 ** (count - free)) * 1000, now)
-      }
-    },
-    passed: (ip: string): void => void db.run('DELETE FROM attempts WHERE who = ? OR at < ?', caller(ip), Date.now() - HOUR),
-  }
+  const l = limiter(db)
+  return { guard: (ip: string) => l.guard(visitor(ip)), failed: (ip: string) => l.failed(visitor(ip)), passed: (ip: string) => l.passed(caller(ip)) }
 }

@@ -103,10 +103,10 @@ Every web-based vault has one weak spot: the server sends the page that you type
 
 ```sh
 git clone https://github.com/mariojgt/vibehangar && cd vibehangar && npm install && npm run build
-VAULT=https://vibehangar.com/v/my-vault npm start
+VAULT=https://vibehangar.com/v/u-the-code-of-your-vault npm start
 ```
 
-Or with Docker: `docker run --rm -p 127.0.0.1:7420:7420 -e VAULT=https://vibehangar.com/v/my-vault ghcr.io/mariojgt/vibehangar`
+Or with Docker: `docker run --rm -p 127.0.0.1:7420:7420 -e VAULT=https://vibehangar.com/v/u-the-code-of-your-vault ghcr.io/mariojgt/vibehangar`
 
 Open the link that it shows and sign in as always. `VAULT` is the address of your vault without the `#` and what follows it. The server then only gets encrypted data, and the code only changes when you update it. Commands on the **Connect AI** page take the program from your copy too. A passkey belongs to one address, so use your password here or add another passkey. To open the page under a name of your own, such as `https://vault.example.com`, set `PUBLIC_URL` to it.
 
