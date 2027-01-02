@@ -11,7 +11,7 @@ import { appFor } from '../shared/live.ts'
 import { repoUrl, safeUrl, toData, type App, type Connection, type Rec } from '../shared/model.ts'
 import { findApp } from '../shared/ops.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
-import { looksSensitive, providerForKey, providerForPackage, PROVIDERS } from '../shared/providers.ts'
+import { looksSensitive, providerForKey, providerForPackage, providerOfServer, PROVIDERS } from '../shared/providers.ts'
 import { changeCurrency, costReport, daysUntil, findIssues, readAmount, yearAhead } from '../shared/report.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
@@ -139,6 +139,20 @@ test('more services are known by the names of their keys, and words that only lo
   for (const [id, keys] of Object.entries(wanted)) for (const key of keys.split(' ')) assert.equal(providerForKey(key)?.id, id, key)
   const others = 'STREAM_URL WISE_MODE MODAL_WIDTH ZOOM_LEVEL GHOST_MODE MINIMAX_DEPTH SNOWFLAKE_EPOCH SNOWFLAKE_WORKER_ID HEXA_KEY MONDAY_HOURS MAKE_API_CALLS MAKE_FLAGS VAPID_PUBLIC_KEY FORGE_CLIENT_ID OPEN_AIR CUSTOMER_ID CUSTOMER_IOS INCIDENT_ID BIRD_NAME COURIER_NAME SURREALIST GOOGLE_SITE_VERIFICATION'
   for (const key of others.split(' ')) assert.equal(providerForKey(key), undefined, key)
+})
+
+test('the tools that apps are built with are services too, and ordinary words are not', () => {
+  const wanted = {
+    lovable: 'LOVABLE_API_KEY', v0: 'V0_API_KEY', cursor: 'CURSOR_API_KEY', base44: 'BASE44_APP_ID', braintrust: 'BRAINTRUST_API_KEY', llamaindex: 'LLAMA_CLOUD_API_KEY', 'black-forest-labs': 'BFL_API_KEY', luma: 'LUMA_API_KEY LUMAAI_API_KEY',
+    'brave-search': 'BRAVE_API_KEY BRAVE_SEARCH_API_KEY', influxdb: 'INFLUX_TOKEN INFLUXDB_URL', timescale: 'TIMESCALE_URL', 'dodo-payments': 'DODO_PAYMENTS_API_KEY', creem: 'CREEM_API_KEY', 'stack-auth': 'NEXT_PUBLIC_STACK_PROJECT_ID STACK_SECRET_SERVER_KEY',
+    branch: 'BRANCH_KEY BRANCH_IO_SECRET', line: 'LINE_CHANNEL_SECRET', here: 'HERE_API_KEY', '1password': 'OP_SERVICE_ACCOUNT_TOKEN', bitwarden: 'BWS_ACCESS_TOKEN', 'unity-cloud': 'UNITY_LICENSE', deepl: 'DEEPL_AUTH_KEY', 'google-sheets': 'GOOGLE_SHEET_ID GOOGLE_SHEETS_CLIENT_EMAIL',
+    svix: 'SVIX_AUTH_TOKEN', woocommerce: 'WOOCOMMERCE_KEY', sonar: 'SONAR_TOKEN', roblox: 'ROBLOX_API_KEY', perplexity: 'PERPLEXITY_API_KEY', openai: 'OPENAI_API_KEY',
+  }
+  for (const [id, keys] of Object.entries(wanted)) for (const key of keys.split(' ')) assert.equal(providerForKey(key)?.id, id, key)
+  const others = 'BRANCH_NAME GIT_BRANCH LINE_HEIGHT LINE_LENGTH MATRIX_SIZE MEDIUM_BREAKPOINT HERE_DOC PARALLEL_JOBS DEPOT_NAME STACK_TRACE STACK_SIZE ELECTRIC_BLUE GLIDE_PATH BUBBLE_SORT EPIC_ID README_PATH WARP_SPEED AUTUMN_SALE ORBIT_ID CURSOR_SIZE CHROMA_KEYING SONAR_RANGE'
+  for (const key of others.split(' ')) assert.equal(providerForKey(key), undefined, key)
+  const server = (name: string) => providerOfServer({ name })?.id
+  assert.deepEqual([server('line-counter'), server('read-here'), server('line'), server('sonar'), server('brave-search'), server('linear-server')], [undefined, undefined, 'line', 'sonar', 'brave-search', 'linear'])
 })
 
 test('every service is listed once and links to a real address', () => {

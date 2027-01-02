@@ -18,7 +18,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Knows where every project is.** The folder on each of your computers, the repository, the live address, the host and the last commit. `vibehangar where` lists them all, and the dashboard points out apps that still cost money although nobody has worked on them for months. One click opens the folder in VS Code, Cursor, Windsurf or Claude Code.
 - **Goes on your phone.** Open the page there and choose "Add to Home Screen". It then opens like any other app, with the same vault.
 - **Knows every tool.** Each service has a page with its login, the apps that use it, its keys in every environment, its price and links to its dashboard and to where you get a new key.
-- **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 200 providers. Copy any diagram as Mermaid.
+- **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 400 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
 - **Reads your accounts.** Connect GitHub, Vercel, Netlify, AWS and Sentry to see releases, broken builds, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.

@@ -26,6 +26,11 @@ import {
   siHtml5, siJavascript, siKeystone, siKtor, siLanggraph, siLeptos, siMantine, siNativescript, siObsidian, siPlaycanvas, siPydantic, siPytorch, siQuarkus,
   siQuasar, siRaycast, siRedwoodjs, siRocket, siScala, siSolana, siSolidity, siStatamic, siTensorflow, siTerraform, siUnrealengine, siVuetify, siWagtail,
   siWails, siYew, siYii, siZig,
+  si1password, siBigcommerce, siBitrise, siBitwarden, siBraintrust, siBrave, siBuildkite, siCaprover, siChromatic, siCodeberg, siCodemagic, siCodesandbox,
+  siContabo, siCrowdin, siCypress, siDeepl, siDevdotto, siDodopayments, siEbay, siEpicgames, siEtsy, siFdroid, siFirefoxbrowser, siFramer, siGitbook,
+  siGitea, siGlide, siGoogledrive, siGooglesearchconsole, siGooglesheets, siHashnode, siHere, siInfluxdb, siInstatus, siLine, siMatomo, siMatrix, siMedium,
+  siMilvus, siMintlify, siNextcloud, siPlatformdotsh, siPostman, siProducthunt, siReadme, siRetool, siRoblox, siSemrush, siSonar, siSoundcloud, siStackblitz,
+  siStatuspage, siStrava, siSubstack, siSumup, siSuno, siTimescale, siUpcloud, siV0, siWarp, siWeblate, siWix, siWoocommerce, siZoho,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
@@ -61,6 +66,17 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   atlassian: siAtlassian, clickup: siClickup, todoist: siTodoist, wise: siWise, buymeacoffee: siBuymeacoffee, patreon: siPatreon, ghost: siGhost,
   webflow: siWebflow, databricks: siDatabricks, snowflake: siSnowflake, kinsta: siKinsta, 'chrome-web-store': siChromewebstore, admob: siGoogleadmob,
   vonage: siVonage, 'laravel-forge': siLaravel, 'laravel-nightwatch': siLaravel, 'laravel-reverb': siLaravel, recaptcha: siGoogle, fathom: siFathom,
+  v0: siV0, cursor: siCursor, windsurf: siWindsurf, 'github-copilot': siGithubcopilot, warp: siWarp, stackblitz: siStackblitz, codesandbox: siCodesandbox,
+  raycast: siRaycast, jetbrains: siJetbrains, zed: siZedindustries, framer: siFramer, wix: siWix, glide: siGlide, retool: siRetool, suno: siSuno,
+  braintrust: siBraintrust, 'brave-search': siBrave, zilliz: siMilvus, timescale: siTimescale, influxdb: siInfluxdb, 'dodo-payments': siDodopayments,
+  sumup: siSumup, woocommerce: siWoocommerce, bigcommerce: siBigcommerce, etsy: siEtsy, ebay: siEbay, zoho: siZoho, line: siLine, matrix: siMatrix,
+  instatus: siInstatus, statuspage: siStatuspage, matomo: siMatomo, 'google-search-console': siGooglesearchconsole, semrush: siSemrush, postman: siPostman,
+  mintlify: siMintlify, gitbook: siGitbook, readme: siReadme, chromatic: siChromatic, cypress: siCypress, sonar: siSonar, buildkite: siBuildkite,
+  codemagic: siCodemagic, bitrise: siBitrise, gitea: siGitea, codeberg: siCodeberg, deepl: siDeepl, crowdin: siCrowdin, weblate: siWeblate, here: siHere,
+  'google-drive': siGoogledrive, 'google-sheets': siGooglesheets, medium: siMedium, substack: siSubstack, hashnode: siHashnode, 'dev-to': siDevdotto,
+  'product-hunt': siProducthunt, soundcloud: siSoundcloud, strava: siStrava, bitwarden: siBitwarden, '1password': si1password, 'unity-cloud': siUnity,
+  'epic-games': siEpicgames, roblox: siRoblox, 'firefox-add-ons': siFirefoxbrowser, 'f-droid': siFdroid, contabo: siContabo, upcloud: siUpcloud,
+  'platform-sh': siPlatformdotsh, nextcloud: siNextcloud, caprover: siCaprover,
 }
 
 /** By the names in shared/frameworks.ts. */
@@ -91,6 +107,15 @@ const FRAMEWORK: Record<string, { path: string; hex: string }> = {
 const COLORS: Record<string, string> = {
   aws: '#ff9900', openai: '#0d0d0d', azure: '#0078d4', slack: '#4a154b', linkedin: '#0a66c2', twilio: '#f22f46', sendgrid: '#1a82e2', heroku: '#430098', postmark: '#ffde00', xai: '#111111',
   groq: '#f55036', amplitude: '#1e61f0', segment: '#52bd95', launchdarkly: '#405bff', onesignal: '#e54b4d', plaid: '#111111', weaviate: '#61bd73', cohere: '#39594d',
+  lovable: '#ff5c7a', bolt: '#1488fc', base44: '#ff631f', rork: '#111111', emergent: '#0f766e', bubble: '#0c0c0d', softr: '#5d5fef', canva: '#00a3b4',
+  runware: '#6d28d9', deepinfra: '#1e4fd8', novita: '#0b9d58', siliconflow: '#7c3aed', 'black-forest-labs': '#14532d', luma: '#1f2937', ideogram: '#b45309',
+  recraft: '#111827', leonardo: '#7e22ce', hume: '#b0451f', speechmatics: '#1d4ed8', gladia: '#4338ca', llamaindex: '#a21caf', arize: '#c2185b',
+  portkey: '#0f766e', linkup: '#1e3a8a', parallel: '#c2410c', scrapingbee: '#a16207', 'bright-data': '#1d4ed8', hyperbrowser: '#334155', daytona: '#15803d',
+  zep: '#5b21b6', supermemory: '#1e40af', chroma: '#c2410c', turbopuffer: '#0369a1', motherduck: '#a16207', instantdb: '#9a3412', powersync: '#1d4ed8',
+  electric: '#0e7490', nile: '#0f766e', creem: '#9a3412', autumn: '#7c2d12', lago: '#1e40af', superwall: '#0f766e', adapty: '#5b21b6', svix: '#1d4ed8',
+  hookdeck: '#1e3a8a', plunk: '#111827', 'stack-auth': '#4338ca', logfire: '#be185d', signoz: '#b91c1c', 'microsoft-clarity': '#0f6cbd', ahrefs: '#1d4ed8',
+  appsflyer: '#15803d', branch: '#0369a1', browserstack: '#b45309', depot: '#15803d', lokalise: '#1d4ed8', tolgee: '#b0336e', maptiler: '#1e40af',
+  playfab: '#c2410c',
 }
 /** The provider's own color. One without a known color gets its own from a small palette, always the same. */
 export const brandHex = (id?: string): string => (!id ? '#868c90' : ICONS[id] ? `#${ICONS[id].hex}` : (COLORS[id] ?? APP_COLORS[hash(id) % APP_COLORS.length]!))
