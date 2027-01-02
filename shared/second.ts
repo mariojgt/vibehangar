@@ -1,5 +1,7 @@
 /** Codes from an authenticator app, as in RFC 6238: a secret that the phone and the server both know, and the time. */
 
+import { QR_ROOM } from './qr.ts'
+
 export const CODE_SECONDS = 30
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
@@ -23,6 +25,10 @@ export function secretBytes(secret: unknown): Uint8Array<ArrayBuffer> | undefine
 /** What a browser makes up when it gives a code, and shows instead of one for a while. */
 export const newDevice = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-/** What the picture with the squares says. The app shows `name` next to the code. */
-export const codeLink = (secret: string, name: string): string =>
-  `otpauth://totp/${encodeURIComponent(`Vibehangar:${name}`)}?secret=${secret}&issuer=Vibehangar`
+/** What the picture with the squares says. The app shows `name` next to the code. A long one is cut, so that it fits into the picture. */
+export function codeLink(secret: string, name: string): string {
+  const letters = [...name.toWellFormed()]
+  const link = () => `otpauth://totp/${encodeURIComponent(`Vibehangar:${letters.join('')}`)}?secret=${secret}&issuer=Vibehangar`
+  while (link().length > QR_ROOM) letters.pop()
+  return link()
+}

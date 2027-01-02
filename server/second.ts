@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import type { SecondStep } from '../shared/api.ts'
 import { CODE_SECONDS, secretBytes } from '../shared/second.ts'
 import type { Db } from './db.ts'
-import { bad, brake, HttpError, readJson, sha, SMALL, type Req } from './http.ts'
+import { bad, HttpError, readJson, sha, SMALL, type Req } from './http.ts'
 
 /**
  * The optional second step for the master password: a code from an app on the owner's phone (RFC 6238). With it, a
@@ -14,14 +14,16 @@ const DAY = 86400000
 const TRUST = 30 * DAY
 /** So that the newest browsers stay known, however often somebody signs in. */
 const MAX_TRUSTED = 50
-/** Wrong codes count for the vault and not for an address: whoever gets that far knows the password. */
-const WRONG = 'second'
 
 interface Row {
   secret: string
   /** The last time step a code was used for. Each works once. */
   last: number
   at: number
+  /** Wrong codes since the last right one. They count for the vault and not for an address: whoever gets that far knows the password. */
+  wrong: number
+  /** Until then no code is looked at. */
+  until: number
 }
 
 /** The code for one time step. */
@@ -46,8 +48,7 @@ function stepOf(secret: string, code: unknown, after = 0): number | undefined {
 }
 
 export function createSecond(db: Db, t: { audit: (actor: string, action: string) => void; prove: (ip: string, proof: unknown, message: string) => void }) {
-  const { guard, failed, passed } = brake(db)
-  const row = () => db.get<Row>('SELECT secret, last, at FROM second WHERE id = 1')
+  const row = () => db.get<Row>('SELECT * FROM second WHERE id = 1')
   /** From now on this browser is known. One that sends nothing useful is asked again. */
   const trust = (device: unknown): void => {
     if (!isDevice(device)) return
@@ -63,19 +64,22 @@ export function createSecond(db: Db, t: { audit: (actor: string, action: string)
     if (!row()) return false
     if (isDevice(b.device) && db.get('SELECT 1 FROM trusted WHERE hash = ? AND expires > ?', sha(b.device), Date.now())) return false
     if (typeof b.code !== 'string' || !b.code.trim()) throw new HttpError(428, 'Enter the code from your authenticator app too.')
-    guard(WRONG)
     return true
   }
-  /** After the password was right. */
+  /**
+   * After the password was right. Nothing outside may tell a wrong code from a wrong password, or a code that came too
+   * soon: each of them would say that the password is right.
+   */
   function codeIsRight(code: unknown, device: unknown): boolean {
     const r = row()!
+    if (r.until > Date.now()) return false
     const step = stepOf(r.secret, code, r.last)
     if (step === undefined) {
-      failed(WRONG)
+      // Four tries are free. Then each one takes twice as long, up to 15 minutes, until a code is right.
+      db.run('UPDATE second SET wrong = wrong + 1, until = ?', r.wrong < 4 ? 0 : Date.now() + Math.min(900, 2 ** (r.wrong - 4)) * 1000)
       return false
     }
-    passed(WRONG)
-    db.run('UPDATE second SET last = ?', step)
+    db.run('UPDATE second SET last = ?, wrong = 0, until = 0', step)
     trust(device)
     return true
   }

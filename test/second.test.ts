@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { caller } from '../server/http.ts'
 import { codeAt } from '../server/second.ts'
 import { Api, ApiError, type SecondStep, type Status } from '../shared/api.ts'
 import { changePassword, createToken, createVault, turnOffSecond, turnOnSecond, unlock, unlockWithRecovery } from '../shared/auth.ts'
@@ -13,7 +12,7 @@ import { startServer } from './helpers.ts'
 const PASSWORD = 'correct horse battery staple'
 const code = (secret: string, steps = 0) => codeAt(secret, Math.floor(Date.now() / 30000) + steps)
 const says = (status: number, text: RegExp) => (e: unknown) => e instanceof ApiError && e.status === status && text.test(e.message)
-const WRONG = says(401, /^The password or the code is not right\.$/)
+const WRONG = says(401, /^The password or the code is not right\. After a few wrong ones, wait/)
 
 /** Each test has a vault of its own. */
 async function fresh(t: { after: (f: () => Promise<void>) => void }) {
@@ -41,6 +40,7 @@ test('the picture stays the one that real readers could read', () => {
   const print = (text: string) => createHash('sha256').update(qr(text).map((r) => r.map(Number).join('')).join('\n')).digest('hex').slice(0, 16)
   assert.deepEqual(['a', 'otpauth://totp/x?secret=ABC', 'b'.repeat(100), 'c'.repeat(150), 'd'.repeat(213)].map((x) => [qr(x).length, print(x)]), [[21, 'e8ab680854e4019c'], [29, '073ffb1da92c13a7'], [41, '0339ecfa2cbd2d4d'], [49, 'c2a3fb5dd1e5ce67'], [57, '3a594c930770a919']])
   assert.throws(() => qr('e'.repeat(214)), /too long/)
+  for (const name of ['иванов.александр.петрович@example.com', '🛩'.repeat(60), 'a'.repeat(200), 'half \ud83d']) assert.ok(qr(codeLink(newCodeSecret(), name)).length)
 })
 
 test('a new browser needs the code, and one that gave it is known for a while', async (t) => {
@@ -77,22 +77,52 @@ test('a new browser needs the code, and one that gave it is known for a while', 
   assert.ok(!all.includes(secret) && !all.includes(device))
 })
 
-test('guessing the code gets nowhere, from any address, and the owner hears about it', async (t) => {
+test('guessing the code gets nowhere, from any address, and says nothing about the password', async (t) => {
   const { url, db, vault, secret } = await fresh(t)
-  const device = newDevice()
-  await turnOnSecond(vault, PASSWORD, secret, { code: code(secret), device })
-  for (let i = 0; i < 5; i++) {
-    // As if each try came from another address.
-    await db.run('DELETE FROM attempts WHERE who <> ?', caller('second'))
+  await turnOnSecond(vault, PASSWORD, secret, { code: code(secret) })
+  // As if each try came from another address.
+  const elsewhere = () => db.run('DELETE FROM attempts')
+  const wait = async () => ((await db.all('SELECT until FROM second')) as { until: number }[])[0]!.until - Date.now()
+  for (let i = 0; i < 4; i++) {
+    await elsewhere()
     await assert.rejects(unlock(url, PASSWORD, { code: '000000' }), WRONG)
+    assert.ok((await wait()) <= 0)
   }
-  await db.run('DELETE FROM attempts WHERE who <> ?', caller('second'))
-  await assert.rejects(unlock(url, PASSWORD, { code: code(secret) }), says(429, /Too many/))
-  await db.run('DELETE FROM attempts')
-  await db.run("UPDATE audit SET at = at - 600000 WHERE action = 'login.stopped'")
-  const v = await unlock(url, PASSWORD, { device })
-  assert.ok(v.stoppedTries >= 1)
-  assert.equal((await unlock(url, PASSWORD, { device })).stoppedTries, 0)
+  for (let i = 0; i < 6; i++) {
+    await elsewhere()
+    await assert.rejects(unlock(url, PASSWORD, { code: '000000' }), WRONG)
+    await db.run('UPDATE second SET until = 0')
+  }
+  await elsewhere()
+  await assert.rejects(unlock(url, PASSWORD, { code: '000000' }), WRONG)
+  assert.ok((await wait()) > 55_000, 'over a minute after the eleventh')
+  await elsewhere()
+  // Now even the right code comes too soon. It gets the same answer as a wrong password, which is not counted here.
+  await assert.rejects(unlock(url, PASSWORD, { code: code(secret, 1) }), WRONG)
+  await assert.rejects(unlock(url, 'not the password', { code: code(secret, 1) }), WRONG)
+  const before = await wait()
+  await assert.rejects(unlock(url, PASSWORD, { code: '000000' }), WRONG)
+  assert.ok((await wait()) <= before, 'somebody who goes on trying does not make it longer')
+  await elsewhere()
+  await db.run('UPDATE second SET until = 1')
+  await unlock(url, PASSWORD, { code: code(secret, 1) })
+  assert.deepEqual({ ...(await db.all<object>('SELECT wrong, until FROM second'))[0] }, { wrong: 0, until: 0 })
+})
+
+test('the owner hears about somebody who has the password, and not about their own typing mistakes', async (t) => {
+  const { url, db, vault, secret } = await fresh(t)
+  const again = () => db.run('UPDATE second SET last = 0')
+  await turnOnSecond(vault, PASSWORD, secret, { code: code(secret) })
+  const mine = newDevice()
+  await again()
+  await assert.rejects(unlock(url, PASSWORD, { code: '000000', device: mine }), WRONG)
+  assert.equal((await unlock(url, PASSWORD, { code: code(secret), device: mine })).stoppedTries, 0)
+  await assert.rejects(unlock(url, PASSWORD, { code: '000000', device: newDevice() }), WRONG)
+  await assert.rejects(unlock(url, 'not the password', { code: '000000', device: newDevice() }), WRONG)
+  // A moment later, which is what somebody would choose who knows when the owner signs in.
+  const v = await unlock(url, PASSWORD, { device: mine })
+  assert.deepEqual([v.stoppedTries, v.wrongTries], [1, 1])
+  assert.equal((await unlock(url, PASSWORD, { device: mine })).stoppedTries, 0)
 })
 
 test('without the phone: the recovery key opens the vault and removes the code', async (t) => {

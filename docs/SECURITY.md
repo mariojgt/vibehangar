@@ -54,8 +54,8 @@ flowchart TD
 **Settings → Code from your phone** asks for more than the password: a browser that is new here also needs the six numbers that an authenticator app shows (RFC 6238). Without them the server does not hand out the encrypted vault, so a password that somebody found or guessed is not enough.
 
 - A browser that gave a code is not asked again for 30 days. It makes up a long random value that stands for the code from then on. That value opens nothing without the password, and the server only stores its hash. A new password, new encryption keys and **Lock all other devices** take it back from every other browser.
-- Each code works once. Wrong codes are counted for the whole vault and not per address, so somebody with many addresses gets no extra tries. Browsers that gave a code before, passkeys and the recovery key keep working meanwhile.
-- The answer is the same when the password is wrong and when the code is wrong. When the password was right and only the code was wrong, the log says so, and you are told at the next sign-in, because then somebody knows your password.
+- Each code works once. Wrong codes are counted for the whole vault and not per address, so somebody with many addresses gets no extra tries. After four, each further one has to wait longer, up to 15 minutes, until a code is right. Browsers that gave a code before, passkeys and the recovery key keep working meanwhile.
+- The answer is the same when the password is wrong, when the code is wrong and when it came too soon. When the password was right and only the code was wrong, the log says so, and you are told at the next sign-in, because then somebody knows your password.
 - Turning it on or off needs the password.
 - The recovery key opens the vault without a code, for when the phone is gone, and turns this off when you choose the new password. Keep that key somewhere else than the password.
 - A passkey needs no code, because it already is something you have.
