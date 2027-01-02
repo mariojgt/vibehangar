@@ -26,7 +26,7 @@ export function RunMark({ state, size = 18 }: { state: RunState | 'unknown'; siz
   return <Icon aria-hidden size={size} strokeWidth={2.2} className={cx('shrink-0', tone, state === 'running' && 'animate-spin [animation-duration:2.4s]')} />
 }
 /** What happened, in words: "Released", "Build broken", "58 times". */
-const wordFor = (e: LiveEvent): string =>
+export const wordFor = (e: LiveEvent): string =>
   e.type === 'error' ? (e.count ? `${e.count} ${e.count === 1 ? 'time' : 'times'}` : 'Error') : e.type === 'push' ? (e.state ? RUN[e.state].check : 'Pushed') : e.preview ? (e.state === 'ok' ? 'Preview ready' : e.state === 'failed' ? 'Preview failed' : RUN[e.state ?? 'unknown'].deploy) : RUN[e.state ?? 'unknown'].deploy
 
 export const AppState = ({ x }: { x: AppLive }) => {
