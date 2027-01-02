@@ -8,6 +8,7 @@ import { readVariables, renderDotenv } from '../../../shared/ops.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { edit } from '../editor.tsx'
+import { ReplaceButton } from '../replace.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, copy, cx, download, Empty, IconButton, Page, Segmented, Select, useShown } from '../ui.tsx'
 
@@ -78,6 +79,7 @@ export function KeyRows({ rows, withApp = true }: { rows: KeyRow[]; withApp?: bo
           {r.in.map((x) => x.secret.hasSecret
             ? <Button key={x.secret.id} small look="quiet" icon={Copy} aria-label={`Copy ${r.key} of ${r.app.name}, ${x.env.name}`} onClick={() => copyValue(x.secret, x.env.name)}>{x.env.name}</Button>
             : <span key={x.secret.id} className="px-2.5 text-[0.9rem] text-ink3">{x.env.name} is empty</span>)}
+          <ReplaceButton id={(r.in.find((x) => x.env.type === 'production') ?? r.in[0]!).secret.id} name={`${r.key} of ${r.app.name}`} />
           <IconButton icon={shown ? EyeOff : Eye} label={`${shown ? 'Hide' : 'Show'} ${r.key} of ${r.app.name}`} onClick={() => void toggle(r)} />
         </Row>
       )

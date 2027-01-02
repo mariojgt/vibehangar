@@ -307,14 +307,14 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
 }
 
 /** Keys worth replacing: not changed for half a year, or the same value in several apps. */
-export function keyReview(d: Data, now = Date.now()): { old: { secret: Rec<Secret>; days: number }[]; shared: { key: string; apps: Rec<App>[] }[] } {
+export function keyReview(d: Data, now = Date.now()): { old: { secret: Rec<Secret>; days: number }[]; shared: { id: string; key: string; apps: Rec<App>[] }[] } {
   const active = new Set(d.apps.filter((a) => a.status !== 'archived').map((a) => a.id))
   const keys = d.secrets.filter((s) => active.has(s.appId) && s.hasSecret && looksSensitive(s.key))
   const by = new Map<string, Rec<Secret>[]>()
   for (const s of keys) if (s.fp) by.set(s.fp, [...(by.get(s.fp) ?? []), s])
   return {
     old: keys.map((secret) => ({ secret, days: Math.floor((now - secret.changedAt) / 86400000) })).filter((x) => x.days >= 180).sort((a, b) => b.days - a.days),
-    shared: [...by.values()].map((l) => ({ key: l[0]!.key, apps: d.apps.filter((a) => l.some((s) => s.appId === a.id)) })).filter((x) => x.apps.length > 1),
+    shared: [...by.values()].map((l) => ({ id: l[0]!.id, key: l[0]!.key, apps: d.apps.filter((a) => l.some((s) => s.appId === a.id)) })).filter((x) => x.apps.length > 1),
   }
 }
 

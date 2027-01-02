@@ -104,7 +104,8 @@ export interface HostKeys {
   /** The page on which the variables are set. */
   url?: string
 }
-const settingsPage = (r: LiveRow) => r.adminUrl && (r.adminUrl.endsWith('/dashboard') ? r.adminUrl : `${r.adminUrl.replace(/\/$/, '')}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
+/** The page on which a host lets you change the variables of a project. */
+export const settingsPage = (r: LiveRow): string | undefined => r.adminUrl && (r.adminUrl.endsWith('/dashboard') ? r.adminUrl : `${r.adminUrl.replace(/\/$/, '')}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
 /** What a mark under "not needed" is called for a key that one side does not have. */
 export const hostMark = (name: string): string => `host:${name}`
 /** Compares the names of an app's production keys with what its host has. Nothing when the host was not asked, or did not tell. */
