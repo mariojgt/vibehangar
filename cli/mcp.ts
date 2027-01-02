@@ -8,9 +8,11 @@ import { newId, randomBytes } from '../shared/crypto.ts'
 import { holdsValue, onlyInFile, parseDotenv, updateDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
 import { readCategories, typesOf } from '../shared/apptypes.ts'
+import type { Scan } from '../shared/import.ts'
+import { relate, relatedTo, sayGuess, setRelated } from '../shared/related.ts'
 import {
   APP_STATUSES, APP_TYPES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
-  type Service, type Task,
+  type Service, type Task, type Data,
 } from '../shared/model.ts'
 import { ASKABLE, testKeys, type Tested } from '../shared/alive.ts'
 import { variables } from '../shared/lookup.ts'
@@ -138,6 +140,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
 
   // ---- reading
   const workedOn = (a: App) => (lastWorked(a) ? dayOf(lastWorked(a)!) : undefined)
+  const worksWith = (d: Data, a: Rec<App>) => relatedTo(d, a).map((x) => x.name)
   const allApps = (v: Vault) => {
     const d = v.data
     const r = costReport(d)
@@ -145,7 +148,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
       monthlyCost: money(r.monthly, r.currency),
       costsWithoutExchangeRate: r.missingRates.length ? r.missingRates : undefined,
       apps: d.apps.map((a) => ({
-        name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
+        name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, worksWith: worksWith(d, a), description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
         monthlyCost: money(appMonthly(r, a.id), r.currency), openTasks: d.tasks.filter((t) => t.appId === a.id && !t.done).length,
       })),
       needsAttention: findIssues(d).map((i) => `[${i.level}] ${i.title}. ${i.detail}`),
@@ -159,7 +162,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     const r = costReport(d)
     const leaks = leaksOf(d, a)
     return {
-      id: a.id, name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
+      id: a.id, name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, worksWith: worksWith(d, a), description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
       onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, everybodyCanReadTheCode: isPublic(d, a) || undefined, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, scriptsInItsPages: a.needs?.tags?.map(sayTag), aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
@@ -294,6 +297,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     stack: z.array(z.string()).optional(),
     types: z.array(z.enum(APP_TYPES as [string, ...string[]])).optional().describe('What it is. Only needed when what Vibehangar made of the code is wrong. An empty list goes back to that.'),
     categories: z.array(z.string()).optional().describe('Categories of the user, such as Work. Replaces the current list.'),
+    worksWith: z.array(z.string()).optional().describe('Other apps here that belong with it, such as its backend, by name. Replaces the current list. Ask the user before you link apps.'),
     repositories: z.array(z.string()).optional().describe('Repository URLs. Replaces the current list.'),
     folder: z.string().optional().describe('Absolute path on this computer'),
     links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
@@ -302,7 +306,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     appStoreId: z.string().optional().describe('The number in the App Store address'),
     setup: z.string().optional(),
     notes: z.string().optional(),
-  }, async ({ app, repositories, folder, links, status, types, categories, androidPackage, iosBundleId, appStoreId, ...rest }, v) => {
+  }, async ({ app, repositories, folder, links, status, types, categories, worksWith: others, androidPackage, iosBundleId, appStoreId, ...rest }, v) => {
     const had = app ? appOf(v, app).phones : undefined
     const phones = androidPackage || iosBundleId || appStoreId ? {
       ...had, ...(androidPackage ? { android: { ...had?.android, id: androidPackage } } : {}),
@@ -313,15 +317,18 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
       ...rest, status: status as App['status'] | undefined, types: types as App['types'], labels: categories && readCategories(categories.join(',')), localPath: folder ? expand(folder) : undefined,
       repos: repositories?.map((url) => ({ url: repoUrl(url) })), links: links?.filter((l) => safeUrl(l.url)),
     })
+    // Looked up first, so that a wrong name changes nothing.
+    const linked = others?.map((x) => appOf(v, x).id)
     const here = (a?: App) => (folder ? { copies: [...(a?.copies ?? []).filter((c) => c.computer !== computerName()), { ...a?.copies?.find((c) => c.computer === computerName()), computer: computerName(), path: expand(folder), seen: Date.now() }] } : {})
     if (app) {
       const a = appOf(v, app)
       await v.patch<App>(a.id, { ...fields, ...here(a) })
+      if (linked) await setRelated(v, a.id, linked)
       return `Updated ${rest.name ?? a.name}.`
     }
     if (!rest.name) throw new Error('A new app needs a name.')
     if (v.data.apps.some((a) => a.name.toLowerCase() === rest.name!.toLowerCase())) throw new Error(`${rest.name} already exists. Pass app to update it.`)
-    await v.create({ kind: 'app', status: 'building', ...fields, ...here(), name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
+    await v.create({ kind: 'app', status: 'building', ...fields, ...here(), related: linked?.length ? linked : undefined, name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
     return `Added ${rest.name}.`
   })
 
@@ -569,7 +576,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
       linksLeftOut: s.left.length ? s.left.map((x) => `${x.file} leads to ${x.to}, outside of this project`) : undefined,
       needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }
-    return save ? { saved: await importScan(v, s, { files: includeFiles }), ...report } : report
+    if (!save) return report
+    const scans = new Map<string, Scan>()
+    const log = await importScan(v, s, { files: includeFiles, saved: scans })
+    const pairs = await relate(v, scans)
+    return { saved: log, mayBelongTogether: pairs.length ? pairs.map((g) => ({ apps: [g.app.name, g.other.name], why: sayGuess(g) })) : undefined, ...report }
   })
 
   // ---- things the user can attach to a chat. Names only, like the tools above.

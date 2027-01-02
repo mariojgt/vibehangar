@@ -54,6 +54,8 @@ export interface Needs {
   /** Signing keys and similar files that are in the project folder. */
   files: { path: string; purpose: string }[]
   phones: Phones
+  /** What this app is called at a host, from the settings file in the project. */
+  hosted?: { provider: string; id: string }[]
   ai?: AiSetup
   /** Places where others may see a key. */
   leaks?: Leak[]
@@ -102,6 +104,8 @@ export interface Copy {
 
 export type AppType = 'web' | 'android' | 'ios' | 'desktop' | 'server' | 'extension' | 'game' | 'tool'
 export const APP_TYPES: AppType[] = ['web', 'android', 'ios', 'desktop', 'server', 'extension', 'game', 'tool']
+/** Why another app may belong to this one: its address is in a variable, they share a name, or a file mentions it. `from` is that variable or file. */
+export interface Hint { appId: string; how: 'address' | 'name' | 'said'; from: string }
 export interface App {
   kind: 'app'
   name: string
@@ -114,6 +118,10 @@ export interface App {
   types?: AppType[]
   /** Categories that the user made up, such as "Work". */
   labels?: string[]
+  /** Ids of apps that belong with this one, such as its backend. */
+  related?: string[]
+  /** What the last scan found about that, for the user to say yes or no. */
+  hints?: Hint[]
   repos?: { url: string; label?: string }[]
   localPath?: string
   copies?: Copy[]

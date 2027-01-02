@@ -12,6 +12,7 @@ import { PROVIDER, sayTag } from '../shared/providers.ts'
 import { allVisits, appLive } from '../shared/live.ts'
 import { testKeys, type Tested } from '../shared/alive.ts'
 import { sayTypes } from '../shared/apptypes.ts'
+import { relate, sayGuess } from '../shared/related.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
@@ -348,6 +349,7 @@ async function main(argv: string[]): Promise<void> {
       const projects = findProjects(expand(p[1] ?? '.'))
       if (!projects.length) throw new Error('No projects found there.')
       const vault = o.save ? await connect() : null
+      const saved = new Map<string, Scan>()
       let failed = 0
       for (const dir of projects) {
         let s: Scan
@@ -374,8 +376,10 @@ async function main(argv: string[]): Promise<void> {
         for (const x of ai?.exposed ?? []) say(`  WARNING      ${x.file} has a key written out in it: ${x.what}`)
         for (const x of s.needs.leaks ?? []) say(`  WARNING      ${LEAK_TEXT[x.where].title}: ${sayLeak(x)}\n               ${LEAK_TEXT[x.where].risk} ${LEAK_TEXT[x.where].fix}`)
         for (const x of sayUnseen(s.unseen)) say(`  NOT CHECKED  ${x}`)
-        if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
+        if (vault) for (const l of await importScan(vault, s, { files: o.files, saved })) say(`  > ${l}`)
       }
+      const pairs = vault ? await relate(vault, saved) : []
+      if (pairs.length) say(`\nThese may belong together. Say yes or no on the page of the app:\n${pairs.map((g) => `  ${g.app.name} and ${g.other.name}. ${sayGuess(g)}`).join('\n')}`)
       return say(`\n${plural(projects.length - failed, 'project')}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
     }
 

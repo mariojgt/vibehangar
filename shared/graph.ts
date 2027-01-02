@@ -2,6 +2,8 @@ import type { App, Data, Rec, Service } from './model.ts'
 import { environmentsOf, variablesOf } from './lookup.ts'
 import { CATEGORY_LABEL } from './model.ts'
 import { PROVIDER } from './providers.ts'
+import { relatedTo, together } from './related.ts'
+import { sayTypes } from './apptypes.ts'
 import { costReport, money } from './report.ts'
 import { plural } from './text.ts'
 
@@ -122,6 +124,8 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
         badges: [s.cost?.amount ? `${money(s.cost.amount, s.cost.currency)}${unit}` : '', n ? plural(n, 'key') : ''].filter(Boolean),
       }
     })
+  const others = relatedTo(d, app)
+  for (const a of others) right.push({ id: `app:${a.id}`, recordId: a.id, type: 'app', title: a.name, subtitle: sayTypes(a) || a.description || a.status, badges: [] })
   if (files.length)
     right.push({ id: `files:${app.id}`, type: 'files', title: 'Keys and files', subtitle: files.map((f) => f.name).slice(0, 2).join(', '), badges: [plural(files.length, 'file')] })
 
@@ -132,6 +136,7 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
     for (const e of users) link(e.id, s.id, e.hostId === s.id ? { label: 'runs on' } : {})
     if (!users.length) link(main, s.id, { dashed: true })
   }
+  for (const a of others) link(main, `app:${a.id}`, { label: 'works with' })
   if (files.length) link(main, `files:${app.id}`, { dashed: true })
 
   const layout = app.layout && Object.fromEntries(Object.entries(app.layout).map(([id, at]) => [byAddress(app, id), at]))
@@ -144,7 +149,7 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
     if (guess >= 0) edges.splice(guess, 1)
     link(c.from, c.to, { label: c.label, custom: true })
   }
-  const columns = app.layout ? undefined : headings([['Domains and code', left.length], ['Environments', middle.length], ['Services', right.length]])
+  const columns = app.layout ? undefined : headings([['Domains and code', left.length], ['Environments', middle.length], [others.length ? 'Services and related apps' : 'Services', right.length]])
   return { nodes, edges, columns }
 }
 
@@ -154,7 +159,7 @@ export function portfolioGraph(d: Data, max = Infinity): Graph {
   const active = d.apps.filter((a) => a.status !== 'archived')
   const links = (a: Rec<App>) => d.services.filter((s) => s.appIds.includes(a.id)).length
   const top = new Set([...active].sort((a, b) => links(b) - links(a)).slice(0, max))
-  const apps = active.filter((a) => top.has(a))
+  const apps = together(d, active.filter((a) => top.has(a)))
   const ids = new Set(apps.map((a) => a.id))
   const rank = new Map(apps.map((a, i) => [a.id, i]))
   const users = (s: Rec<Service>) => s.appIds.filter((id) => ids.has(id))
@@ -164,6 +169,7 @@ export function portfolioGraph(d: Data, max = Infinity): Graph {
     .filter((s) => users(s).length)
     .sort((a, b) => height(a) - height(b) || a.name.localeCompare(b.name))
   const edges: GraphEdge[] = services.flatMap((s) => users(s).map((id) => ({ id: `${id}>${s.id}`, from: id, to: s.id })))
+  for (const [i, a] of apps.entries()) for (const b of relatedTo(d, a)) if (apps.indexOf(b) > i) edges.push({ id: `${a.id}>${b.id}`, from: a.id, to: b.id })
   const card = (s: Rec<Service>) => ({
     id: s.id, recordId: s.id, type: 'service' as const, title: s.name, provider: s.provider,
     subtitle: CATEGORY_LABEL[s.category], badges: [plural(users(s).length, 'app')],

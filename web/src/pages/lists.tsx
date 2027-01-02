@@ -9,6 +9,7 @@ import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon, TypeIcon, Types } from '../icons.tsx'
+import { Guesses, WorksWith } from '../related.tsx'
 import { act, go, toast, useData } from '../store.ts'
 import { FirstSteps } from '../first.tsx'
 import { Breaks, Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
@@ -69,6 +70,7 @@ export function AppsPage() {
               {categories.length > 0 && <Segmented label="Category" value={chosen} onChange={(c) => choose({ category: c })} options={[{ value: '', label: 'Every category' }, ...categories.map((c) => ({ value: c.name, label: c.name, count: fits(type, c.name).length }))]} />}
             </div>
           )}
+          <Guesses d={d} />
           {!list.length && <Card><Empty title="No app fits these filters" action={<Button onClick={() => choose({ status: 'all', type: 'all', category: '' })}>Show all apps</Button>} /></Card>}
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.map((a) => {
             const services = d.services.filter((s) => s.appIds.includes(a.id))
@@ -84,6 +86,7 @@ export function AppsPage() {
                   </span>
                   <span className="mt-3.5 line-clamp-2 text-ink2">{a.description || 'No description yet'}</span>
                   <Types app={a} className="mt-3" />
+                  <WorksWith d={d} app={a} />
                   <span className="mt-3 mb-5 block">{!!a.stack?.length && <Stack names={a.stack} max={4} />}</span>
                   <span className="mt-auto flex items-center gap-4">
                     <span className="relative flex flex-1 items-center gap-2.5" title={services.map((s) => s.name).join(', ')}>

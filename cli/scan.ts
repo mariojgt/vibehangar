@@ -98,6 +98,8 @@ const HOST_FILES: [string, string][] = [
   ['wrangler.jsonc', 'cloudflare'], ['wrangler.json', 'cloudflare'], ['fly.toml', 'fly'], ['render.yaml', 'render'],
   ['railway.json', 'railway'], ['railway.toml', 'railway'], ['amplify.yml', 'aws'], ['serverless.yml', 'aws'], ['cdk.json', 'aws'], ['samconfig.toml', 'aws'], ['azure.yaml', 'azure'], ['cloudbuild.yaml', 'google-cloud'], ['.gitlab-ci.yml', 'gitlab'], ['bitbucket-pipelines.yml', 'bitbucket'], ['.circleci/config.yml', 'circleci'], ['codecov.yml', 'codecov'], ['convex.json', 'convex'], ['appwrite.json', 'appwrite'], ['trigger.config.ts', 'trigger-dev'], ['sentry.properties', 'sentry'], ['shopify.app.toml', 'shopify'], ['infisical.json', 'infisical'], ['doppler.yaml', 'doppler'], ['supabase/config.toml', 'supabase'], ['eas.json', 'expo'], ['.do/app.yaml', 'digitalocean'], ['firebase.json', 'firebase'],
 ]
+/** Where people and AI tools write down what a project works with. */
+const SAYS = /^([^/]+\/)?([^/]+\.md|\.env\.(example|sample|template)|(docker-)?compose[\w.-]*\.ya?ml|Makefile|fly[\w.-]*\.toml)$/
 const KEY_FILES: [RegExp, string][] = [
   [/\.(jks|keystore)$/i, 'Android signing key'], [/\.p8$/i, 'Apple API key'], [/\.(p12|pfx)$/i, 'Signing certificate'],
   [/\.mobileprovision$/i, 'Apple provisioning profile'], [/^google-services\.json$/, 'Firebase config (Android)'],
@@ -273,6 +275,11 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   }
   for (const x of needs.tags ?? []) providers.add(x.provider)
   for (const [f, id] of HOST_FILES) if (exists(join(dir, f))) providers.add(id)
+  // One project can have several apps there, each with its own file, such as "fly.worker.toml".
+  const flies = paths.filter((x) => /^([^/]+\/)?fly(\.[\w-]+)?\.toml$/.test(x)).slice(0, 20)
+  if (flies.length) providers.add('fly')
+  const hosted = [...new Set(flies.flatMap((x) => /^app\s*=\s*["']([a-z0-9-]{1,63})["']/m.exec(read(join(dir, x)) ?? '')?.[1] ?? []))]
+  if (hosted.length) needs.hosted = hosted.map((id) => ({ provider: 'fly', id }))
 
   const domains = new Map<string, string | undefined>()
   for (const e of envs)
@@ -300,6 +307,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
     dir, name: basename(dir), description: (description && withoutKeys(description, mine)) || undefined, left, stack: findFrameworks(packages, (f) => exists(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg, mine), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     icon: icon ? { path: icon, changed: stat(join(dir, icon))?.changed ?? 0 } : undefined,
+    said: paths.filter((x) => SAYS.test(x)).sort((a, b) => a.length - b.length).slice(0, 30).map((file) => ({ file, text: (read(join(dir, file)) ?? '').slice(0, 40_000) })),
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs, unseen,
   }
 }
