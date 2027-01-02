@@ -228,6 +228,9 @@ async function main(argv: string[]): Promise<void> {
         if (s.files.length) say(`  Key files    ${s.files.map((f) => f.path).join(', ')}`)
         if (s.missing.length) say(`  Not set      ${s.missing.join(', ')}`)
         if (s.needs.tools.length) say(`  Needs        ${[...s.needs.tools, ...s.needs.local].map((t) => `${t.name}${t.version ? ` ${t.version}` : ''}`).join(', ')}`)
+        const ai = s.needs.ai
+        if (ai) say(`  AI setup     ${[...ai.servers.map((x) => `${x.name} (MCP)`), ...ai.guides, ...ai.skills.map((x) => `${x.name} (${x.type})`)].join(', ')}`)
+        for (const x of ai?.exposed ?? []) say(`  WARNING      ${x.file} has a key written out in it: ${x.what}`)
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
       return say(`\n${projects.length} ${projects.length === 1 ? 'project' : 'projects'}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)

@@ -131,7 +131,7 @@ function view(r: string[]): ReactNode {
 }
 
 interface Hit { id: string; title: string; sub: string; kind: string; mono?: boolean; icon: ReactNode; open: () => void; link?: string }
-const KIND_ICON: Record<FoundKind, LucideIcon> = { app: Boxes, service: Wrench, env: FileText, key: KeyRound, file: FileKey, domain: Globe, repo: FolderGit2, account: Plug, task: ListChecks }
+const KIND_ICON: Record<FoundKind, LucideIcon> = { app: Boxes, service: Wrench, env: FileText, key: KeyRound, file: FileKey, domain: Globe, repo: FolderGit2, account: Plug, task: ListChecks, tool: Bot }
 const Glyph = ({ icon: Icon }: { icon: LucideIcon }) => <span className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><Icon size={17} /></span>
 
 function SearchBox({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -144,7 +144,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null)
   const all = useMemo(() => findable(d), [d])
   const hits = useMemo((): Hit[] => {
-    const tabs: Partial<Record<FoundKind, string>> = { env: 'variables', key: 'variables', file: 'files' }
+    const tabs: Partial<Record<FoundKind, string>> = { env: 'variables', key: 'variables', file: 'files', tool: 'setup' }
     const show = (f: Found): Hit => {
       const app = f.apps[0]
       const tab = tabs[f.kind]

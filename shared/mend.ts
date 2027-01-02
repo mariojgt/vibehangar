@@ -1,5 +1,5 @@
 import {
-  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type App, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
+  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
   type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Task,
 } from './model.ts'
 
@@ -43,8 +43,13 @@ const cost = orNull(shape<Cost>({ amount: [number, undefined], currency: [text, 
 const phone = shape<Phone>({ id: text, version: text, build: text, appleId: text, keystore: text })
 const phones = shape<NonNullable<App['phones']>>({ android: phone, ios: phone })
 const place = shape<{ x: number; y: number }>({ x: [number, undefined], y: [number, undefined] })
+const ai = shape<AiSetup>({
+  servers: [list(shape<AiSetup['servers'][number]>({ name: [text, undefined], in: [list(text), []], runs: text })), []], guides: [list(text), []],
+  skills: [list(shape<AiSetup['skills'][number]>({ type: [oneOf(['skill', 'agent', 'command']), 'skill'], name: [text, undefined], file: [text, ''] })), []],
+  exposed: [list(shape<AiSetup['exposed'][number]>({ file: [text, undefined], what: [text, 'Key'] })), []],
+})
 const needs = shape<Needs>({
-  at: [number, 0], optional: [list(text), []], phones: [phones, {}],
+  at: [number, 0], optional: [list(text), []], phones: [phones, {}], ai,
   tools: [list(shape<Needs['tools'][number]>({ id: [text, undefined], name: [text, undefined], version: text, from: [text, ''] })), []],
   local: [list(shape<Needs['local'][number]>({ name: [text, undefined], version: text, from: [text, ''] })), []],
   keys: [list(shape<Needs['keys'][number]>({ key: [text, undefined], from: [text, ''], or: list(text) })), []],

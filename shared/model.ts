@@ -54,6 +54,18 @@ export interface Needs {
   /** Signing keys and similar files that are in the project folder. */
   files: { path: string; purpose: string }[]
   phones: Phones
+  ai?: AiSetup
+}
+
+/** How AI tools are set up in the project: names and places only. */
+export interface AiSetup {
+  /** MCP servers, the settings files they are in, and the package or host behind each. */
+  servers: { name: string; in: string[]; runs?: string }[]
+  /** Instructions that AI tools read, such as CLAUDE.md and AGENTS.md. */
+  guides: string[]
+  skills: { type: 'skill' | 'agent' | 'command'; name: string; file: string }[]
+  /** Files with a key written out in them, and what it is called. Never the key itself. */
+  exposed: { file: string; what: string }[]
 }
 
 /** Where a project is on one of your computers. Scanning it there keeps this up to date. */

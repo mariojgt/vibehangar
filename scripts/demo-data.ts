@@ -24,13 +24,18 @@ export async function addDemoData(vault: Vault): Promise<void> {
   const ago = (days: number) => Date.now() - days * 86400000
   const on = (path: string, worked: number, computer = 'Ana-MacBook') => ({ computer, path, seen: ago(1), worked: ago(worked) })
 
+  const tidesAi = {
+    servers: [{ name: 'supabase', in: ['.mcp.json', '.cursor/mcp.json'], runs: '@supabase/mcp-server-supabase' }, { name: 'sentry', in: ['.mcp.json'], runs: 'mcp.sentry.dev' }, { name: 'playwright', in: ['.mcp.json'], runs: '@playwright/mcp' }],
+    guides: ['CLAUDE.md', 'AGENTS.md', '.cursor/rules/design.mdc'], skills: [{ type: 'skill' as const, name: 'release', file: '.claude/skills/release/SKILL.md' }, { type: 'command' as const, name: 'check-tides', file: '.claude/commands/check-tides.md' }],
+    exposed: [{ file: '.cursor/mcp.json', what: 'SUPABASE_ACCESS_TOKEN' }],
+  }
   addApp(ids.tides, {
     name: 'Tidewatch', status: 'live', description: 'Tide and surf alerts for small harbours', stack: ['Next.js', 'Tailwind', 'TypeScript'], color: '#1c7c8c',
     repos: [{ url: 'https://github.com/example/tidewatch' }], localPath: '/Users/ana/code/tidewatch', copies: [on('/Users/ana/code/tidewatch', 2), on('/home/ana/tidewatch', 40, 'studio-pc')], links: [{ label: 'Design file', url: 'https://figma.com/file/example' }],
     needs: read({
       tools: [tool('node', 'Node.js', '>=24'), tool('pnpm', 'pnpm', '>=10'), tool('docker', 'Docker', undefined, 'compose.yaml')], local: [{ name: 'PostgreSQL', version: '17', from: 'compose.yaml' }, { name: 'Redis', version: '8', from: 'compose.yaml' }],
       keys: uses({ NEXT_PUBLIC_SUPABASE_URL: 'lib/db.ts', SUPABASE_SERVICE_ROLE_KEY: 'lib/db.ts', STRIPE_SECRET_KEY: 'app/api/stripe/route.ts', STRIPE_WEBHOOK_SECRET: 'app/api/stripe/route.ts', RESEND_API_KEY: 'lib/mail.ts', SENTRY_DSN: 'instrumentation.ts', CRON_SECRET: 'app/api/cron/route.ts', MAPBOX_TOKEN: 'components/map.tsx' }),
-      optional: ['ALERT_RADIUS_KM', 'LOG_LEVEL', 'NEXT_PUBLIC_SITE_URL'], commands: [{ name: 'Install', run: 'pnpm install' }, { name: 'Database', run: 'pnpm db:push' }, { name: 'Start', run: 'pnpm dev' }, { name: 'Test', run: 'pnpm test' }],
+      optional: ['ALERT_RADIUS_KM', 'LOG_LEVEL', 'NEXT_PUBLIC_SITE_URL'], ai: tidesAi, commands: [{ name: 'Install', run: 'pnpm install' }, { name: 'Database', run: 'pnpm db:push' }, { name: 'Start', run: 'pnpm dev' }, { name: 'Test', run: 'pnpm test' }],
     }),
     setup: '## First run\n\n1. Install Node 24 and pnpm\n2. Copy the variables with `write_env_file`, or download them from the Variables tab\n3. Start it:\n\n```\npnpm install\npnpm db:push\npnpm dev\n```\n\nThe harbour list is seeded by `pnpm seed`. Tide data comes from the **NOAA** feed, which needs no key.',
     notes: 'The Stripe webhook must point to `/api/stripe`. After changing prices, update the plan ids in production too.',

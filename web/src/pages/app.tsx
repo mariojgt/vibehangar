@@ -1,4 +1,4 @@
-import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, Trash2, WandSparkles } from 'lucide-react'
+import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, ShieldAlert, Trash2, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
@@ -6,7 +6,7 @@ import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
-import { PROVIDERS, providerForKey } from '../../../shared/providers.ts'
+import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
 import { appMonthly, costReport, lastWorked, money, since } from '../../../shared/report.ts'
@@ -196,6 +196,7 @@ function SetupTab({ app, d }: TabProps) {
           {app.setup ? <Markdown text={app.setup} /> : <p className="text-ink2">Nothing written yet. Edit the app to add steps, or ask your AI tool: "write the setup steps for {app.name} in Vibehangar".</p>}
         </Card>
         {app.notes && <Card title="Notes"><Markdown text={app.notes} /></Card>}
+        <AiCard app={app} />
       </div>
       <div className="space-y-5">
         <Card title="Where it lives">
@@ -222,6 +223,45 @@ function SetupTab({ app, d }: TabProps) {
         {envs.filter((e) => e.deploy).map((e) => <Card key={e.id} title={`Deploy ${e.name}`}><Markdown text={e.deploy!} /></Card>)}
       </div>
     </div>
+  )
+}
+
+const SKILL_KINDS = { skill: 'Skills', agent: 'Agents', command: 'Commands' }
+/** What AI tools find in the project. Only after a scan, since this is read from the project's files. */
+function AiCard({ app }: { app: Rec<App> }) {
+  const ai = app.needs?.ai
+  if (!ai) return null
+  const names = (list: string[]) => <span className="flex flex-wrap gap-1.5 pt-1">{list.map((x) => <code key={x} className="rounded-md bg-ink/5 px-2 py-0.5 font-mono text-[0.85rem] [overflow-wrap:anywhere]">{x}</code>)}</span>
+  return (
+    <Card title="AI setup">
+      <div className="space-y-5">
+        {ai.exposed.length > 0 && (
+          <div role="note" className="flex gap-3 rounded-xl bg-danger-soft p-3.5">
+            <ShieldAlert size={20} className="mt-0.5 shrink-0 text-danger" />
+            <div className="min-w-0"><p className="font-medium">{ai.exposed.length === 1 ? 'A key is written out in this project' : `${ai.exposed.length} keys are written out in this project`}</p>
+              <ul className="my-1">{ai.exposed.map((x) => <li key={x.file + x.what} className="[overflow-wrap:anywhere]"><code className="font-mono text-[0.9em]">{x.what}</code> in <code className="font-mono text-[0.9em]">{x.file}</code></li>)}</ul>
+              <p className="text-ink2">Make a new key, save it under Variables, and let the file read it from a variable. In <code className="font-mono text-[0.9em]">.mcp.json</code> that is <code className="font-mono text-[0.9em]">{'${NAME}'}</code>, in Cursor <code className="font-mono text-[0.9em]">{'${env:NAME}'}</code>. If the file was committed, the old key is in the history too.</p>
+            </div>
+          </div>
+        )}
+        {ai.servers.length > 0 && (
+          <div>
+            <h3 className="mb-1.5 text-[0.87rem] text-ink3">MCP servers</h3>
+            <ul className="space-y-2.5">{ai.servers.map((s) => (
+              <li key={s.name} className="flex items-center gap-3">
+                <ProviderIcon id={providerOfServer(s)?.id ?? s.name} size={30} />
+                <span className="min-w-0 flex-1"><span className="block font-medium [overflow-wrap:anywhere]">{s.name}</span><span className="block text-[0.9rem] text-ink2 [overflow-wrap:anywhere]">{[s.runs, s.in.join(' and ')].filter(Boolean).join(', in ')}</span></span>
+              </li>
+            ))}</ul>
+          </div>
+        )}
+        {ai.guides.length > 0 && <div><h3 className="text-[0.87rem] text-ink3">Instructions</h3>{names(ai.guides)}</div>}
+        {(Object.keys(SKILL_KINDS) as (keyof typeof SKILL_KINDS)[]).map((k) => {
+          const mine = ai.skills.filter((s) => s.type === k)
+          return mine.length > 0 && <div key={k}><h3 className="text-[0.87rem] text-ink3">{SKILL_KINDS[k]}</h3>{names(mine.map((s) => s.name))}</div>
+        })}
+      </div>
+    </Card>
   )
 }
 const Fact = ({ name, children }: { name: string; children: React.ReactNode }) => <div><dt className="text-[0.87rem] text-ink3">{name}</dt><dd className="[overflow-wrap:anywhere]">{children}</dd></div>

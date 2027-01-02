@@ -253,6 +253,12 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   const where = loose[0] && app.get(loose[0].appId)
   if (loose.length) out.push({ level: 'critical', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
 
+  for (const a of active) {
+    const open = a.needs?.ai?.exposed ?? []
+    const files = [...new Set(open.map((x) => x.file))]
+    if (files.length) out.push({ level: files.some((f) => !f.includes('.local.')) ? 'critical' : 'warning', title: `${a.name}: ${open.length === 1 ? 'a key is' : `${open.length} keys are`} written out in ${files.length === 1 ? files[0] : 'AI settings'}`, detail: `${list(open.map((x) => x.what))}. Make a new key, and let the file read it from a variable. If the file was committed, the old key is in the history too.`, appId: a.id, link: `apps/${a.slug}/setup` })
+  }
+
   const order = { critical: 0, warning: 1, info: 2 }
   return out.sort((a, b) => order[a.level] - order[b.level])
 }
