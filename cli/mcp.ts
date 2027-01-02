@@ -259,7 +259,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const row = (t: Tested) => ({ app: v.get<App>(t.secret.appId)?.name, environment: v.get<Environment>(t.secret.environmentId)?.name, key: t.secret.key, service: t.service })
     return {
       refused: r.tested.filter((t) => t.says === 'refused').map(row), works: r.tested.filter((t) => t.says === 'works').map(row), noClearAnswer: r.tested.filter((t) => t.says === 'unsure').map(row),
-      notTested: `${r.skipped} other values belong to services that cannot be asked.`, saved: r.saved,
+      notTested: `${r.skipped} other values belong to services that cannot be asked.`, damaged: r.damaged.length ? r.damaged : undefined, saved: r.saved,
     }
   })
 

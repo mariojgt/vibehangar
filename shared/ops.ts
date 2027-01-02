@@ -101,7 +101,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
       id: cur?.id,
       rev: cur?.rev,
       put: {
-        kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? (cur?.note && !holdsValue(cur.note) ? cur.note : undefined),
+        ...cur, kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? (cur?.note && !holdsValue(cur.note) ? cur.note : undefined),
         order: cur?.order ?? order++, fp: cur?.fp, changedAt: valueChanged ? Date.now() : cur.changedAt, expiresOn: valueChanged ? undefined : cur.expiresOn ?? end,
       },
       ...(valueChanged ? { secret: p.value } : {}),

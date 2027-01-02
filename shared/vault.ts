@@ -223,6 +223,8 @@ export class Vault {
         else {
           // What the value says about itself is right. A date that somebody typed stays when it says nothing.
           if (data.kind === 'secret') data.expiresOn = endOfValue(c.secret) ?? data.expiresOn
+          // What a service said was about the old value. A clock that is ahead must not make it newer than this one.
+          if (data.kind === 'secret') delete data.checkedAt, delete data.works
           if (data.kind === 'secret') data.fp = c.secret.length >= 12 ? await fingerprint(this.secretKey, c.secret) : undefined
           op.secret = await this.box.seal(c.secret, `${lockFor(data.kind)}/${id}`)
         }
@@ -274,8 +276,8 @@ export class Vault {
     return this.secretBox!
   }
 
-  /** Decrypts secret values. Each read is written to the activity log on the server. */
-  async readSecrets(ids: string[]): Promise<Map<string, string>> {
+  /** Decrypts secret values. Each read is written to the activity log on the server. One that does not open is an error, unless there is a list to note it in. */
+  async readSecrets(ids: string[], damaged?: string[]): Promise<Map<string, string>> {
     const box = this.box
     const out = new Map<string, string>()
     const read = async (ids: string[]) => {
@@ -283,9 +285,11 @@ export class Vault {
         const res = await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: ids.slice(i, i + 500) })
         await Promise.all(Object.entries(res).map(async ([id, ct]) => {
           const r = this.records.get(id)
-          out.set(id, await box.open(ct, `${lockFor(r?.kind)}/${id}`).catch(() => {
+          const value = await box.open(ct, `${lockFor(r?.kind)}/${id}`).catch(() => {
+            if (damaged) return void damaged.push(id)
             throw new Error(`The value of ${r?.kind === 'secret' ? r.key : r?.kind === 'connection' ? r.name : 'one item'} is damaged. Open it in Vibehangar and bring back an earlier version.`)
-          }))
+          })
+          if (value !== undefined) out.set(id, value)
         }))
       }
     }
