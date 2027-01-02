@@ -408,11 +408,14 @@ export class Vault {
     return out
   }
 
-  /** Whether a value is saved somewhere, now or as an earlier version of this variable. Short ones leave no fingerprint, so one counts when an earlier version was short too. */
-  async hasValue(value: string, id?: string): Promise<boolean> {
+  /**
+   * Whether a value is saved somewhere, now or as an earlier version of this variable. Short ones leave no fingerprint: when
+   * an earlier version was short too, this may be it. With `sure` that is not enough.
+   */
+  async hasValue(value: string, id?: string, sure = false): Promise<boolean> {
     const fp = value.length >= 12 ? await fingerprint(this.secretKey, value) : ''
     const r = id ? this.records.get(id) : undefined
-    return (!!fp && this.data.secrets.some((s) => s.fp === fp)) || (r?.kind === 'secret' && !!r.was?.includes(fp))
+    return (!!fp && this.data.secrets.some((s) => s.fp === fp)) || (r?.kind === 'secret' && !!r.was?.includes(fp) && !(sure && !fp))
   }
 
   /** The token of a connected account. `old` means that it has to be saved again, to get its own lock. */

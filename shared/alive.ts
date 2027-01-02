@@ -63,9 +63,19 @@ export const ASKABLE = [...SERVICES.map((s) => s.name), 'AWS']
 const UNCLEAR = /scope|permission|restricted|insufficient|not authorized|\bIP\b|attempts|limit|too many|suspended/i
 /** Some services can also be run by a company itself. Then an address of its own is next to the key, and the key belongs there. */
 const OWN_SERVER: Record<string, [key: RegExp, usual: string]> = {
-  // Any address counts, because a key that is not tested is better than one that goes to the wrong company. These names are about something else.
-  github: [/^(?!.*(CALLBACK|REDIRECT|WEBHOOK|EMAIL|FILE|PATH|VERSION))(.*[_-])?(GITHUB|GH|GHE|GHES|GIT|OCTOKIT)([_-]|$)/i, 'github.com'],
-  aws: [/(AWS|S3).*(ENDPOINT|HOST|API_URL)/i, 'amazonaws.com'],
+  github: [/(^|[_-])(GITHUB|GH|GHE|GHES|GIT|OCTOKIT|ENTERPRISE)([_-]|$)|^(GITHUB|GHE)\w*(URL|HOST)$/i, 'github.com'],
+  aws: [/(AWS|S3).*(ENDPOINT|HOST|URL)/i, 'amazonaws.com'],
+}
+/** Where people come back to after they signed in, and the like. That says nothing about where the key belongs. */
+const NOT_ABOUT_IT = /(^|[_-])(CALLBACK|REDIRECT|EMAIL|VERSION|WEBHOOK(?![_-]HOST))([_-]|$)/i
+/** Whether a variable next to a key says that the key is for a server of its own. In doubt it does: a key that is not tested is better than one that goes to the wrong company. */
+export function saysOwnServer(service: string, key: string, value: string): boolean {
+  const own = OWN_SERVER[service]
+  if (!own?.[0].test(key) || NOT_ABOUT_IT.test(key) || !value) return false
+  const address = /^\w+:\/\/|^[\w.-]+@[\w.-]+:/.test(value)
+  if (!address && (/(^|[_-])(FILE|PATH)([_-]|$)/i.test(key) || (/REPO/i.test(key) && /^[\w.-]+\/[\w.-]+$/.test(value)))) return false
+  // The name of a server at home or in an office often has no dot.
+  return (address || /\w\.\w/.test(value) || /(HOST|URL|SERVER|DOMAIN|ENDPOINT)$/i.test(key)) && !isAt(value, own[1])
 }
 const isAt = (address: string, domain: string): boolean => {
   try {
@@ -163,10 +173,7 @@ export async function testKeys(vault: Vault, secrets: readonly Rec<Secret>[], o:
   const jobs = new Map<string, Job>()
   const around = new Map<string, Rec<Secret>[]>()
   for (const s of filled) around.set(s.environmentId, [...(around.get(s.environmentId) ?? []), s])
-  const elsewhere = (id: string, s: Rec<Secret>) => {
-    const own = OWN_SERVER[id]
-    return !!own && around.get(s.environmentId)!.some((x) => own[0].test(x.key) && /\w\.\w/.test(valueOf(x)) && !isAt(valueOf(x).trim(), own[1]))
-  }
+  const elsewhere = (id: string, s: Rec<Secret>) => around.get(s.environmentId)!.some((x) => saysOwnServer(id, x.key, valueOf(x)))
   const pairs = new Set<string>()
   for (const s of filled) {
     if (!AWS_ID.test(valueOf(s))) continue

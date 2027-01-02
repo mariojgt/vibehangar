@@ -115,4 +115,5 @@ test('a variable remembers which values it had, without saving them anywhere els
   await setVariables(form, env, [{ key: 'K', value: '' }], { newId })
   await setVariables(form, env, [{ key: 'K', value: value(20) }], { newId })
   assert.deepEqual([now().was!.length, now().was![0], await form.hasValue('short', now().id), await has(12)], [10, '', true, true])
+  assert.deepEqual([await form.hasValue('short', now().id, true), await form.hasValue(value(12), now().id, true)], [false, true], 'an earlier short value is not known to be this one')
 })
