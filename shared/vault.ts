@@ -80,6 +80,7 @@ export class Vault {
   private seq = 0
   private cached: Data | null = null
   private syncing: Promise<boolean> | null = null
+  private paused: Promise<void> | null = null
   /** A change was sent and its answer never came. Look at what is saved before doing it again. */
   unsure = false
   /** What was sent in such a change, until the next sync shows whether it arrived. */
@@ -106,6 +107,16 @@ export class Vault {
 
   get data(): Data {
     return (this.cached ??= toData(this.records.values()))
+  }
+
+  /** Nothing is saved until the returned function is called. What was locked with the old keys would be lost after the vault got new ones. */
+  pause(): () => void {
+    let go = () => {}
+    const mine = (this.paused = new Promise<void>((done) => (go = done)))
+    return () => {
+      if (this.paused === mine) this.paused = null
+      go()
+    }
   }
 
   /** After the vault got new keys: everything is read again with them. */
@@ -234,6 +245,7 @@ export class Vault {
   /** Applies all changes or none. Returns the ids in the order given. */
   async commit(changes: Change[]): Promise<string[]> {
     if (!changes.length) return []
+    if (this.paused) await this.paused
     const ids: string[] = []
     const ops: WireOp[] = []
     const sent = new Map<string, Entity>()

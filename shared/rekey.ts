@@ -1,7 +1,7 @@
 import { ApiError } from './api.ts'
 import { fromPassword, getStatus } from './auth.ts'
 import { Box, fingerprint, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type WrappedKeys } from './crypto.ts'
-import { SETTINGS_ID } from './model.ts'
+import { SETTINGS_ID, type Settings } from './model.ts'
 import type { Vault } from './vault.ts'
 
 interface Row {
@@ -39,7 +39,18 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   }
   /** Something damaged, which the old keys do not open either, moves along as it is. */
   const opened = (box: Box, sealed: string, context: string) => box.open(sealed, context).catch(() => null)
-  const renew = async (r: Row): Promise<[string, number, string, string | null]> => {
+  const oldName = await keyName(old.meta)
+  const named = (x: Settings): Settings => ({ ...x, keysBefore: [...(x.keysBefore ?? []), oldName].slice(-10) })
+  /** Writes the name into settings that look as they should. The rest is done after the change, because nothing odd in them may stop it. */
+  const withName = (meta: string): string => {
+    try {
+      const text = JSON.stringify(named(JSON.parse(meta) as Settings))
+      return text.length - meta.length < 60 ? text : meta
+    } catch {
+      return meta
+    }
+  }
+  const renew = async (r: Row, current: boolean): Promise<[string, number, string, string | null]> => {
     let lock = `secret/${r.id}`
     let secret = r.secret === null ? null : await opened(from.secret, r.secret, lock)
     if (r.secret !== null && secret === null) secret = await opened(from.secret, r.secret, (lock = `connection/${r.id}`))
@@ -49,6 +60,8 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
     // Those of earlier values cannot be made again without the values, and the old ones fit nothing any more.
     if (meta) meta = meta.replace(/,"was":\[[^\]]*\]/, '')
+    // So that devices which saw the vault with the old keys know that this is no copy from before the change.
+    if (meta && current && r.id === SETTINGS_ID) meta = withName(meta)
     const sealed = secret === null ? r.secret : await again(to.secret, secret, lock)
     // The value looks different from now on. What did not belong together before must not do so afterwards.
     const print = meta && /"sealed":\["([\w-]{16})"/.exec(meta)
@@ -57,12 +70,14 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   }
 
   let finishing = false
+  // Anything this page saves by itself in the meantime waits, and is then encrypted with the new keys.
+  const go = vault.pause()
   try {
     for (const kind of ['records', 'revisions'])
       for (let after = 0; ; ) {
         const rows = await api.json<Row[]>('GET', `/rekey/${kind}?after=${after}`)
         if (!rows.length) break
-        const ready = await Promise.all(rows.map(renew))
+        const ready = await Promise.all(rows.map((r) => renew(r, kind === 'records')))
         const { sha } = await api.json<{ sha: string }>('POST', `/rekey/${kind}`, { rows: ready.map(([id, rev, meta, secret]) => ({ id, rev, meta, secret })) })
         if (sha !== hex(await crypto.subtle.digest('SHA-256', utf8(JSON.stringify(ready))))) throw new Error('Part of it did not arrive unchanged. Nothing was changed.')
         after = rows.at(-1)!.n
@@ -86,13 +101,15 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     })
     // Done. Whatever happens from here on, the owner must get to see the new recovery key.
     await vault.useKeys(next).catch(() => {})
-    // So that devices which saw the vault with the old keys know that this is no copy from before the change.
-    const before = { ...vault.data.settings, keysBefore: [...(vault.data.settings.keysBefore ?? []), await keyName(old.meta)].slice(-10) }
-    await vault.commit([{ id: SETTINGS_ID, put: before }]).catch(() => {})
+    go()
+    // A vault without settings has nowhere to write the name of its old keys down yet.
+    if (!vault.data.settings.keysBefore?.includes(oldName)) await vault.commit([{ id: SETTINGS_ID, put: named(vault.data.settings) }]).catch(() => {})
     return recoveryKey
   } catch (e) {
     await api.json('POST', '/rekey/cancel').catch(() => {})
     if (finishing && e instanceof ApiError && e.status === 0) throw new Error('The connection broke at the last step. Sign in again to see whether your vault has its new keys. Your password works either way.')
     throw e
+  } finally {
+    go()
   }
 }
