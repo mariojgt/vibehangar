@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -8,6 +9,7 @@ import type { Scopes } from '../shared/api.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Vault } from '../shared/vault.ts'
 import { CLI, fakeProject, skipOnCloud, startServer, STRIPE } from './helpers.ts'
+import { png } from './pictures.ts'
 
 /** The MCP server as AI tools start it: its own process, spoken to over stdin and stdout. */
 
@@ -69,6 +71,14 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
 
   // Fill in what a scan cannot know.
   await ok('save_app', { app: project.dir, description: 'Sells things', setup: '1. npm install', links: [{ label: 'Bad', url: 'javascript:alert(1)' }, { label: 'Docs', url: 'https://docs.dev' }] })
+  // Its picture: from a file, but not from a private one, and not from an address inside this network.
+  const icon = join(project.dir, 'icon.png')
+  writeFileSync(icon, png(300, 300))
+  assert.match(await ok('set_icon', { app: 'shop' }), /now shows the icon from icon\.png/)
+  assert.match(await ok('set_icon', { app: 'shop', from: icon }), /now shows the icon/)
+  await fails('set_icon', { app: 'shop', from: join(project.dir, '.env') }, /cannot be used as an icon/)
+  await fails('set_icon', { app: 'shop', from: join(homedir(), '.ssh/known_hosts') }, /AI tools cannot read from/)
+  await fails('set_icon', { app: 'shop', from: s.url }, /not a public website/)
   await ok('save_service', { provider: 'Vercel', addApps: ['shop'], cost: { amount: 240, currency: 'usd', interval: 'year' }, renewsOn: '2099-01-31' })
   await ok('save_environment', { app: 'shop', name: 'production', runsOn: 'Vercel', region: 'fra1' })
   await ok('save_environment', { app: 'shop', name: 'staging' })

@@ -12,6 +12,8 @@ import { PROVIDER, PROVIDERS } from '../../shared/providers.ts'
 import { boughtName, canLookUp, lookUp, withRegistry } from '../../shared/registry.ts'
 import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
+import { pictureOf, saveIcon } from '../../shared/icon.ts'
+import { IconField } from './app-icon.tsx'
 import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
 import { ProviderInput } from './picker.tsx'
 import { replaceKey } from './replace.tsx'
@@ -66,6 +68,8 @@ function EditorForm({ target: t }: { target: Target }) {
   const [draft, setDraft] = useState(t.draft)
   const [error, setError] = useState<string | null>(null)
   const [accept, setAccept] = useState<string[]>([])
+  /** The icon that was chosen in this form. Nothing when it was left alone. */
+  const [icon, setIcon] = useState<string>()
   const [busy, run] = useBusy()
   const [id] = useState(() => t.id ?? newId())
   const data = useData()
@@ -77,11 +81,12 @@ function EditorForm({ target: t }: { target: Target }) {
     setError(null)
     let clash: Conflict | undefined
     const ok = await act(async (v) => {
-      if (!t.id) return saveNew(v, id, r)
-      await saveChanges(v, id, t.draft, r, { accept }).catch((e: unknown) => {
+      if (!t.id) await saveNew(v, id, r)
+      else await saveChanges(v, id, t.draft, r, { accept }).catch((e: unknown) => {
         if (!(e instanceof Conflict)) throw e
         clash = e
       })
+      if (!clash && icon !== undefined) await saveIcon(v, id, icon)
     })
     if (clash) return (setAccept([...accept, ...clash.fields]), setError(clash.message))
     if (!ok) return
@@ -103,7 +108,7 @@ function EditorForm({ target: t }: { target: Target }) {
 
   return (
     <form onSubmit={(e) => (e.preventDefault(), void run(save))} className="space-y-4">
-      {draft.kind === 'app' && <AppFields d={draft} patch={patch} />}
+      {draft.kind === 'app' && <AppFields d={draft} patch={patch} picture={icon ?? pictureOf(data, t.id) ?? ''} setPicture={(x) => ((typed = true), setIcon(x))} />}
       {draft.kind === 'environment' && <EnvironmentFields d={draft} patch={patch} data={data} />}
       {draft.kind === 'service' && <ServiceFields d={draft} patch={patch} data={data} isNew={!t.id} />}
       {draft.kind === 'domain' && <DomainFields d={draft} patch={patch} data={data} />}
@@ -161,15 +166,13 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 )
 const label = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-function AppFields({ d, patch }: P<App>) {
+function AppFields({ d, patch, picture, setPicture }: P<App> & { picture: string; setPicture: (picture: string) => void }) {
   const phone = (os: PhoneOs, f: Phone) => patch({ phones: { ...d.phones, [os]: { ...d.phones?.[os], ...f } } })
   const [stack, setStack] = useState(d.stack?.join(', ') ?? '')
   return (
     <>
-      <div className="flex items-end gap-3">
-        <AppIcon app={d.name ? d : { ...d, name: '?' }} size={40} />
-        <Field label="Name" className="flex-1"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} autoFocus required /></Field>
-      </div>
+      <Field label="Name"><Input value={d.name} onChange={(e) => patch({ name: e.target.value })} autoFocus required /></Field>
+      <IconField app={d} picture={picture} onChange={setPicture} />
       <div role="radiogroup" aria-label="Color" className="flex gap-1">
         {APP_COLORS.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={appColor(d) === c} aria-label={c} onClick={() => patch({ color: c })} className="grid size-9 place-items-center rounded-full">

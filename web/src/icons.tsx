@@ -33,8 +33,10 @@ import {
   siStatuspage, siStrava, siSubstack, siSumup, siSuno, siTimescale, siUpcloud, siV0, siWarp, siWeblate, siWix, siWoocommerce, siZoho,
   siBitly, siChatwoot, siCloudways, siCoda, siFormspree, siHelpscout, siKofi, siMaptiler, siNhost, siPrismic, siRoboflow, siSinglestore, siSocket, siSpaceship, siTomtom, siWistia, siWpengine,
 } from 'simple-icons'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
+import { pictureOf } from '../../shared/icon.ts'
 import { PROVIDER } from '../../shared/providers.ts'
+import { useVaultOrNull } from './store.ts'
 import { cx } from './ui.tsx'
 
 const ICONS: Record<string, { path: string; hex: string }> = {
@@ -158,7 +160,20 @@ export function ProviderIcon({ id, size = 28 }: { id?: string; size?: number }) 
   const name = (id && PROVIDER.get(id)?.name) || id || '?'
   return <Tile size={size} color={id ? brandHex(id) : '#55606b'}>{name[0]!.toUpperCase()}</Tile>
 }
-export function AppIcon({ app, size = 32 }: { app: { name: string; color?: string }; size?: number }) {
+/** The app's own picture, or its first letter. `picture` is for one that is not saved yet. */
+export function AppIcon({ app, size = 32, picture }: { app: { id?: string; name: string; color?: string }; size?: number; picture?: string }) {
+  const d = useVaultOrNull()?.data
+  const src = picture ?? (d && pictureOf(d, app.id))
+  const [broken, setBroken] = useState<string>()
+  if (src && src !== broken)
+    return (
+      <span
+        aria-hidden style={{ width: size, height: size, borderRadius: Math.round(size * 0.27) }}
+        className="relative block shrink-0 overflow-hidden bg-white after:absolute after:inset-0 after:rounded-[inherit] after:outline-1 after:-outline-offset-1 after:outline-black/10 dark:after:outline-white/15"
+      >
+        <img src={src} alt="" width={size} height={size} draggable={false} decoding="async" onError={() => setBroken(src)} className="size-full object-contain" />
+      </span>
+    )
   return <Tile size={size} color={appColor(app)}>{[...app.name][0]?.toUpperCase() ?? '?'}</Tile>
 }
 

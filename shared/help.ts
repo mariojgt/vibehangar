@@ -22,6 +22,10 @@ export const HELP: LegalDoc = {
       'Open **Apps** and choose **Scan a folder**. Pick the folder that holds your projects. It finds each one with its `.env` files, services, domains and signing keys, and saves only what you tick. Your files are read in the browser and stay on your computer.',
       'The command line does the same, and can also see keys in old versions of files that Git still has: `vibehangar scan ~/code`, and `--save` to keep the result. **Connect AI** shows how to get it.',
     ]],
+    ['Give your apps their own icon', [
+      'A scan finds the icon of a project by itself: the one for a phone, a home screen or the browser tab. You can also open an app, click **Edit**, and choose, drop or paste a picture.',
+      'To take it from a website, tell your AI “give my-app the icon of example.com”, or run `vibehangar icon my-app example.com`. `vibehangar icon --all` does every app that has none. The pictures are kept in your vault, encrypted like the rest.',
+    ]],
     ['Save the keys of an app', [
       'Open the app, go to **Variables**, choose the environment and click **Paste**. It takes a whole `.env` file, but also JSON, YAML, a table, or what the command line of your host prints. Each key is linked to the service it belongs to.',
       'To get them back, click **Copy as .env** or **Download**, or run `vibehangar env pull my-app production` in the folder of the project.',

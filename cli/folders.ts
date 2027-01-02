@@ -4,6 +4,7 @@ import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Vault } from '../shared/vault.ts'
 import { basename, exists, join } from './disk.ts'
 import { computerName, expand, folderOf, readSmallFile } from './files.ts'
+import { pictureAt } from './icon.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findProjects, remoteOf, scanProject } from './scan.ts'
 
@@ -13,7 +14,7 @@ const placeOf = (dir: string): Place => ({ computer: computerName(), path: dir, 
 
 /** Saves what a scan of a folder on this computer found. */
 export const importScan = async (vault: Vault, s: Scan, opts: { files?: boolean } = {}): Promise<string[]> =>
-  (await saveScan(vault, s, { place: placeOf(s.dir), readFile: opts.files ? (path) => readSmallFile(join(s.dir, path)) : undefined })).log
+  (await saveScan(vault, s, { place: placeOf(s.dir), readFile: opts.files ? (path) => readSmallFile(join(s.dir, path)) : undefined, readIcon: (path) => pictureAt(join(s.dir, path)) })).log
 
 export interface AppCheck extends AppNeeds {
   /** The app's folder is on this computer, so its code was read again just now. */

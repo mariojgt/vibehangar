@@ -25,6 +25,8 @@ import { connectable, connectTo, launch, stateOf } from './connect.ts'
 import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
 import { checkApp, importScan } from './folders.ts'
+import { giveIcon } from './icon.ts'
+import { iconOf, saveIcon } from '../shared/icon.ts'
 import { findProjects, scanProject } from './scan.ts'
 import { guardOff, guardOn, keysInCommit, repoOf, type Caught } from './guard.ts'
 import type { Scan } from '../shared/import.ts'
@@ -55,6 +57,9 @@ const HELP = `Vibehangar ${VERSION}
   computer                        Show the AI tools, MCP servers and skills on this computer
   computer --save                 Save that list, encrypted
   check [app]                     What your apps still need, and whether this computer can run one
+  icon <app> [file or address]    Give an app its picture. Without a file or web address it looks in
+                                  the project folder, then on the app's own website. --letter
+                                  goes back to the letter, and icon --all does every app without one
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env update <app> <environment>  Put new values into the .env file that is there, and leave the
                                   rest of it alone. Option: -o <file>
@@ -100,7 +105,7 @@ async function main(argv: string[]): Promise<void> {
     args: split === -1 ? argv : argv.slice(0, split),
     allowPositionals: true,
     options: {
-      http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
+      http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, letter: { type: 'boolean' }, print: { type: 'boolean' },
       save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, path: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, part: { type: 'string' }, token: { type: 'boolean' }, browser: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
@@ -249,6 +254,20 @@ async function main(argv: string[]): Promise<void> {
       const file = expand(o.output)
       writeSecretFile(file, calendarFile(events), { overwrite: o.overwrite })
       return say(`\nSaved ${file}. Open it with your calendar.`)
+    }
+
+    case 'icon': {
+      const v = await connect()
+      if (o.all) {
+        for (const a of v.data.apps.filter((x) => !iconOf(v.data, x.id))) say(await giveIcon(v, a).catch((e: unknown) => `${a.name}: ${e instanceof Error ? e.message : String(e)}`))
+        return
+      }
+      if (!p[1]) throw new Error('Say which app, e.g. icon my-app https://example.com, or icon --all.')
+      const a = findApp(v.data, p[1]) ?? findApp(v.data, expand(p[1]))
+      if (!a) throw new Error(`No app called "${p[1]}".`)
+      if (!o.letter) return say(await giveIcon(v, a, p[2]))
+      await saveIcon(v, a.id, '')
+      return say(`${a.name} shows its letter again.`)
     }
 
     case 'keys': {

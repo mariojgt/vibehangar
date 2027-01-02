@@ -1,7 +1,8 @@
 import {
-  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind, type Leak,
+  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Icon, type Kind, type Leak,
   type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Task,
 } from './model.ts'
+import { isPicture } from './icon.ts'
 
 /**
  * Anyone with a token that may edit can save anything, and the server cannot look inside. So every item is checked when
@@ -17,6 +18,7 @@ type Spec<T> = { [K in Exclude<keyof T, 'kind'>]-?: object extends Pick<T, K> ? 
 const text: Fix = (v) => (typeof v === 'string' ? v : undefined)
 /** A date such as 2027-3-5, as 2027-03-05. Anything else stays as somebody wrote it. */
 const day: Fix = (v) => (typeof v === 'string' ? v.replace(/^(\d{4})-(\d{1,2})-(\d{1,2})$/, (_, y: string, m: string, d: string) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`) : undefined)
+const picture: Fix = (v) => (typeof v === 'string' && isPicture(v) ? v : undefined)
 const number: Fix = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const yesNo: Fix = (v) => (typeof v === 'boolean' ? v : undefined)
 const oneOf = (all: readonly string[]): Fix => (v) => (all.includes(v as string) ? v : undefined)
@@ -75,6 +77,7 @@ const ENTITY: Record<Kind, Fix> = {
     layout: byName(place), connections: list(shape<{ from: string; to: string; label?: string }>({ from: [text, undefined], to: [text, undefined], label: text })),
   }),
   computer: shape<Computer>({ name: [text, NAMELESS], os: text, at: [number, 0], clients: [list(shape<Computer['clients'][number]>({ id: [text, undefined], file: text })), []], ai: [ai, { servers: [], guides: [], skills: [], exposed: [] }] }),
+  icon: shape<Icon>({ appId: [text, ''], image: [picture, ''], from: text }),
   environment: shape<Environment>({ appId: [text, ''], name: [text, NAMELESS], type: [oneOf(ENV_TYPES), 'other'], url: text, hostId: text, region: text, deploy: text, envFile: text, notes: text }),
   service: shape<Service>({
     name: [text, NAMELESS], provider: [text, 'custom'], category: [oneOf(CATEGORIES), 'other'], appIds: [list(text), []], purpose: text, account: text, dashboardUrl: text, plan: text, cost, renewsOn: day, setup: text, notes: text,

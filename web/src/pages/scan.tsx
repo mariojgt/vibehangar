@@ -1,9 +1,11 @@
 import { FileKey, FolderOpen, FolderSearch, KeyRound, ShieldAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { isStarter } from '../../../shared/icon.ts'
 import { appFor, saveScan, type Place, type Scan } from '../../../shared/import.ts'
 import type { App, Data, Rec } from '../../../shared/model.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
 import { plural } from '../../../shared/text.ts'
+import { shrink } from '../app-icon.tsx'
 import { AppIcon, ProviderIcon, Stack } from '../icons.tsx'
 import { canPick, dropped, fromFiles, pick, type Chosen } from '../scan/folder.ts'
 import type { Found, Progress } from '../scan/index.ts'
@@ -161,7 +163,7 @@ function Results({ result, again }: { result: Result; again: () => void }) {
       setSaving(s.name)
       stillHere()
       const ok = await act(async (v) => {
-        const done = await saveScan(v, s, { place: placeOf(s, exists), readFile: files ? contentIn(s) : undefined, taken: used })
+        const done = await saveScan(v, s, { place: placeOf(s, exists), readFile: files ? contentIn(s) : undefined, readIcon: (path) => contentIn(s)(path).then(async (x) => ((await isStarter(x)) ? undefined : shrink(new Blob([x])))).catch(() => undefined), taken: used })
         used.add(done.appId)
         setSaved((x) => new Map(x).set(s.dir, done))
       })
