@@ -66,10 +66,19 @@ flowchart TD
 
 - Tokens for GitHub, Vercel, Netlify, AWS and Sentry are stored in the secret slot, like the value of a variable.
 - The browser, command line or MCP server on your computer calls the provider directly. The Vibehangar server never receives a token or an answer in readable form.
-- The web app's content policy allows requests to those providers' API addresses and nothing else, which also limits where injected code could send data.
+- The web app's content policy allows requests to those providers' API addresses and to the registries of domains, and nothing else, which also limits where injected code could send data.
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
 - Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
+
+## Testing keys
+
+`vibehangar keys` and the tool `test_keys` ask services whether your keys still work.
+
+- Nothing is asked until you, or an AI tool with "use secret values", say so.
+- A key goes straight from your computer to the company that made it. Which one that is comes from the look of the key, such as `ghp_` for GitHub, and never from a record somebody could change. A key that looks like nothing known is not sent anywhere. That includes GitLab and Sentry, because people run those themselves.
+- The request only reads something harmless, such as the name of the account. It does not follow redirects, and the answer is thrown away. Only "works" or "refused" and the time are saved, encrypted.
+- Most services write down when a key was used and from where, so a test shows up there. Telegram takes the key as part of the address.
 
 ## Daily backups
 

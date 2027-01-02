@@ -12,6 +12,8 @@ import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } f
 import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER } from '../shared/providers.ts'
 import { appLive } from '../shared/live.ts'
+import { testKeys, type Tested } from '../shared/alive.ts'
+import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
@@ -56,6 +58,8 @@ const HELP = `Vibehangar ${VERSION}
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
                                   JSON, YAML and tables work too, and -f - reads what another
                                   program prints
+  keys [app]                      Ask each service whether your keys still work, and save the
+                                  answer. A key goes only to the company that made it
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
   find <words>                    Where something is: a key, login, file, domain or app
   where [app]                     Where each app is: folder on every computer, code, address, host.
@@ -252,6 +256,25 @@ async function main(argv: string[]): Promise<void> {
       const file = expand(o.output)
       writeSecretFile(file, calendarFile(events), { overwrite: o.overwrite })
       return say(`\nSaved ${file}. Open it with your calendar.`)
+    }
+
+    case 'keys': {
+      const v = await connect()
+      const app = p[1] ? findApp(v.data, p[1]) ?? findApp(v.data, expand(p[1])) : undefined
+      if (p[1] && !app) throw new Error(`No app called "${p[1]}".`)
+      const r = await testKeys(v, v.data.secrets.filter((s) => !app || s.appId === app.id))
+      let place = ''
+      for (const t of r.tested) {
+        const here = `${v.get<App>(t.secret.appId)?.name}, ${v.get<Environment>(t.secret.environmentId)?.name}`
+        if (here !== place) say(`${place ? '\n' : ''}${(place = here)}`)
+        say(`  ${t.secret.key.padEnd(32)} ${t.says === 'works' ? 'works' : t.says === 'refused' ? `REFUSED by ${t.service}` : `no clear answer from ${t.service}`}`)
+      }
+      const n = (x: Tested['says']) => r.tested.filter((t) => t.says === x).length
+      say(`${r.tested.length ? '\n' : ''}${[`${n('works')} work`, n('refused') && `${n('refused')} refused`, n('unsure') && `${n('unsure')} without a clear answer`, r.skipped && `${plural(r.skipped, 'other value')} of services that cannot be asked`].filter(Boolean).join(', ')}.`)
+      if (n('refused')) say('Make a new key at the service, then use Replace in the web app to put it everywhere at once.')
+      if (!r.saved) say('This token may not save, so the web app does not show this.')
+      if (n('refused')) process.exitCode = 1
+      return
     }
 
     case 'domains': {

@@ -1,3 +1,4 @@
+import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
@@ -203,6 +204,12 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     if (days < 0) out.push({ level: 'critical', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
     else if (!dom.autoRenew)
       out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
+  }
+
+  for (const k of deadKeys(d)) {
+    const apps = [...new Set(k.in.map((s) => app.get(s.appId)?.name))]
+    const live = k.in.some((s) => d.environments.find((e) => e.id === s.environmentId)?.type === 'production')
+    out.push({ level: live ? 'critical' : 'warning', title: `${k.key} of ${list(apps.filter((x) => x !== undefined))} no longer works`, detail: `Its service refused it ${since(k.secret.checkedAt!, now)}. Make a new one there, and Replace puts it everywhere at once.`, recordId: k.secret.id, appId: k.secret.appId })
   }
 
   for (const k of endings(d)) {

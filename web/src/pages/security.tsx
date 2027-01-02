@@ -3,14 +3,15 @@ import { useState } from 'react'
 import type { SecondStep, SignedIn, TokenInfo } from '../../../shared/api.ts'
 import { allLeaks } from '../../../shared/leaks.ts'
 import { liveAlerts, liveRows } from '../../../shared/live.ts'
-import { LEVELS, safeUrl, type AlertLevel, type Data } from '../../../shared/model.ts'
+import { ASKABLE, deadKeys } from '../../../shared/alive.ts'
+import { LEVELS, safeUrl, type AlertLevel, type Data, type Rec, type Secret } from '../../../shared/model.ts'
 import { keyReview } from '../../../shared/report.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { Leaks } from '../leaks.tsx'
 import { loadCounts, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { ReplaceButton } from '../replace.tsx'
 import { act, getVault, go, useData } from '../store.ts'
-import { ago, Button, Card, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
 import { plain, plural } from '../../../shared/text.ts'
 
 type Alert = ReturnType<typeof liveAlerts>[number]
@@ -93,7 +94,7 @@ export function SecurityPage() {
         )}
       </Card>
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <div className="grid gap-5"><Card title="Keys to replace" flush><KeyRows d={d} keys={keys} /></Card><SignedInNow /></div>
+        <div className="grid gap-5"><Card title="Keys to replace" flush><KeyRows d={d} keys={keys} /><StillWork d={d} /></Card><SignedInNow /></div>
         <Card title="This vault" flush>
           <ul>{checks.map(([ok, title, text, to]) => (
             <li key={title}><a href={`#/${to}`} className="flex gap-3 px-5 py-3 transition-colors hover:bg-ink/4"><span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', ok ? 'bg-good-soft text-good' : 'bg-warn-soft text-warn')}>{ok ? <Check size={16} strokeWidth={2.4} aria-label="Fine" /> : <TriangleAlert size={16} aria-label="Look at this" />}</span><span className="min-w-0"><span className="block font-medium">{title}</span><span className="block text-[0.92rem] text-ink2">{text}</span></span></a></li>
@@ -127,9 +128,25 @@ function SignedInNow() {
   )
 }
 
+/** What the services said about the keys, and how to ask them. */
+function StillWork({ d }: { d: Data }) {
+  const asked = d.secrets.filter((s) => s.checkedAt && s.checkedAt >= s.changedAt)
+  const works = asked.filter((s) => s.works).length
+  return (
+    <div className="border-t border-line px-5 pt-3.5 pb-4">
+      <p className="mb-2.5 text-[0.92rem] text-ink2">{asked.length
+        ? <><strong className="font-medium text-ink">{works} of {plural(asked.length, 'key')} still {works === 1 ? 'works' : 'work'}.</strong> The services were last asked {ago(Math.max(...asked.map((s) => s.checkedAt!)))}. To ask them again:</>
+        : <><strong className="font-medium text-ink">Do your keys still work?</strong> This command asks {plural(ASKABLE.length, 'service')}, from OpenAI and Stripe to GitHub and Resend. A key goes from your computer to the company that made it, and nowhere else.</>}</p>
+      <CodeBlock wrap code="node ~/.vibehangar/cli.mjs keys" />
+    </div>
+  )
+}
+
 function KeyRows({ d, keys }: { d: Data; keys: ReturnType<typeof keyReview> }) {
   const [all, setAll] = useState(false)
+  const at = (x: Rec<Secret>) => `${d.apps.find((a) => a.id === x.appId)?.name}, ${d.environments.find((e) => e.id === x.environmentId)?.name}`
   const rows = [
+    ...deadKeys(d).map((k) => ({ id: `d${k.secret.id}`, name: k.key, secret: k.secret.id, text: `${at(k.secret)}. Its service refused it ${ago(k.secret.checkedAt!)}`, app: d.apps.find((a) => a.id === k.secret.appId)! })),
     ...keys.shared.map((x) => ({ id: `s${x.key}${x.apps.map((a) => a.id)}`, name: x.key, secret: x.id, text: `The same value in ${x.apps.map((a) => a.name).join(' and ')}`, app: x.apps[0]! })),
     ...keys.old.map((x) => ({ id: x.secret.id, secret: x.secret.id, name: x.secret.key, text: `${d.apps.find((a) => a.id === x.secret.appId)!.name}, ${d.environments.find((e) => e.id === x.secret.environmentId)?.name}. Not changed for ${plural(Math.floor(x.days / 30), 'month')}`, app: d.apps.find((a) => a.id === x.secret.appId)! })),
   ]

@@ -1,0 +1,150 @@
+import type { Data, Rec, Secret } from './model.ts'
+import { providerForKey } from './providers.ts'
+import type { Change, Vault } from './vault.ts'
+
+/**
+ * Asks a service whether a key still works, with a question that changes nothing and costs nothing. A key only goes to
+ * the company that made it, and only when its own look says so: a name such as OPENAI_API_KEY is not enough, because
+ * many people use it for other services. Nothing is asked before a person, or an AI tool on their behalf, says so.
+ */
+type Verdict = 'works' | 'refused' | 'unsure'
+interface Service {
+  /** Id of the provider in providers.ts. */
+  id: string
+  name: string
+  looks: RegExp
+  url: string | ((key: string) => string)
+  headers?: (key: string) => Record<string, string>
+  post?: string
+  /** Only for services that say it in another way than most. */
+  says?: (status: number, text: string) => Verdict | undefined
+}
+const bearer = (key: string) => ({ Authorization: `Bearer ${key}` })
+
+const SERVICES: Service[] = [
+  { id: 'anthropic', name: 'Anthropic', looks: /^sk-ant-api\d\d-[\w-]{80,}$/, url: 'https://api.anthropic.com/v1/models?limit=1', headers: (k) => ({ 'x-api-key': k, 'anthropic-version': '2023-06-01' }) },
+  { id: 'openai', name: 'OpenAI', looks: /^sk-(?:(?:proj|svcacct)-[\w-]{40,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})$/, url: 'https://api.openai.com/v1/models' },
+  { id: 'openrouter', name: 'OpenRouter', looks: /^sk-or-v1-[0-9a-f]{64}$/, url: 'https://openrouter.ai/api/v1/key' },
+  { id: 'groq', name: 'Groq', looks: /^gsk_[A-Za-z0-9]{50,}$/, url: 'https://api.groq.com/openai/v1/models' },
+  { id: 'xai', name: 'xAI', looks: /^xai-[A-Za-z0-9]{70,}$/, url: 'https://api.x.ai/v1/api-key' },
+  { id: 'huggingface', name: 'Hugging Face', looks: /^hf_[A-Za-z0-9]{34}$/, url: 'https://huggingface.co/api/whoami-v2' },
+  { id: 'replicate', name: 'Replicate', looks: /^r8_[A-Za-z0-9]{37}$/, url: 'https://api.replicate.com/v1/account' },
+  // Google says "leaked" when it found the key in public and switched it off. Any other 403 is a limit that the owner set.
+  { id: 'gemini', name: 'Google', looks: /^AIza[\w-]{35}$/, url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: (k) => ({ 'x-goog-api-key': k }), says: (status, text) => (/API_KEY_INVALID|reported as leaked/i.test(text) ? 'refused' : status === 403 ? 'works' : undefined) },
+  // Clerk, Paystack and others start with the same letters, so the length and the name count too.
+  { id: 'stripe', name: 'Stripe', looks: /^[sr]k_(?:live|test)_(?:[A-Za-z0-9]{24}|51[A-Za-z0-9]{80,})$/, url: 'https://api.stripe.com/v1/balance', says: (status) => (status === 403 ? 'works' : undefined) },
+  { id: 'github', name: 'GitHub', looks: /^(?:gh[pou]_[A-Za-z0-9]{36}|github_pat_\w{60,})$/, url: 'https://api.github.com/user', headers: (k) => ({ ...bearer(k), Accept: 'application/vnd.github+json' }), says: (status) => (status === 403 ? 'works' : undefined) },
+  { id: 'vercel', name: 'Vercel', looks: /^vc[a-z]_\w{20,}$/, url: 'https://api.vercel.com/v2/user', says: (_, text) => (/"invalidToken":\s*true/.test(text) ? 'refused' : undefined) },
+  { id: 'netlify', name: 'Netlify', looks: /^nf[a-z]_[\w-]{20,}$/, url: 'https://api.netlify.com/api/v1/user' },
+  { id: 'digitalocean', name: 'DigitalOcean', looks: /^do[op]_v1_[0-9a-f]{64}$/, url: 'https://api.digitalocean.com/v2/account', says: (status) => (status === 403 ? 'works' : undefined) },
+  { id: 'render', name: 'Render', looks: /^rnd_[A-Za-z0-9]{20,}$/, url: 'https://api.render.com/v1/owners?limit=1' },
+  { id: 'supabase', name: 'Supabase', looks: /^sbp_[0-9a-f]{40}$/, url: 'https://api.supabase.com/v1/projects' },
+  { id: 'resend', name: 'Resend', looks: /^re_[A-Za-z0-9]{8}_[A-Za-z0-9]{20,}$/, url: 'https://api.resend.com/domains' },
+  { id: 'sendgrid', name: 'SendGrid', looks: /^SG\.[\w-]{22}\.[\w-]{43}$/, url: 'https://api.sendgrid.com/v3/scopes', says: (status) => (status === 403 ? 'works' : undefined) },
+  { id: 'slack', name: 'Slack', looks: /^xox[bp]-[\w-]{24,}$/, url: 'https://slack.com/api/auth.test', post: '', says: (_, text) => (/"ok":\s*true/.test(text) ? 'works' : /invalid_auth|token_revoked|token_expired|account_inactive/.test(text) ? 'refused' : 'unsure') },
+  { id: 'telegram', name: 'Telegram', looks: /^\d{8,10}:[\w-]{35}$/, url: (k) => `https://api.telegram.org/bot${k}/getMe`, headers: () => ({}) },
+  { id: 'notion', name: 'Notion', looks: /^ntn_[A-Za-z0-9]{40,}$/, url: 'https://api.notion.com/v1/users/me', headers: (k) => ({ ...bearer(k), 'Notion-Version': '2022-06-28' }) },
+  { id: 'linear', name: 'Linear', looks: /^lin_api_[A-Za-z0-9]{40}$/, url: 'https://api.linear.app/graphql', headers: (k) => ({ Authorization: k }), post: '{"query":"{ viewer { id } }"}', says: (_, text) => (/"viewer":\s*\{/.test(text) ? 'works' : /AUTHENTICATION_ERROR/.test(text) ? 'refused' : undefined) },
+  { id: 'airtable', name: 'Airtable', looks: /^pat[A-Za-z0-9]{14}\.[0-9a-f]{64}$/, url: 'https://api.airtable.com/v0/meta/whoami' },
+  { id: 'figma', name: 'Figma', looks: /^figd_[\w-]{40,}$/, url: 'https://api.figma.com/v1/me', headers: (k) => ({ 'X-Figma-Token': k }), says: (_, text) => (/invalid token/i.test(text) ? 'refused' : undefined) },
+  { id: 'npm', name: 'npm', looks: /^npm_[A-Za-z0-9]{36}$/, url: 'https://registry.npmjs.org/-/whoami' },
+]
+/** Names of all services that can be asked. */
+export const ASKABLE = SERVICES.map((s) => s.name)
+/** The key is known, and may only do something else. */
+const LIMITED = /scope|permission|restricted|insufficient/i
+
+/** The service that made this key, if it can be asked. */
+export function askedAt(key: string, value: string): { id: string; name: string } | undefined {
+  const s = SERVICES.find((x) => x.looks.test(value.trim()))
+  if (!s) return undefined
+  const named = providerForKey(key)?.id
+  // Others use the same letters as Stripe, and numbers with a colon can be anything.
+  if ((s.id === 'stripe' && named && named !== 'stripe') || (s.id === 'telegram' && named !== 'telegram')) return undefined
+  return { id: s.id, name: s.name }
+}
+
+export async function askService(id: string, value: string, o: { fetch?: typeof fetch } = {}): Promise<Verdict> {
+  const s = SERVICES.find((x) => x.id === id)!
+  const key = value.trim()
+  let status: number
+  let text: string
+  try {
+    const res = await (o.fetch ?? fetch)(typeof s.url === 'string' ? s.url : s.url(key), {
+      method: s.post === undefined ? 'GET' : 'POST', headers: { ...(s.headers ?? bearer)(key), ...(s.post && { 'Content-Type': 'application/json' }) }, ...(s.post && { body: s.post }),
+      // Another address must not get the key.
+      redirect: 'error', signal: AbortSignal.timeout(20000),
+    })
+    status = res.status
+    text = (await res.text()).slice(0, 20000)
+  } catch {
+    return 'unsure'
+  }
+  const own = s.says?.(status, text)
+  if (own) return own
+  if (status >= 200 && status < 300) return 'works'
+  if (status >= 400 && status < 500 && status !== 429) {
+    if (LIMITED.test(text)) return 'works'
+    if (status === 401 || /invalid (?:api )?key|(?:key|token) is (?:invalid|expired)|incorrect api key/i.test(text)) return 'refused'
+  }
+  return 'unsure'
+}
+
+/** What a service said about a value holds until the value changes. */
+export const isDead = (s: Secret): boolean => s.works === false && (s.checkedAt ?? 0) >= s.changedAt
+
+export interface Tested {
+  secret: Rec<Secret>
+  service: string
+  says: Verdict
+}
+export interface TestResult {
+  tested: Tested[]
+  /** Keys of services that cannot be asked, or whose look says nothing. */
+  skipped: number
+  saved: boolean
+}
+/** Tests these keys and saves what the services said. The same value in several places is asked about once. */
+export async function testKeys(vault: Vault, secrets: readonly Rec<Secret>[], o: { fetch?: typeof fetch; now?: number } = {}): Promise<TestResult> {
+  const filled = secrets.filter((s) => s.hasSecret)
+  const values = await vault.readSecrets(filled.map((s) => s.id))
+  const jobs = new Map<string, { id: string; name: string; value: string; in: Rec<Secret>[] }>()
+  let skipped = 0
+  for (const s of filled) {
+    const value = (values.get(s.id) ?? '').trim()
+    const at = askedAt(s.key, value)
+    if (!at) {
+      if (value) skipped++
+      continue
+    }
+    const job = jobs.get(value) ?? { ...at, value, in: [] }
+    job.in.push(s)
+    jobs.set(value, job)
+  }
+  const tested: Tested[] = []
+  const left = [...jobs.values()]
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let j = left.shift(); j; j = left.shift()) {
+      const says = await askService(j.id, j.value, o)
+      for (const secret of j.in) tested.push({ secret, service: j.name, says })
+    }
+  }))
+  tested.sort((a, b) => a.secret.appId.localeCompare(b.secret.appId) || a.secret.environmentId.localeCompare(b.secret.environmentId) || a.secret.order - b.secret.order)
+  const now = o.now ?? Date.now()
+  const changes = tested.flatMap(({ secret, says }): Change[] => {
+    const s = vault.get<Secret>(secret.id)
+    // Not when it got another value while the services were answering.
+    if (!s || says === 'unsure' || s.changedAt !== secret.changedAt || s.fp !== secret.fp) return []
+    return [{ id: s.id, rev: s.rev, put: { ...s, checkedAt: now, works: says === 'works' } }]
+  })
+  if (changes.length && vault.scopes.write) await vault.commit(changes)
+  return { tested, skipped, saved: vault.scopes.write }
+}
+
+/** Keys that a service refused, each value once. */
+export function deadKeys(d: Data): { key: string; secret: Rec<Secret>; in: Rec<Secret>[] }[] {
+  const archived = new Set(d.apps.filter((a) => a.status === 'archived').map((a) => a.id))
+  const by = new Map<string, Rec<Secret>[]>()
+  for (const s of d.secrets) if (isDead(s) && !archived.has(s.appId)) by.set(s.fp ?? s.id, [...(by.get(s.fp ?? s.id) ?? []), s])
+  return [...by.values()].map((list) => ({ key: list[0]!.key, secret: list[0]!, in: list }))
+}

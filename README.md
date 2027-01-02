@@ -28,6 +28,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
 - **Reminds you in your own calendar.** One file with the next 12 months of expiring domains, yearly payments and due tasks, for Google Calendar, Apple Calendar or Outlook. `vibehangar dates` lists them too.
+- **Tells you which keys are dead.** `vibehangar keys` asks 24 services, such as OpenAI, Stripe, GitHub and Resend, whether your saved keys still work. Each key goes from your computer to the company that made it, and nowhere else.
 - **Knows when your domains end.** One click asks the registry of each domain for its real end date, and where you bought it. It warns you about a domain that is about to be deleted.
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Finds keys that got out.** A scan looks for keys in Git, in old versions of files that Git still has, written out in the code, and in variables such as `NEXT_PUBLIC_…` that are sent to every visitor. It says what to do, also as a task for your AI tool, and it stops saying so once the key is replaced.
@@ -205,7 +206,7 @@ Vibehangar was called App Tracker until version 0.4. Your vault, password, recov
 - Each vault has one owner. Several people cannot share one.
 - What an app needs is worked out from its code, so it can be wrong. Mark what does not apply, and it stays hidden.
 - Store versions come from your code, not from Google Play or the App Store.
-- Vibehangar contacts other services only for accounts you connect, and for the end date of a domain when you click for it. It does so from your browser or computer, never from the server. Other prices and all exchange rates are typed in by you.
+- Vibehangar contacts other services only for accounts you connect, and when you ask for it: the end date of a domain, or whether your keys still work. It does so from your browser or computer, never from the server. Other prices and all exchange rates are typed in by you.
 - It has not had an independent security audit. Read [how the encryption works](docs/SECURITY.md) before you trust it with production keys.
 
 ## Your responsibility

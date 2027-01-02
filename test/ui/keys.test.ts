@@ -146,6 +146,27 @@ test('a key that another device replaces while the window is open is not overwri
   ui.problems.splice(before)
 })
 
+test('a key that its service refused is marked wherever it is shown', async () => {
+  await open(p, '/security')
+  await p.getByText('This command asks 24 services').waitFor()
+  await vault.sync()
+  const keys = vault.data.secrets.filter((s) => s.hasSecret && s.appId === vault.data.apps.find((a) => a.slug === 'panela')!.id)
+  await vault.commit(keys.map((s) => ({ id: s.id, put: { ...s, checkedAt: Date.now() + 1000, works: s.key !== 'ANTHROPIC_API_KEY' } })))
+  await p.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await p.getByText('1 of 2 keys still works.').waitFor()
+  await p.getByText('Panela, local. Its service refused it').waitFor()
+  await p.getByRole('button', { name: 'Replace ANTHROPIC_API_KEY of Panela' }).first().waitFor()
+  await open(p, '/apps/panela/variables')
+  await p.getByText('No longer works, asked').waitFor()
+  await open(p, '/keys')
+  await p.getByLabel('Find a key, file or login').fill('anthropic')
+  await p.getByText('local: no longer works').waitFor()
+  await open(p, '/')
+  await p.getByRole('button', { name: /^Show all \d+/ }).first().click()
+  await p.getByText('ANTHROPIC_API_KEY of Panela no longer works').waitFor()
+  assert.deepEqual(ui.problems, [])
+})
+
 test('every AI tool has its own instructions', async () => {
   await open(p, '/connect')
   for (const c of CLIENTS) {
