@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
-import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
+import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
@@ -146,7 +146,7 @@ function Palette({ app, d }: TabProps) {
   const [q, setQ] = useState('')
   const match = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase())
   const yours = d.services.filter((s) => !s.appIds.includes(app.id) && match(`${s.name} ${s.provider}`))
-  const catalog = PROVIDERS.filter((p) => match(`${p.name} ${CATEGORY_LABEL[p.category]}`))
+  const catalog = PROVIDERS.filter((p) => match(`${p.name} ${p.id} ${CATEGORY_LABEL[p.category]}`))
   const row = 'flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left font-medium transition-[background-color,scale] hover:bg-ink/6 active:scale-[0.98]'
   return (
     <aside className="flex max-h-[70vh] min-h-[440px] flex-col lg:max-h-[calc(100dvh-20rem)] rounded-2xl bg-surface shadow-card">
@@ -171,12 +171,19 @@ function Palette({ app, d }: TabProps) {
             <ProviderIcon id={s.provider} size={24} /><span className="min-w-0 flex-1 truncate">{s.name}</span><span className="text-[0.84rem] text-ink3">Link</span>
           </button>
         ))}
-        <p className="px-2 pt-2 pb-1 text-[0.87rem] text-ink3">New service</p>
-        {catalog.map((p) => (
-          <button key={p.id} type="button" className={row} onClick={() => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard, appIds: [app.id] })}>
-            <ProviderIcon id={p.id} size={24} /><span className="truncate">{p.name}</span>
-          </button>
-        ))}
+        {CATEGORIES.map((c) => {
+          const of = catalog.filter((p) => p.category === c)
+          return of.length > 0 && (
+            <section key={c} aria-label={CATEGORY_LABEL[c]}>
+              <h3 className="px-2 pt-3 pb-1 text-[0.87rem] text-ink3">{CATEGORY_LABEL[c]}</h3>
+              {of.map((p) => (
+                <button key={p.id} type="button" className={row} onClick={() => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard, appIds: [app.id] })}>
+                  <ProviderIcon id={p.id} size={24} /><span className="truncate">{p.name}</span>
+                </button>
+              ))}
+            </section>
+          )
+        })}
         <button type="button" className={row} onClick={() => create('service', { provider: q.trim(), name: q.trim(), appIds: [app.id] })}>
           <span className="grid size-6 place-items-center rounded-md bg-ink/8"><Plus size={15} /></span><span className="truncate">{q.trim() ? `Add "${q.trim()}"` : 'Something else'}</span>
         </button>

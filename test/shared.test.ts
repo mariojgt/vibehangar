@@ -126,6 +126,20 @@ test('keys map to providers', () => {
   assert.equal(looksSensitive('SUPABASE_ANON_KEY'), false)
 })
 
+test('more services are known by the names of their keys, and words that only look like them are not', () => {
+  const wanted = {
+    openrouter: 'OPEN_ROUTER_API_KEY', openai: 'OPEN_AI_KEY', recaptcha: 'RECAPTCHA_SECRET_KEY NEXT_PUBLIC_RECAPTCHA_SITE_KEY GOOGLE_RECAPTCHA_KEY NOCAPTCHA_SECRET', gmail: 'GMAIL_APP_PASSWORD',
+    opensearch: 'OPENSEARCH_HOST', 'laravel-reverb': 'REVERB_APP_KEY VITE_REVERB_APP_KEY', 'laravel-nightwatch': 'NIGHTWATCH_TOKEN', 'laravel-forge': 'FORGE_SERVER_ID', maxmind: 'MAXMIND_LICENSE_KEY GEOLITE2_KEY',
+    zai: 'ZHIPUAI_API_KEY ZAI_API_KEY', moonshot: 'MOONSHOT_API_KEY KIMI_API_KEY', qwen: 'DASHSCOPE_API_KEY', modal: 'MODAL_TOKEN_ID', vapi: 'VAPI_API_KEY', exa: 'EXA_API_KEY', serpapi: 'SERPAPI_KEY SERP_API_KEY', serper: 'SERPER_API_KEY',
+    'incident-io': 'INCIDENT_IO_KEY INCIDENTIO_KEY', 'oh-dear': 'OH_DEAR_API_TOKEN OHDEAR_KEY', 'customer-io': 'CUSTOMERIO_SITE_ID CUSTOMER_IO_KEY', openweather: 'OPENWEATHERMAP_API_KEY OPEN_WEATHER_KEY',
+    reown: 'WALLETCONNECT_PROJECT_ID NEXT_PUBLIC_WALLET_CONNECT_ID', flutterwave: 'FLW_SECRET_KEY', getstream: 'STREAM_API_SECRET', twitch: 'TWITCH_STREAM_KEY', cloudflare: 'CLOUDFLARE_STREAM_TOKEN',
+    atlassian: 'JIRA_API_TOKEN', surrealdb: 'SURREAL_URL SURREALDB_PASS', neo4j: 'NEO4J_URI', wise: 'WISE_API_KEY', bird: 'MESSAGEBIRD_ACCESS_KEY', vero: 'VERO_WEBHOOK_TOKEN', aws: 'CLOUDFRONT_KEY_PAIR_ID', 'google-cloud': 'GOOGLE_ADMIN_CLIENT_SECRET GOOGLE_KEY',
+  }
+  for (const [id, keys] of Object.entries(wanted)) for (const key of keys.split(' ')) assert.equal(providerForKey(key)?.id, id, key)
+  const others = 'STREAM_URL WISE_MODE MODAL_WIDTH ZOOM_LEVEL GHOST_MODE MINIMAX_DEPTH SNOWFLAKE_EPOCH SNOWFLAKE_WORKER_ID HEXA_KEY MONDAY_HOURS MAKE_API_CALLS MAKE_FLAGS VAPID_PUBLIC_KEY FORGE_CLIENT_ID OPEN_AIR CUSTOMER_ID CUSTOMER_IOS INCIDENT_ID BIRD_NAME COURIER_NAME SURREALIST GOOGLE_SITE_VERIFICATION'
+  for (const key of others.split(' ')) assert.equal(providerForKey(key), undefined, key)
+})
+
 test('every service is listed once and links to a real address', () => {
   assert.equal(new Set(PROVIDERS.map((p) => p.id)).size, PROVIDERS.length)
   assert.equal(new Set(PROVIDERS.map((p) => p.name)).size, PROVIDERS.length)

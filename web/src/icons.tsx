@@ -17,6 +17,11 @@ import {
   siRust, siSanity, siScaleway, siShadcnui, siShopify, siSnyk, siSolid, siSpringboot, siSquare, siSteam, siStoryblok, siStrapi, siStreamlit, siSvelte, siSwift, siSymfony,
   siTailwindcss, siTanstack, siTauri, siTemporal, siThreedotjs, siTiktok, siTrpc, siTurborepo, siTwitch, siTypeform, siTypescript, siUnity, siUnsplash, siVault, siVite,
   siVitepress, siVuedotjs, siVultr, siWasabi, siWhatsapp, siWordpress, siX, siZapier, siZendesk,
+  siAlchemy, siAsana, siAtlassian, siBuymeacoffee, siChartmogul, siChromewebstore, siClickup, siDatabricks, siGmail, siGoogle, siGoogleadmob, siKinsta, siKoyeb,
+  siMailtrap, siMake, siMinimax, siModal, siMoonshotai, siNeo4j, siNovu, siOhdear, siOpensearch, siPatreon, siPinterest, siQwen, siReplit, siSimpleanalytics,
+  siSnowflake, siSparkpost, siSurrealdb, siThemoviedatabase, siThirdweb, siTodoist, siTrello, siVonage, siWalletconnect, siWebflow, siWeightsandbiases, siWise,
+  siZdotai, siZoom,
+  siFathom,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
@@ -45,6 +50,13 @@ const ICONS: Record<string, { path: string; hex: string }> = {
   pexels: siPexels, giphy: siGiphy, wasabi: siWasabi, minio: siMinio, dropbox: siDropbox, bitbucket: siBitbucket, npm: siNpm, 'docker-hub': siDocker, codecov: siCodecov,
   snyk: siSnyk, circleci: siCircleci, ionos: siIonos, gandi: siGandi, airtable: siAirtable, zapier: siZapier, n8n: siN8n, calendly: siCalendly, 'cal-com': siCaldotcom,
   typeform: siTypeform,
+  sparkpost: siSparkpost, mailtrap: siMailtrap, gmail: siGmail, chartmogul: siChartmogul, moonshot: siMoonshotai, zai: siZdotai, qwen: siQwen,
+  minimax: siMinimax, wandb: siWeightsandbiases, modal: siModal, 'oh-dear': siOhdear, 'simple-analytics': siSimpleanalytics, tmdb: siThemoviedatabase,
+  opensearch: siOpensearch, surrealdb: siSurrealdb, neo4j: siNeo4j, zoom: siZoom, novu: siNovu, pinterest: siPinterest, alchemy: siAlchemy,
+  reown: siWalletconnect, thirdweb: siThirdweb, replit: siReplit, 'deno-deploy': siDeno, koyeb: siKoyeb, 'make-com': siMake, trello: siTrello, asana: siAsana,
+  atlassian: siAtlassian, clickup: siClickup, todoist: siTodoist, wise: siWise, buymeacoffee: siBuymeacoffee, patreon: siPatreon, ghost: siGhost,
+  webflow: siWebflow, databricks: siDatabricks, snowflake: siSnowflake, kinsta: siKinsta, 'chrome-web-store': siChromewebstore, admob: siGoogleadmob,
+  vonage: siVonage, 'laravel-forge': siLaravel, 'laravel-nightwatch': siLaravel, 'laravel-reverb': siLaravel, recaptcha: siGoogle, fathom: siFathom,
 }
 
 /** By the names in shared/frameworks.ts. */
@@ -63,8 +75,13 @@ const FRAMEWORK: Record<string, { path: string; hex: string }> = {
   Turborepo: siTurborepo, Nx: siNx, Vite: siVite, Docker: siDocker,
 }
 
-/** The provider's own color, for cables. */
-export const brandHex = (id?: string): string => (id === 'aws' ? '#ff9900' : `#${(id && ICONS[id]?.hex) || '868c90'}`)
+/** Well-known colors of services whose logo is not in the icon set. */
+const COLORS: Record<string, string> = {
+  aws: '#ff9900', openai: '#0d0d0d', azure: '#0078d4', slack: '#4a154b', linkedin: '#0a66c2', twilio: '#f22f46', sendgrid: '#1a82e2', heroku: '#430098', postmark: '#ffde00', xai: '#111111',
+  groq: '#f55036', amplitude: '#1e61f0', segment: '#52bd95', launchdarkly: '#405bff', onesignal: '#e54b4d', plaid: '#111111', weaviate: '#61bd73', cohere: '#39594d',
+}
+/** The provider's own color. One without a known color gets its own from a small palette, always the same. */
+export const brandHex = (id?: string): string => (!id ? '#868c90' : ICONS[id] ? `#${ICONS[id].hex}` : (COLORS[id] ?? APP_COLORS[hash(id) % APP_COLORS.length]!))
 
 /** Feeds a color to the .brand class, which makes it readable on the current surface. */
 export const brandVar = (hex: string) => ({ '--b': hex }) as CSSProperties
@@ -100,7 +117,7 @@ export function ProviderIcon({ id, size = 28 }: { id?: string; size?: number }) 
   // Its logo is not in the icon set, so the name stands in.
   if (id === 'aws') return <Tile size={size} color="#232f3e"><span style={{ fontSize: size * 0.34, letterSpacing: '-0.02em', color: '#ff9900' }}>aws</span></Tile>
   const name = (id && PROVIDER.get(id)?.name) || id || '?'
-  return <Tile size={size} color="#55606b">{name[0]!.toUpperCase()}</Tile>
+  return <Tile size={size} color={id ? brandHex(id) : '#55606b'}>{name[0]!.toUpperCase()}</Tile>
 }
 export function AppIcon({ app, size = 32 }: { app: { name: string; color?: string }; size?: number }) {
   return <Tile size={size} color={appColor(app)}>{[...app.name][0]?.toUpperCase() ?? '?'}</Tile>
