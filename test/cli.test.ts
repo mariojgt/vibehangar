@@ -106,6 +106,23 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   assert.match((await run('env', 'pull', 'shop', 'production', '-o', file)).err, /already exists/)
   assert.equal((await run('env', 'pull', 'shop', 'production', '-o', file, '--overwrite')).code, 0)
 
+  // Nothing that only the file has is lost, and an update leaves it where it is.
+  const mine = `# Mine\nONLY_HERE=3\nexport STRIPE_SECRET_KEY="older"  # from the dashboard\n`
+  writeFileSync(file, mine)
+  const refused = await run('env', 'pull', 'shop', 'production', '-o', file, '--overwrite')
+  assert.match(refused.err, /has ONLY_HERE, and Shop production does not/i)
+  assert.equal(readFileSync(file, 'utf8'), mine)
+  const updated = await run('env', 'update', 'shop', 'production', '-o', file)
+  assert.equal(updated.code, 0, updated.err)
+  assert.match(updated.out, /changed +STRIPE_SECRET_KEY\n/)
+  assert.match(updated.out, /only here +ONLY_HERE/)
+  assert.ok(!updated.out.includes(STRIPE))
+  assert.ok(readFileSync(file, 'utf8').startsWith(`# Mine\nONLY_HERE=3\nexport STRIPE_SECRET_KEY=${STRIPE}2  # from the dashboard\n`))
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.match((await run('env', 'update', 'shop', 'production', '-o', file)).out, /is up to date/)
+  rmSync(file)
+  assert.match((await run('env', 'update', 'shop', 'production', '-o', file)).out, /^Wrote/)
+
   writeFileSync(file, `STRIPE_SECRET_KEY=changed-value\nNEW_ONE="two words"\n`)
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file)).out.trim(), '1 added, 1 changed, 0 the same, 0 removed')
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).out.trim(), '0 added, 0 changed, 2 the same, 1 removed')

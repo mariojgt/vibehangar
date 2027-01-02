@@ -5,7 +5,8 @@ import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
-import { parseDotenv } from '../shared/dotenv.ts'
+import { onlyInFile, parseDotenv, updateDotenv } from '../shared/dotenv.ts'
+import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER } from '../shared/providers.ts'
@@ -48,6 +49,8 @@ const HELP = `Vibehangar ${VERSION}
   computer --save                 Save that list, encrypted
   check [app]                     What your apps still need, and whether this computer can run one
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
+  env update <app> <environment>  Put new values into the .env file that is there, and leave the
+                                  rest of it alone. Option: -o <file>
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
   find <words>                    Where something is: a key, login, file, domain or app
@@ -365,8 +368,28 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
       if (p[1] === 'pull') {
         const target = o.output ? expand(o.output) : envFileOf(app, env)
         if (!target) throw new Error('This app has no folder saved. Say where to write with -o <file>.')
+        // What is only in that file would be gone for good.
+        const lost = o.overwrite && existsSync(target) ? onlyInFile(readFileSync(target, 'utf8'), variables(v.data, env.id).map((s) => s.key)) : []
+        if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${app.name} ${env.name} does not. Use env update, which keeps what is there, or save ${lost.length === 1 ? 'it' : 'them'} with env push first.`)
         writeSecretFile(target, await renderDotenv(v, app, env), { overwrite: o.overwrite })
         return say(`Wrote ${target}`)
+      }
+      if (p[1] === 'update') {
+        const target = o.output ? expand(o.output) : envFileOf(app, env)
+        if (!target) throw new Error('This app has no folder saved. Say which file with -o <file>.')
+        if (!existsSync(target)) {
+          writeSecretFile(target, await renderDotenv(v, app, env))
+          return say(`Wrote ${target}`)
+        }
+        const r = updateDotenv(readFileSync(target, 'utf8'), await readVariables(v, env.id))
+        if (!r.changed.length && !r.added.length) return say(`${target} is up to date`)
+        writeSecretFile(target, r.text, { overwrite: true })
+        const list = (what: string, keys: string[]) => keys.length && say(`  ${what.padEnd(10)} ${keys.join(', ')}`)
+        say(`Updated ${target}`)
+        list('changed', r.changed)
+        list('added', r.added)
+        list('only here', r.kept)
+        return
       }
       if (p[1] === 'push') {
         const source = o.file ? expand(o.file) : envFileOf(app, env)
@@ -377,7 +400,7 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
         const r = await setVariables(v, env, pairs, { replace: o.replace, newId })
         return say(`${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same, ${r.removed.length} removed`)
       }
-      throw new Error('Use env pull or env push.')
+      throw new Error('Use env pull, env update or env push.')
     }
 
     case 'run': {

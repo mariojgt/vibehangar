@@ -161,6 +161,7 @@ node ~/.vibehangar/cli.mjs scan ~/code                       # look, save nothin
 node ~/.vibehangar/cli.mjs scan ~/code --save                # save it, encrypted
 node ~/.vibehangar/cli.mjs guard on ~/code                   # stop commits that have a key in them
 node ~/.vibehangar/cli.mjs env pull my-app production        # write the .env file
+node ~/.vibehangar/cli.mjs env update my-app production      # put new values into the one that is there
 node ~/.vibehangar/cli.mjs env push my-app production        # save the .env file
 node ~/.vibehangar/cli.mjs run my-app local -- npm run dev   # no .env file on disk at all
 node ~/.vibehangar/cli.mjs check                             # what every app still needs
