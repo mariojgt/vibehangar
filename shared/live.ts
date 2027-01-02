@@ -1,4 +1,4 @@
-import { CONNECTOR_NAME, readAccount, type LiveResult } from './connectors.ts'
+import { CONNECTOR_NAME, looksRight, readAccount, Refused, type LiveResult } from './connectors.ts'
 import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { slugify } from './model.ts'
 import { uniqueSlug } from './ops.ts'
@@ -153,14 +153,15 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
   if (!vault.scopes.write || vault.scopes.secrets === 'none') throw new Error('This token may not refresh accounts. It needs to be able to edit and to use secret values.')
   const now = o.now ?? Date.now()
   const before = vault.data.live.find((l) => l.connectionId === id)
-  const secret = (await vault.readSecrets([id])).get(id)
   let live: Live
   try {
-    if (!secret) throw new Error('No token is saved for this connection.')
+    const { token: secret, old } = await vault.readToken(id)
+    if (!secret || (old && !looksRight(c.provider, secret))) throw new Refused(0, 'The saved token does not open. Use "Replace token" under Accounts.')
+    if (old) await vault.commit([{ id, put: c, secret }])
     live = { kind: 'live', connectionId: id, at: now, ...(await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch })) }
   } catch (e) {
     const none: Live = { kind: 'live', connectionId: id, at: 0, account: c.name, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] }
-    live = { ...(before ? bare(before) : none), error: e instanceof Error ? e.message : String(e), failedAt: now }
+    live = { ...(before ? bare(before) : none), error: e instanceof Refused ? e.message : `The answer from ${CONNECTOR_NAME[c.provider]} could not be read.`, failedAt: now }
   }
   const changes: Change[] = [{ id: before?.id ?? `live${id}`, put: live, live: true }]
   if (!live.error && c.updatePrice && c.serviceId) changes.push(...priceChange(vault.get<Service>(c.serviceId), live.costs, now))

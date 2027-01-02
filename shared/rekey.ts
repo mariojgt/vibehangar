@@ -39,12 +39,14 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   /** Something damaged, which the old keys do not open either, moves along as it is. */
   const opened = (box: Box, sealed: string, context: string) => box.open(sealed, context).catch(() => null)
   const renew = async (r: Row): Promise<[string, number, string, string | null]> => {
-    const secret = r.secret === null ? null : await opened(from.secret, r.secret, `secret/${r.id}`)
+    let lock = `secret/${r.id}`
+    let secret = r.secret === null ? null : await opened(from.secret, r.secret, lock)
+    if (r.secret !== null && secret === null) secret = await opened(from.secret, r.secret, (lock = `connection/${r.id}`))
     let meta = await opened(from.meta, r.meta, `meta/${r.id}`)
     // The fingerprint that tells equal values apart is made with the secret key too.
     const fp = meta && /"fp":"[\w-]{16}"/.exec(meta)
     if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
-    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), secret === null ? r.secret : await again(to.secret, secret, `secret/${r.id}`)]
+    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), secret === null ? r.secret : await again(to.secret, secret, lock)]
   }
 
   let finishing = false

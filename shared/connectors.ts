@@ -20,7 +20,8 @@ interface Ctx {
   before?: Live
 }
 
-class Refused extends Error {
+/** The only errors whose text is saved, because it is ours. Others may quote what they stumbled over, such as a token. */
+export class Refused extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -338,9 +339,19 @@ export async function signAws(r: { method: string; url: string; headers: Record<
   return { ...send, authorization: `AWS4-HMAC-SHA256 Credential=${keys.accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}` }
 }
 
+function awsKeys(secret: string): AwsKeys | null {
+  try {
+    const k = JSON.parse(secret) as Partial<AwsKeys> | null
+    return typeof k?.accessKeyId === 'string' && typeof k.secretAccessKey === 'string' ? (k as AwsKeys) : null
+  } catch {
+    return null
+  }
+}
+
 /** One request, which AWS bills at $0.01: a year of monthly costs by service. */
 async function aws(c: Ctx, secret: string): Promise<LiveResult> {
-  const keys = JSON.parse(secret) as AwsKeys
+  const keys = awsKeys(secret)
+  if (!keys) throw new Refused(0, 'The saved AWS access key is damaged. Save it again.')
   const out = empty(c.scope || 'AWS account')
   const ledger = new Ledger('USD')
   const url = 'https://ce.us-east-1.amazonaws.com/'
@@ -360,6 +371,16 @@ async function aws(c: Ctx, secret: string): Promise<LiveResult> {
 }
 
 // ------------------------------------------------------------------
+
+const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
+  github: (s) => /^(gh[a-z]_|github_pat_)\w{20,}$/.test(s),
+  vercel: (s) => /^(vc[a-z]_\w{20,}|[A-Za-z0-9]{24})$/.test(s),
+  netlify: (s) => /^(nf[a-z]_[\w-]{20,}|[\w-]{43})$/.test(s),
+  sentry: (s) => /^(sntry[a-z]_\S{20,}|[0-9a-f]{64})$/.test(s),
+  aws: (s) => /^A[KS]IA[A-Z0-9]{16}$/.test(awsKeys(s)?.accessKeyId ?? ''),
+}
+/** Whether this could be a token of that provider, and not something else that ended up in its place. */
+export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
 const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, sentry, aws }
 
