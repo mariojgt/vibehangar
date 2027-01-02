@@ -3,7 +3,7 @@ import {
   createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
 import { endOfValue } from '../../shared/ends.ts'
-import { safeUrl } from '../../shared/model.ts'
+import { safeUrl, type Secret } from '../../shared/model.ts'
 import { openDialogs, toast, useToasts, type Open } from './store.ts'
 
 /** A device without a mouse, so most likely not the computer that has the projects on it. */
@@ -321,6 +321,8 @@ export function Page({ title, sub, actions, children }: { title: string; sub?: R
     </div>
   )
 }
+/** Its service was asked, and does not know the key any more. */
+export const Refused = ({ s }: { s: Secret }) => <Tag tone="bad">No longer works, asked {ago(s.checkedAt!)}</Tag>
 export function Tag({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'good' | 'warn' | 'bad' }) {
   const tones = { plain: 'bg-ink/6 text-ink2', good: 'bg-good-soft text-good', warn: 'bg-warn-soft text-warn', bad: 'bg-danger-soft text-danger' }
   return <span className={cx('inline-flex h-6 items-center rounded-md px-2 font-sans text-[0.83rem] font-medium tracking-normal whitespace-nowrap', tones[tone])}>{children}</span>

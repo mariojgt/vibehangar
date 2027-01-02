@@ -11,6 +11,7 @@ import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
   type Service, type Task,
 } from '../shared/model.ts'
+import { ASKABLE, testKeys, type Tested } from '../shared/alive.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
@@ -251,6 +252,16 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     account: z.string().optional().describe('Name or provider of one account. Leave out for all.'),
     now: z.boolean().optional().describe('Also refresh accounts that were read recently'),
   }, async ({ account, now }, v) => syncAccounts(v, { account, now }))
+
+  tool('test_keys', { title: 'Which keys still work', outside: true }, `Asks the services themselves (${ASKABLE.join(', ')}) whether the saved keys still work, and saves the answer. Each key goes only to the company that made it, and the question changes nothing and costs nothing. Values are never returned. Use it when a service answers 401, when an app stopped working, or when the user asks which keys are dead.`, { app: AppRef.optional() }, async ({ app }, v) => {
+    const a = app ? appOf(v, app) : undefined
+    const r = await testKeys(v, v.data.secrets.filter((s) => !a || s.appId === a.id))
+    const row = (t: Tested) => ({ app: v.get<App>(t.secret.appId)?.name, environment: v.get<Environment>(t.secret.environmentId)?.name, key: t.secret.key, service: t.service })
+    return {
+      refused: r.tested.filter((t) => t.says === 'refused').map(row), works: r.tested.filter((t) => t.says === 'works').map(row), noClearAnswer: r.tested.filter((t) => t.says === 'unsure').map(row),
+      notTested: `${r.skipped} other values belong to services that cannot be asked.`, saved: r.saved,
+    }
+  })
 
   // ---- writing
   tool('save_app', { title: 'Add or update an app' }, 'Creates an app, or updates the fields you pass on an existing one. Write setup as Markdown steps someone could follow on a new machine.', {

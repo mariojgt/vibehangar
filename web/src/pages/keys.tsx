@@ -2,6 +2,7 @@ import { ArrowUpRight, Copy, Download, Eye, EyeOff, Search } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { formatDotenv } from '../../../shared/dotenv.ts'
 import { byType, wordsOf } from '../../../shared/find.ts'
+import { isDead } from '../../../shared/alive.ts'
 import { safeUrl, type App, type Data, type Environment, type Rec, type Secret } from '../../../shared/model.ts'
 import { variables } from '../../../shared/lookup.ts'
 import { readVariables, renderDotenv } from '../../../shared/ops.ts'
@@ -11,7 +12,7 @@ import { edit } from '../editor.tsx'
 import { ReplaceButton } from '../replace.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { FirstSteps } from '../first.tsx'
-import { Button, Card, copy, cx, download, Empty, IconButton, onPhone, Page, Segmented, Select, useShown } from '../ui.tsx'
+import { Button, Card, copy, cx, download, Empty, IconButton, onPhone, Page, Segmented, Select, Tag, useShown } from '../ui.tsx'
 
 type Kind = 'all' | 'env' | 'files' | 'keys' | 'logins'
 const FIRST = 40
@@ -75,6 +76,7 @@ export function KeyRows({ rows, withApp = true }: { rows: KeyRow[]; withApp?: bo
       return (
         <Row key={r.id} icon={r.service ? <ProviderIcon id={r.service} size={30} /> : <AppIcon app={r.app} size={30} />} title={r.key} mono sub={<>
           {[withApp && r.app.name, r.note].filter(Boolean).join(', ')}
+          {r.in.filter((x) => isDead(x.secret)).map((x) => <span key={`${x.secret.id}dead`} className="mt-1 block"><Tag tone="bad">{x.env.name}: no longer works</Tag></span>)}
           {shown && <span className="mt-1.5 mb-1 block space-y-1">{r.in.map((x) => <span key={x.secret.id} className="block text-ink"><span className="text-ink2">{x.env.name}: </span><code className="font-mono text-[0.94em] break-all whitespace-pre-wrap">{open.get(x.secret.id) || 'Empty'}</code></span>)}</span>}
         </>}>
           {r.in.map((x) => x.secret.hasSecret

@@ -4,6 +4,7 @@ import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../../../shared/editors.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
+import { isDead } from '../../../shared/alive.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type FileEntry, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
@@ -23,7 +24,7 @@ import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
 import { HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
-import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
+import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
@@ -370,7 +371,7 @@ function VariablesTab({ app, d }: TabProps) {
                     <li key={s.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-line py-1.5 pr-3 pl-5 last:border-0 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]">
                       <div className="flex min-w-0 items-center gap-2.5">
                         {svc ? <span title={svc.name}><ProviderIcon id={svc.provider} size={22} /></span> : <span className="size-[22px]" />}
-                        <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}<Ending on={s.expiresOn} /></div>
+                        <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}{isDead(s) ? <Refused s={s} /> : <Ending on={s.expiresOn} />}</div>
                       </div>
                       <div className="col-span-2 row-start-2 min-w-0 pl-8 md:col-span-1 md:row-start-auto md:pl-0">
                         {value !== undefined ? <code className="block max-h-32 overflow-y-auto font-mono text-[0.86rem] break-all whitespace-pre-wrap">{value || <span className="text-ink3">Empty</span>}</code> : <span className="font-mono tracking-[0.1em] text-ink3 select-none" aria-label="Hidden">{s.hasSecret ? '••••••••••••' : ''}</span>}

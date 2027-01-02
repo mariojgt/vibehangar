@@ -115,6 +115,8 @@ test('an agent uses every tool on one project, and no secret reaches it', async 
   assert.match(await ok('live_status'), /No accounts are connected yet/)
   assert.match(await ok('security_report'), /vulnerablePackages/)
   await fails('sync_accounts', {}, /No accounts are connected yet/)
+  // None of these looks like the key of a service that can be asked, so nothing leaves this computer.
+  assert.deepEqual(JSON.parse(await ok('test_keys', { app: 'shop' })), { refused: [], works: [], noClearAnswer: [], notTested: '8 other values belong to services that cannot be asked.', saved: true })
   await ok('delete_item', { id: task })
 
   const never = Object.entries({ STRIPE, generated, repoToken: 'ghp_leak', keystore: 'KEYSTORE-BYTES-77' })

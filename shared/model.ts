@@ -169,6 +169,9 @@ export interface Secret {
   changedAt: number
   /** The last day it works. Read from the value when that says so, otherwise typed. */
   expiresOn?: string
+  /** When its service was asked whether it still works, and what the service said. Only counts when it is newer than the value. */
+  checkedAt?: number
+  works?: boolean
 }
 /** Signing keys, service accounts, certificates. Content is an encrypted blob. */
 export interface FileEntry {
