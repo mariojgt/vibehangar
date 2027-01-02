@@ -11,9 +11,10 @@ import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
 import { partFor, readPasted } from '../../../shared/paste.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
+import { appCents } from '../../../shared/costs.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
-import { appMonthly, costReport, daysUntil, incomeReport, lastWorked, money, since } from '../../../shared/report.ts'
+import { daysUntil, lastWorked, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
@@ -31,10 +32,10 @@ import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
-import { Earns } from '../income.tsx'
+import { AppMoney } from '../income.tsx'
 import { VisitorsTab } from './visitors.tsx'
 
-const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks', activity: 'Activity' }
+const TABS = { map: 'Map', needs: 'Checklist', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks', activity: 'Activity' }
 type Tab = keyof typeof TABS
 
 export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
@@ -50,7 +51,6 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
   }, [current])
   if (!app) return <Empty title="This app does not exist" action={<Button onClick={() => go('apps')}>See all apps</Button>}>It may have been renamed or deleted.</Empty>
 
-  const report = costReport(d)
   const counts: Partial<Record<Tab, number>> = {
     needs: appNeeds(d, app).missing.length,
     variables: new Set(variablesOf(d, app.id).map((s) => s.key)).size,
@@ -60,7 +60,6 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     tasks: d.tasks.filter((t) => t.appId === app.id && !t.done).length,
   }
   const live = appLive(d, app.id)
-  const earns = incomeReport(d)?.apps.find((x) => x.app.id === app.id && x.income.rows.length)?.income
   const site = d.environments.find((e) => e.appId === app.id && e.type === 'production' && e.url)?.url
   return (
     <div className="brand" style={brandVar(appColor(app))}>
@@ -79,8 +78,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live.rows.length > 0 && <a href={`#/apps/${app.slug}/releases`} className="mr-2 rounded-lg px-1 py-2 underline-offset-3 hover:underline"><AppState x={live} /></a>}
-          {earns && <Earns x={earns} currency={report.currency} />}
-          <p className="mr-2 text-right leading-tight"><span className="font-display text-[1.5rem] font-semibold tracking-[-0.02em] tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2">{earns ? ' costs' : ' a month'}</span></p>
+          <AppMoney d={d} id={app.id} slug={app.slug} out={appCents(d, app.id)} currency={d.settings.currency} />
           {site && <LinkButton href={site} icon={ExternalLink}>Open site</LinkButton>}
           {app.repos?.[0] && <LinkButton href={app.repos[0].url} icon={FolderGit2}>Code</LinkButton>}
           <Button icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>
@@ -150,7 +148,6 @@ function OpenFolder({ path, computer }: { path: string; computer?: string }) {
     </span>
   )
 }
-const round = (n: number) => Math.round(n * 100) / 100
 
 // ------------------------------------------------------------------ map
 

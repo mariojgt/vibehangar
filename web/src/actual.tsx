@@ -1,19 +1,12 @@
 import { actuals, asPrice, type Actual } from '../../shared/live.ts'
 import type { Connection, Data, LiveCost, Service } from '../../shared/model.ts'
-import { convert, money, perMonth } from '../../shared/report.ts'
+import { money, perMonth } from '../../shared/report.ts'
 import { ProviderIcon } from './icons.tsx'
 import { act, useData } from './store.ts'
 import { Button, cx, Tag, Toggle } from './ui.tsx'
 
 const cents = (n: number) => Math.round(n * 100) / 100
 export const monthName = (m: string, month: 'short' | 'long' = 'long') => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en', { month, timeZone: 'UTC' })
-
-/** Last month's charges of the connected accounts, in the main currency. Those without an exchange rate are named instead. */
-export function lastMonthTotal(d: Data): { total: number; accounts: number; month?: string; missing: string[] } {
-  const all = actuals(d).flatMap((a) => (a.last ? [{ ...a.last, here: convert(a.last.total, a.last.currency, d.settings) }] : []))
-  const list = all.filter((m) => m.here !== null)
-  return { total: list.reduce((n, m) => n + m.here!, 0), accounts: list.length, month: list[0]?.month, missing: [...new Set(all.filter((m) => m.here === null && m.total).map((m) => m.currency))] }
-}
 
 /** One measure, one hue. The running month is lighter, because it is not complete. */
 function History({ a }: { a: Actual }) {
@@ -39,7 +32,7 @@ export function Charged({ d }: { d: Data }) {
   const list = actuals(d)
   if (!list.length) return null
   return (
-    <section aria-label="What was really charged" className="space-y-3">
+    <section id="charged" aria-label="What was really charged" className="scroll-mt-20 space-y-3">
       <h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">What was really charged</h2>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{list.map((a) => <AccountCost key={a.connection.id} a={a} />)}</div>
     </section>

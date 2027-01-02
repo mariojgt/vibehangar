@@ -11,7 +11,7 @@ const clock = (t: number, day = new Date(t).toDateString() !== new Date().toDate
 export function AiSwitch() {
   const ai = useAi()
   return (
-    <button type="button" role="switch" aria-checked={ai.on} aria-label="AI access" onClick={() => turn(!ai.on)} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-left font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink">
+    <button type="button" role="switch" aria-checked={ai.on} aria-label="AI access" onClick={() => turn(!ai.on)} className="flex h-10 w-full shrink-0 items-center gap-3 rounded-lg px-3 text-left font-medium text-ink2 transition-colors hover:bg-ink/6 hover:text-ink">
       <Bot size={18} strokeWidth={1.9} />
       <span className="min-w-0 flex-1 truncate">{ai.on ? (ai.until ? `AI on until ${clock(ai.until, false)}` : 'AI access on') : 'AI access off'}</span>
       <Track on={ai.on} />

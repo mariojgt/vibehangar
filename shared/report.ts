@@ -1,5 +1,6 @@
 import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
+import { appCents, costs } from './costs.ts'
 import { holdsValue } from './dotenv.ts'
 import { IN_REPO, keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, PUBLIC_RISK, sayLeak } from './leaks.ts'
 import { allVisits, wentQuiet, actionsSecrets, actuals, appLive, host, hostKeys, isPublic, type LiveRow, liveRows, usageShares } from './live.ts'
@@ -136,7 +137,7 @@ export function since(t: number, now = Date.now()): string {
 export function backupIssue(d: Data, last: number | null | undefined, now = Date.now()): Issue | undefined {
   const keys = d.secrets.length + d.files.length
   if (last === undefined || keys < 3 || (last && now - last < 30 * 86400000)) return undefined
-  return { level: 'warning', title: last ? `The last backup was made ${since(last, now)}` : 'There is no backup yet', detail: `If this vault is lost, the ${keys} keys and files in it are too. Download a backup, or let your computer make one every day.`, link: 'settings' }
+  return { level: 'warning', area: 'backup', title: last ? `The last backup was made ${since(last, now)}` : 'There is no backup yet', detail: `If this vault is lost, the ${keys} keys and files in it are too. Download a backup, or let your computer make one every day.`, link: 'settings' }
 }
 
 /** Apps that cost money every month although nobody has worked on them for a long time. */
@@ -146,9 +147,7 @@ export function forgotten(d: Data, now = Date.now()): { app: Rec<App>; worked: n
     // An app that is live and finished can do without commits for much longer.
     return worked && app.status !== 'archived' && now - worked > (app.status === 'live' ? 365 : 90) * 86400000 ? [{ app, worked }] : []
   })
-  if (!old.length) return []
-  const r = costReport(d)
-  return old.map((x) => ({ ...x, monthly: appMonthly(r, x.app.id) })).filter((x) => x.monthly >= 1).sort((a, b) => b.monthly - a.monthly)
+  return old.map((x) => ({ ...x, monthly: appCents(d, x.app.id) / 100 })).filter((x) => x.monthly >= 1).sort((a, b) => b.monthly - a.monthly)
 }
 
 /** Whole amounts drop the cents, except in columns (`exact`), where every row should look the same. */
@@ -173,8 +172,11 @@ export function daysUntil(date: string | undefined, now = Date.now()): number | 
   return Number.isNaN(t) ? null : Math.round((t - Date.parse(`${dayOf(now)}T00:00:00Z`)) / 86400000)
 }
 
+/** What it is about, so that the dashboard can say which part is all right. */
+export type Area = 'releases' | 'keys' | 'security' | 'domains' | 'costs' | 'backup'
 export interface Issue {
   level: 'critical' | 'warning' | 'info'
+  area: Area
   title: string
   detail: string
   appId?: string
@@ -202,16 +204,16 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   for (const dom of d.domains) {
     const days = daysUntil(dom.expiresOn, now)
     if (days === null || days > 45) continue
-    if (days < 0 && dom.autoRenew) out.push({ level: 'warning', title: `Check that ${dom.name} was renewed`, detail: `The saved date was ${dom.expiresOn}, and it renews by itself. "Look up the date" finds the new one.`, recordId: dom.id, appId: dom.appIds[0] })
-    else if (days < 0) out.push({ level: 'critical', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
+    if (days < 0 && dom.autoRenew) out.push({ level: 'warning', area: 'domains', title: `Check that ${dom.name} was renewed`, detail: `The saved date was ${dom.expiresOn}, and it renews by itself. "Look up the date" finds the new one.`, recordId: dom.id, appId: dom.appIds[0] })
+    else if (days < 0) out.push({ level: 'critical', area: 'domains', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
     else if (!dom.autoRenew)
-      out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
+      out.push({ level: days <= 14 ? 'critical' : 'warning', area: 'domains', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
   }
 
   for (const k of deadKeys(d)) {
     const apps = [...new Set(k.in.map((s) => app.get(s.appId)?.name))]
     const live = k.in.some((s) => d.environments.find((e) => e.id === s.environmentId)?.type === 'production')
-    out.push({ level: live ? 'critical' : 'warning', title: `${k.key} of ${list(apps.filter((x) => x !== undefined))} no longer works`, detail: `Its service refused it ${since(k.secret.checkedAt!, now)}. Make a new one there, and Replace puts it everywhere at once.`, recordId: k.secret.id, appId: k.secret.appId })
+    out.push({ level: live ? 'critical' : 'warning', area: 'keys', title: `${k.key} of ${list(apps.filter((x) => x !== undefined))} no longer works`, detail: `Its service refused it ${since(k.secret.checkedAt!, now)}. Make a new one there, and Replace puts it everywhere at once.`, recordId: k.secret.id, appId: k.secret.appId })
   }
 
   for (const k of endings(d)) {
@@ -221,6 +223,7 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     const where = k.envs.map((e) => e.name).join(', ')
     out.push({
       level: live ? (days <= 7 ? 'critical' : 'warning') : days < 0 ? 'info' : 'warning',
+      area: 'keys',
       title: `${k.name} of ${k.app.name} ${days < 0 ? 'no longer works' : days ? `stops working in ${days} ${days === 1 ? 'day' : 'days'}` : 'stops working today'}`,
       detail: `${where ? `Used in ${where}. ` : ''}Its last day ${days < 0 ? 'was' : 'is'} ${k.date}.`, recordId: k.id, appId: k.app.id,
     })
@@ -228,7 +231,7 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
 
   for (const s of d.services) {
     if (s.cost?.amount && !s.appIds.some((id) => app.has(id)))
-      out.push({ level: 'warning', title: `Paying for ${s.name} with no app using it`, detail: 'Link it to an app, or cancel it.', recordId: s.id })
+      out.push({ level: 'warning', area: 'costs', title: `Paying for ${s.name} with no app using it`, detail: 'Link it to an app, or cancel it.', recordId: s.id })
   }
 
   for (const a of active) {
@@ -239,22 +242,22 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     const hosts = hostKeys(d, a)
     for (const h of hosts) {
       const name = CONNECTOR_NAME[h.provider]
-      if (h.missing.length) out.push({ level: 'warning', title: `${a.name}: ${h.missing.length} ${h.missing.length === 1 ? 'key' : 'keys'} saved for ${h.env!.name} ${h.missing.length === 1 ? 'is' : 'are'} not on ${name}`, detail: list(h.missing), appId: a.id, link: `apps/${a.slug}/variables` })
-      if (h.extra.length) out.push({ level: 'info', title: `${a.name}: ${h.extra.length} ${h.extra.length === 1 ? 'key is' : 'keys are'} only on ${name}`, detail: list(h.extra), appId: a.id, link: `apps/${a.slug}/variables` })
+      if (h.missing.length) out.push({ level: 'warning', area: 'keys', title: `${a.name}: ${h.missing.length} ${h.missing.length === 1 ? 'key' : 'keys'} saved for ${h.env!.name} ${h.missing.length === 1 ? 'is' : 'are'} not on ${name}`, detail: list(h.missing), appId: a.id, link: `apps/${a.slug}/variables` })
+      if (h.extra.length) out.push({ level: 'info', area: 'keys', title: `${a.name}: ${h.extra.length} ${h.extra.length === 1 ? 'key is' : 'keys are'} only on ${name}`, detail: list(h.extra), appId: a.id, link: `apps/${a.slug}/variables` })
     }
     for (const { row, extra } of actionsSecrets(d, a))
-      if (extra.length) out.push({ level: 'info', title: `${a.name}: ${extra.length} ${extra.length === 1 ? 'key is' : 'keys are'} only on GitHub Actions`, detail: `${list(extra)}, in ${row.id}. GitHub shows the values to nobody.`, appId: a.id, link: `apps/${a.slug}/variables` })
+      if (extra.length) out.push({ level: 'info', area: 'keys', title: `${a.name}: ${extra.length} ${extra.length === 1 ? 'key is' : 'keys are'} only on GitHub Actions`, detail: `${list(extra)}, in ${row.id}. GitHub shows the values to nobody.`, appId: a.id, link: `apps/${a.slug}/variables` })
     if (prod && local) {
       // What the host has is not missing in production. It is only not written down here, which is said above.
       const have = new Set([...keys(prod.id), ...hosts.filter((h) => h.env === prod).flatMap((h) => h.extra)])
       const missing = keys(local.id).filter((k) => !have.has(k))
       if (have.size && missing.length)
-        out.push({ level: 'warning', title: `${a.name}: ${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} in ${local.name} but not ${prod.name}`, detail: list(missing), appId: a.id })
+        out.push({ level: 'warning', area: 'keys', title: `${a.name}: ${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} in ${local.name} but not ${prod.name}`, detail: list(missing), appId: a.id })
     }
     const lost = appNeeds(d, a).missing.filter((n) => n.group === 'keys' && !(prod && local && n.missingIn!.length === 1 && n.missingIn![0] === prod))
-    if (lost.length) out.push({ level: 'warning', title: `${a.name} needs ${lost.length} ${lost.length === 1 ? 'key' : 'keys'} you have not saved`, detail: list(lost.map((n) => n.title)), appId: a.id, link: `apps/${a.slug}/needs` })
+    if (lost.length) out.push({ level: 'warning', area: 'keys', title: `${a.name} needs ${lost.length} ${lost.length === 1 ? 'key' : 'keys'} you have not saved`, detail: list(lost.map((n) => n.title)), appId: a.id, link: `apps/${a.slug}/needs` })
     if (!a.repos?.length)
-      out.push({ level: 'info', title: `${a.name} has no repository`, detail: 'If this machine dies, the code may be gone.', appId: a.id })
+      out.push({ level: 'info', area: 'backup', title: `${a.name} has no repository`, detail: 'If this machine dies, the code may be gone.', appId: a.id })
   }
 
   const reused = new Map<string, Set<string>>()
@@ -266,33 +269,33 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   }
   for (const [fp, apps] of reused) {
     if (apps.size < 2) continue
-    out.push({ level: 'info', title: `${names.get(fp)} is the same value in ${apps.size} apps`, detail: `${list([...apps].map((id) => app.get(id)?.name ?? '?'))}. Replacing it means updating all of them.` })
+    out.push({ level: 'info', area: 'security', title: `${names.get(fp)} is the same value in ${apps.size} apps`, detail: `${list([...apps].map((id) => app.get(id)?.name ?? '?'))}. Replacing it means updating all of them.` })
   }
 
   for (const c of d.connections) {
     const l = d.live.find((x) => x.connectionId === c.id)
-    if (l?.error) out.push({ level: 'warning', title: `${c.name} could not be refreshed`, detail: l.error, link: 'accounts' })
+    if (l?.error) out.push({ level: 'warning', area: 'releases', title: `${c.name} could not be refreshed`, detail: l.error, link: 'accounts' })
   }
   for (const a of active) {
     const x = appLive(d, a.id)
-    if (x.deploy?.deploy?.state === 'failed') out.push({ level: 'critical', title: `${a.name}: the last release failed`, detail: [CONNECTOR_NAME[x.deploy.provider], x.deploy.deploy.title].filter(Boolean).join(', '), appId: a.id, link: `apps/${a.slug}/releases` })
-    for (const r of x.rows) if (r.paused) out.push({ level: 'warning', title: `${a.name}: ${r.name} on ${CONNECTOR_NAME[r.provider]} is paused`, detail: r.provider === 'supabase' ? 'Supabase stops a free project when nobody uses it. Open it there to start it again.' : 'It does not run until you start it again there.', appId: a.id, link: `apps/${a.slug}/releases` })
-    if (x.check?.check?.state === 'failed') out.push({ level: 'warning', title: `${a.name}: the build on ${x.check.check.branch ?? 'the main branch'} is broken`, detail: x.check.check.title ?? 'The last checks failed.', appId: a.id, link: `apps/${a.slug}/releases` })
-    if (x.urgentAlerts) out.push({ level: 'critical', title: `${a.name}: ${x.urgentAlerts} serious security ${x.urgentAlerts === 1 ? 'alert' : 'alerts'}`, detail: 'Vulnerable packages that have a critical or high rating.', appId: a.id, link: 'security' })
+    if (x.deploy?.deploy?.state === 'failed') out.push({ level: 'critical', area: 'releases', title: `${a.name}: the last release failed`, detail: [CONNECTOR_NAME[x.deploy.provider], x.deploy.deploy.title].filter(Boolean).join(', '), appId: a.id, link: `apps/${a.slug}/releases` })
+    for (const r of x.rows) if (r.paused) out.push({ level: 'warning', area: 'releases', title: `${a.name}: ${r.name} on ${CONNECTOR_NAME[r.provider]} is paused`, detail: r.provider === 'supabase' ? 'Supabase stops a free project when nobody uses it. Open it there to start it again.' : 'It does not run until you start it again there.', appId: a.id, link: `apps/${a.slug}/releases` })
+    if (x.check?.check?.state === 'failed') out.push({ level: 'warning', area: 'releases', title: `${a.name}: the build on ${x.check.check.branch ?? 'the main branch'} is broken`, detail: x.check.check.title ?? 'The last checks failed.', appId: a.id, link: `apps/${a.slug}/releases` })
+    if (x.urgentAlerts) out.push({ level: 'critical', area: 'security', title: `${a.name}: ${x.urgentAlerts} serious security ${x.urgentAlerts === 1 ? 'alert' : 'alerts'}`, detail: 'Vulnerable packages that have a critical or high rating.', appId: a.id, link: 'security' })
   }
   for (const a of active) {
     const x = allVisits(d).get(a.id)
     if (!x) continue
     const link = `apps/${a.slug}/visitors`
-    if (wentQuiet(x)) out.push({ level: 'warning', title: `${a.name}: Google Analytics counted nobody for 3 days`, detail: 'People came every day before that. The site may be down, or its script got lost in a release.', appId: a.id, link })
-    if ((x.clarity?.broken ?? 0) >= 10 && (x.clarity?.visits ?? 0) >= 30) out.push({ level: 'warning', title: `${a.name}: a script failed in ${x.clarity!.broken}% of the visits`, detail: `Microsoft Clarity saw that in the last ${x.clarity!.span} days. Its recordings show where.`, appId: a.id, link })
+    if (wentQuiet(x)) out.push({ level: 'warning', area: 'releases', title: `${a.name}: Google Analytics counted nobody for 3 days`, detail: 'People came every day before that. The site may be down, or its script got lost in a release.', appId: a.id, link })
+    if ((x.clarity?.broken ?? 0) >= 10 && (x.clarity?.visits ?? 0) >= 30) out.push({ level: 'warning', area: 'releases', title: `${a.name}: a script failed in ${x.clarity!.broken}% of the visits`, detail: `Microsoft Clarity saw that in the last ${x.clarity!.span} days. Its recordings show where.`, appId: a.id, link })
   }
   for (const x of actuals(d, now)) {
     const cost = x.service?.cost
     if (!x.last || !cost || cost.currency !== x.currency || cost.interval === 'once') continue
     const gap = x.last.total - perMonth(cost)
     if (Math.abs(gap) >= 5 && Math.abs(gap) > perMonth(cost) * 0.2)
-      out.push({ level: gap > 0 ? 'warning' : 'info', title: `${x.service!.name} charged ${money(x.last.total, x.currency)} last month`, detail: `You have ${money(Math.round(perMonth(cost) * 100) / 100, x.currency)} a month saved.`, recordId: x.service!.id, link: 'costs' })
+      out.push({ level: gap > 0 ? 'warning' : 'info', area: 'costs', title: `${x.service!.name} charged ${money(x.last.total, x.currency)} last month`, detail: `You have ${money(Math.round(perMonth(cost) * 100) / 100, x.currency)} a month saved.`, recordId: x.service!.id, link: 'costs' })
   }
 
   const earns = incomeReport(d, now)
@@ -302,34 +305,34 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     for (const x of a.money.disputes) {
       if (x.due && x.due < now) continue
       const soon = x.due !== undefined && x.due - now < 3 * 86400000
-      out.push({ level: soon ? 'critical' : 'warning', title: `A customer wants ${say(x)} back${x.due ? `, answer by ${dayOf(x.due)}` : ''}`, detail: `They asked their bank for it${x.reason ? `, because: ${x.reason}` : ''}. Without an answer in ${a.name}, the bank takes the money.`, link })
+      out.push({ area: 'costs', level: soon ? 'critical' : 'warning', title: `A customer wants ${say(x)} back${x.due ? `, answer by ${dayOf(x.due)}` : ''}`, detail: `They asked their bank for it${x.reason ? `, because: ${x.reason}` : ''}. Without an answer in ${a.name}, the bank takes the money.`, link })
     }
-    if (a.money.payout?.failed) out.push({ level: 'critical', title: `${a.name} could not pay out ${say(a.money.payout)}`, detail: 'Your bank refused it. Check the bank account that is saved there.', link })
+    if (a.money.payout?.failed) out.push({ area: 'costs', level: 'critical', title: `${a.name} could not pay out ${say(a.money.payout)}`, detail: 'Your bank refused it. Check the bank account that is saved there.', link })
     for (const h of a.money.hooks) {
       const where = h.off && d.environments.find((e) => e.type === 'production' && host(e.url) === host(h.host))?.appId
       const mine = active.find((x) => x.id === where)
-      if (mine) out.push({ level: 'warning', title: `${mine.name}: ${a.name} no longer tells it about payments`, detail: `The webhook to ${h.host} is turned off. Somebody did that, or Stripe did because it did not answer. Paid orders may not reach the app.`, appId: mine.id, link })
+      if (mine) out.push({ area: 'costs', level: 'warning', title: `${mine.name}: ${a.name} no longer tells it about payments`, detail: `The webhook to ${h.host} is turned off. Somebody did that, or Stripe did because it did not answer. Paid orders may not reach the app.`, appId: mine.id, link })
     }
   }
   for (const { app: a, income: x } of earns?.apps ?? [])
-    if (x.late && a.status !== 'archived') out.push({ level: 'info', title: `${a.name}: ${x.late} ${x.late === 1 ? 'customer is' : 'customers are'} late with paying`, detail: 'Mostly a card that expired. The subscription can end when it stays like that.', appId: a.id, link: `apps/${a.slug}` })
+    if (x.late && a.status !== 'archived') out.push({ area: 'costs', level: 'info', title: `${a.name}: ${x.late} ${x.late === 1 ? 'customer is' : 'customers are'} late with paying`, detail: 'Mostly a card that expired. The subscription can end when it stays like that.', appId: a.id, link: `apps/${a.slug}` })
 
   for (const x of forgotten(d, now))
-    out.push({ level: 'info', title: `${x.app.name} costs ${money(Math.round(x.monthly * 100) / 100, d.settings.currency)} a month, last worked on ${since(x.worked, now)}`, detail: 'Do you still need it? If not, cancel what only it uses, or archive the app.', appId: x.app.id, link: `apps/${x.app.slug}/services` })
+    out.push({ level: 'info', area: 'costs', title: `${x.app.name} costs ${money(Math.round(x.monthly * 100) / 100, d.settings.currency)} a month, last worked on ${since(x.worked, now)}`, detail: 'Do you still need it? If not, cancel what only it uses, or archive the app.', appId: x.app.id, link: `apps/${x.app.slug}/services` })
 
   const yearAgo = now - 365 * 86400000
   const old = d.secrets.filter((s) => looksSensitive(s.key) && s.changedAt < yearAgo)
-  if (old.length) out.push({ level: 'info', title: `${old.length} ${old.length === 1 ? 'key has' : 'keys have'} not changed in over a year`, detail: list(old.map((s) => s.key)) })
+  if (old.length) out.push({ level: 'info', area: 'security', title: `${old.length} ${old.length === 1 ? 'key has' : 'keys have'} not changed in over a year`, detail: list(old.map((s) => s.key)) })
 
   // Until version 0.7.19 a variable that was commented out in a .env file became the note of the next one.
   const loose = d.secrets.filter((s) => s.note && holdsValue(s.note))
   const where = loose[0] && app.get(loose[0].appId)
-  if (loose.length) out.push({ level: 'critical', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
+  if (loose.length) out.push({ level: 'critical', area: 'security', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
 
   // A scan leaves such lines out since version 0.7.55. Somebody can still type one in.
   for (const a of d.apps)
     if ([a.setup, a.description, a.notes].some((x) => x && keysIn(x).length))
-      out.push({ level: 'critical', title: `${a.name}: what looks like a key is in its texts`, detail: 'Every AI token can read the setup steps, the description and the notes of an app. Save the key as a variable, and take it out of the text.', appId: a.id, link: `apps/${a.slug}/setup` })
+      out.push({ level: 'critical', area: 'security', title: `${a.name}: what looks like a key is in its texts`, detail: 'Every AI token can read the setup steps, the description and the notes of an app. Save the key as a variable, and take it out of the text.', appId: a.id, link: `apps/${a.slug}/setup` })
 
   for (const a of active) {
     const leaks = leaksOf(d, a)
@@ -339,19 +342,19 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       const { risk, fix } = LEAK_TEXT[where]
       const open = IN_REPO.includes(where) && isPublic(d, a)
       // Nothing is more urgent than a key that everybody can read.
-      out[open ? 'unshift' : 'push']({ level: where === 'next' ? 'warning' : 'critical', title: `${a.name}: ${LEAK_ISSUE[where](new Set(mine.flatMap((x) => x.what)).size, mine)}${open ? ', and everybody can read it' : ''}`, detail: `${list(mine.map(sayLeak))}. ${open ? PUBLIC_RISK : risk} ${fix}`, appId: a.id, link: `apps/${a.slug}/variables` })
+      out[open ? 'unshift' : 'push']({ level: where === 'next' ? 'warning' : 'critical', area: 'security', title: `${a.name}: ${LEAK_ISSUE[where](new Set(mine.flatMap((x) => x.what)).size, mine)}${open ? ', and everybody can read it' : ''}`, detail: `${list(mine.map(sayLeak))}. ${open ? PUBLIC_RISK : risk} ${fix}`, appId: a.id, link: `apps/${a.slug}/variables` })
     }
   }
 
   for (const a of active) {
     const open = a.needs?.ai?.exposed ?? []
     const files = [...new Set(open.map((x) => x.file))]
-    if (files.length) out.push({ level: files.some((f) => !f.includes('.local.')) ? 'critical' : 'warning', title: `${a.name}: ${open.length === 1 ? 'a key is' : `${open.length} keys are`} written out in ${files.length === 1 ? files[0] : 'AI settings'}`, detail: `${list(open.map((x) => x.what))}. Make a new key, and let the file read it from a variable. If the file was committed, the old key is in the history too.`, appId: a.id, link: `apps/${a.slug}/setup` })
+    if (files.length) out.push({ level: files.some((f) => !f.includes('.local.')) ? 'critical' : 'warning', area: 'security', title: `${a.name}: ${open.length === 1 ? 'a key is' : `${open.length} keys are`} written out in ${files.length === 1 ? files[0] : 'AI settings'}`, detail: `${list(open.map((x) => x.what))}. Make a new key, and let the file read it from a variable. If the file was committed, the old key is in the history too.`, appId: a.id, link: `apps/${a.slug}/setup` })
   }
 
   for (const c of d.computers) {
     const n = c.ai.exposed.length
-    if (n) out.push({ level: 'warning', title: `${c.name}: ${n === 1 ? 'a key is' : `${n} keys are`} written out in the settings of your AI tools`, detail: `${list(c.ai.exposed.map((x) => x.what))}. Every program on that computer can read them.`, link: 'tools' })
+    if (n) out.push({ level: 'warning', area: 'security', title: `${c.name}: ${n === 1 ? 'a key is' : `${n} keys are`} written out in the settings of your AI tools`, detail: `${list(c.ai.exposed.map((x) => x.what))}. Every program on that computer can read them.`, link: 'tools' })
   }
 
   const order = { critical: 0, warning: 1, info: 2 }
@@ -406,19 +409,19 @@ export interface MonthPlan {
 export function yearAhead(d: Data, now = Date.now()): { months: MonthPlan[]; undated: string[] } {
   const start = monthIndex(dayOf(now))
   const key = (i: number) => isoDay(Math.floor((start + i) / 12), (start + i) % 12, 1).slice(0, 7)
-  const { lines } = costReport(d)
-  const recurring = lines.reduce((n, l) => n + (l.cost.interval === 'month' || l.cost.interval === 'usage' ? (l.monthly ?? 0) : 0), 0)
+  // In cents, so that a month is exactly what its parts add up to.
+  const recurring = costs(d).rows.reduce((n, l) => n + (l.cost.interval === 'year' ? 0 : l.cents), 0) / 100
   const months: MonthPlan[] = Array.from({ length: 12 }, (_, i) => ({ month: key(i), recurring, renewals: [], total: recurring }))
   const undated: string[] = []
-  for (const l of lines) {
-    if (l.cost.interval !== 'year' || l.monthly === null || (l.renewsOn && l.renewsOn.slice(0, 7) > key(11))) continue
+  for (const l of costs(d, 'year').rows) {
+    if (l.cost.interval !== 'year' || (l.renewsOn && l.renewsOn.slice(0, 7) > key(11))) continue
     const m = months.find((x) => x.month.slice(5) === l.renewsOn?.slice(5, 7))
     if (!m) {
       undated.push(l.name)
       continue
     }
-    m.renewals.push({ id: l.id, name: l.name, amount: l.monthly * 12 })
-    m.total += l.monthly * 12
+    m.renewals.push({ id: l.id, name: l.name, amount: l.cents / 100 })
+    m.total = Math.round(m.total * 100 + l.cents) / 100
   }
   return { months, undated }
 }
@@ -557,34 +560,41 @@ export interface MoneyFlow {
   to: { id: string; name: string; value: number }[]
   links: { from: string; to: string; value: number }[]
 }
-/** Who gets the money and which app it is for. Domains count as one payee, and the smallest services are put together. A credit is not a payment, so it is left out. */
-export function moneyFlow(d: Data, max = 9): MoneyFlow {
-  const paid = costReport(d).lines.filter((l) => l.monthly! > 0)
+/** Who gets the money and which app it is for. Domains count as one payee, and the smallest services and apps are put together. A credit is not a payment, so it is left out. */
+export function moneyFlow(d: Data, max = 9, maxApps = Infinity): MoneyFlow {
+  const paid = costs(d).rows.filter((l) => l.cents > 0)
   const services = paid.filter((l) => l.type === 'service')
   const shown = new Set((services.length > max ? services.slice(0, max - 1) : services).map((l) => l.id))
+  const perApp = new Map<string | null, number>()
+  for (const x of paid.flatMap((l) => l.parts)) perApp.set(x.id, (perApp.get(x.id) ?? 0) + x.cents)
+  const apps = [...perApp].filter(([id]) => id).sort((a, b) => b[1] - a[1]).map(([id]) => id)
+  const own = new Set(apps.length > maxApps ? apps.slice(0, maxApps - 1) : apps)
   const from = new Map<string, MoneyFlow['from'][number]>()
   const links = new Map<string, MoneyFlow['links'][number]>()
   for (const l of paid) {
-    const own = shown.has(l.id)
-    const id = own ? l.id : l.type === 'domain' ? 'domains' : 'rest'
-    const payee = from.get(id) ?? { id, name: own ? l.name : id === 'domains' ? 'Domains' : 'Other services', provider: own ? l.provider : undefined, value: 0 }
-    payee.value += l.monthly!
+    const alone = shown.has(l.id)
+    const id = alone ? l.id : l.type === 'domain' ? 'domains' : 'rest'
+    const payee = from.get(id) ?? { id, name: alone ? l.name : id === 'domains' ? 'Domains' : 'Other services', provider: alone ? l.provider : undefined, value: 0 }
+    payee.value += l.cents
     from.set(id, payee)
-    for (const part of l.split) {
-      const app = part.id ?? 'none'
+    for (const part of l.parts) {
+      const app = !part.id ? 'none' : own.has(part.id) ? part.id : 'others'
       const link = links.get(`${id}>${app}`) ?? { from: id, to: app, value: 0 }
-      link.value += part.monthly
+      link.value += part.cents
       links.set(`${id}>${app}`, link)
     }
   }
   const to = new Map<string, number>()
   for (const l of links.values()) to.set(l.to, (to.get(l.to) ?? 0) + l.value)
-  const names = new Map(d.apps.map((a) => [a.id, a.name]))
+  const names = new Map([...d.apps.map((a) => [a.id, a.name] as const), ['others', `${apps.length - own.size} other apps`]])
+  const last = (id: string) => (id === 'none' ? 2 : id === 'others' || id === 'rest' ? 1 : 0)
+  // Counted in cents, so that the ends of the ribbons add up to the total.
+  const whole = <T extends { value: number }>(list: T[]): T[] => list.map((x) => ({ ...x, value: x.value / 100 }))
   return {
-    total: paid.reduce((n, l) => n + l.monthly!, 0),
-    from: [...from.values()].sort((a, b) => Number(a.id === 'rest') - Number(b.id === 'rest') || b.value - a.value),
-    to: [...to].map(([id, value]) => ({ id, name: names.get(id) ?? 'No app', value })).sort((a, b) => Number(a.id === 'none') - Number(b.id === 'none') || b.value - a.value),
-    links: [...links.values()],
+    total: paid.reduce((n, l) => n + l.cents, 0) / 100,
+    from: whole([...from.values()].sort((a, b) => last(a.id) - last(b.id) || b.value - a.value)),
+    to: whole([...to].map(([id, value]) => ({ id, name: names.get(id) ?? 'No app', value })).sort((a, b) => last(a.id) - last(b.id) || b.value - a.value)),
+    links: whole([...links.values()].filter((l) => l.value > 0)),
   }
 }
 

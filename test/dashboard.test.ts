@@ -49,6 +49,15 @@ test('the money flow adds up on both sides', () => {
   assert.equal(f.to.at(-1)!.name, 'No app')
 })
 
+test('with many apps the small ones are put together, and nothing gets lost', () => {
+  const apps = Array.from({ length: 20 }, (_, i) => `a${i}`)
+  const d = toData([...apps.map((a) => app(a)), service('shared', { cost: usd(10), appIds: apps }), service('big', { cost: usd(30.01), appIds: ['a3', 'a4', 'a5'] }), service('lost', { cost: usd(1) })])
+  const f = moneyFlow(d, 9, 4)
+  assert.deepEqual(f.to.map((x) => x.name), ['a3', 'a4', 'a5', '17 other apps', 'No app'])
+  const cents = (list: { value: number }[]) => list.reduce((n, x) => n + Math.round(x.value * 100), 0)
+  assert.deepEqual([cents(f.from), cents(f.to), cents(f.links), f.total], [4101, 4101, 4101, 41.01])
+})
+
 test('a credit does not break the money flow', () => {
   // More was given back than app a costs, so a has no money going to it, and b has.
   const d = toData([app('a'), app('b'), service('host', { cost: usd(20), appIds: ['a', 'b'] }), service('refund', { cost: usd(-90), appIds: ['a'] }), service('free', { cost: usd(0), appIds: ['a'] })])

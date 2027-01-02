@@ -241,8 +241,8 @@ test('the yearly chart names what renews in a month', async () => {
   assert.equal(await p.getByRole('listitem', { name: /^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}: \$/ }).count(), 12)
 })
 
-test('the dashboard: money flow, calendar, log and checklist', async () => {
-  await open(p, '/')
+test('the money flow, and the calendar, log and checklist of the dashboard', async () => {
+  await open(p, '/costs')
   const flow = p.getByRole('region', { name: 'Where the money goes' })
   const tile = (await flow.boundingBox())!
   const chart = (await flow.locator('[data-flow]').boundingBox())!
@@ -250,6 +250,7 @@ test('the dashboard: money flow, calendar, log and checklist', async () => {
   await flow.getByRole('button', { name: /^Supabase/ }).hover()
   await flow.getByText('Supabase: $25 across 3 apps').waitFor()
 
+  await open(p, '/')
   const month = (n: number) => new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + n, 1)).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   await p.getByRole('heading', { name: month(0) }).waitFor()
   await p.getByRole('button', { name: 'Next month' }).click()

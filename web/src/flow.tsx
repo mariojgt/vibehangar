@@ -28,7 +28,7 @@ function stack<T extends { id: string; name: string; value: number }>(list: T[],
 export function MoneyFlowChart({ d }: { d: Data }) {
   const [under, setOver] = useState<{ from?: string; to?: string } | null>(null)
   const { left, right, ribbons, height, total } = useMemo(() => {
-    const f = moneyFlow(d)
+    const f = moneyFlow(d, 9, 9)
     const l = stack(f.from, f.total)
     const r = stack(f.to, f.total)
     const height = Math.max(l.height, r.height)
@@ -84,7 +84,7 @@ export function MoneyFlowChart({ d }: { d: Data }) {
           <div className="relative">{right.map((n) => {
             const app = d.apps.find((a) => a.id === n.id)
             return (
-              <button key={n.id} type="button" {...hit({ to: n.id })} onClick={() => go(app ? `apps/${app.slug}` : 'services')} className={cx(label, 'left-0 w-full pl-3', over && !ribbons.some((x) => x.to === n.id && on(x)) && 'opacity-35')} style={{ top: n.mid }}>
+              <button key={n.id} type="button" {...hit({ to: n.id })} onClick={() => go(app ? `apps/${app.slug}/services` : n.id === 'others' ? 'apps' : 'services')} className={cx(label, 'left-0 w-full pl-3', over && !ribbons.some((x) => x.to === n.id && on(x)) && 'opacity-35')} style={{ top: n.mid }}>
                 <span className="max-sm:hidden">{app ? <AppIcon app={app} size={28} /> : <span className="block size-7 rounded-lg border border-dashed border-ink3" />}</span>
                 <span className="min-w-0"><span className="block truncate leading-tight font-medium">{n.name}</span><span className="block text-[0.87rem] leading-tight text-ink2 tabular-nums">{show(n.value)}</span></span>
               </button>
