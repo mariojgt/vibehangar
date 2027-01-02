@@ -408,6 +408,8 @@ function statements(text: string, hold: (v: Value) => string): string[] {
           break
         }
         if (c === '\\') {
+          // 'it'\''s' is one value as well.
+          if (closed === i) closed += 2
           i += 2
           continue
         }
@@ -498,7 +500,8 @@ const ABOUT = /desc|purpose|note|comment|requir|optional|type|default|example|sa
 /** A table: from a spreadsheet, as CSV, or as in a document. */
 function table(text: string): Pasted {
   let rows: string[][] = []
-  if (/^[ \t]*\|.*\|/m.test(text)) rows = text.split(/\r?\n/).filter((l) => l.trim().startsWith('|')).map((l) => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|').replace(/^`(.*)`$/, '$1')))
+  // A value in a list with commas can have a line that looks like part of a table.
+  if (/^[ \t]*\|.*\|/m.test(text) && !/^\s*["']?(name|key|variable|variable name)["']?\s*[,;\t]/i.test(text)) rows = text.split(/\r?\n/).filter((l) => l.trim().startsWith('|')).map((l) => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|').replace(/^`(.*)`$/, '$1')))
   else {
     // The first line decides, because a value can have a tab in it.
     const top = /^\s*([^\n]*)/.exec(text)![1]!

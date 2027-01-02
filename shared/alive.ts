@@ -63,12 +63,14 @@ export const ASKABLE = [...SERVICES.map((s) => s.name), 'AWS']
 const UNCLEAR = /scope|permission|restricted|insufficient|not authorized|\bIP\b|attempts|limit|too many|suspended/i
 /** Some services can also be run by a company itself. Then an address of its own is next to the key, and the key belongs there. */
 const OWN_SERVER: Record<string, [key: RegExp, usual: string]> = {
-  github: [/^(GITHUB|GH|GHE|GHES)_.*(API|SERVER|HOST|BASE|ENTERPRISE)/i, 'github.com'],
+  // Any address counts, because a key that is not tested is better than one that goes to the wrong company. These names are about something else.
+  github: [/^(?!.*(CALLBACK|REDIRECT|WEBHOOK|EMAIL|FILE|PATH|VERSION))(.*[_-])?(GITHUB|GH|GHE|GHES|GIT|OCTOKIT)([_-]|$)/i, 'github.com'],
   aws: [/(AWS|S3).*(ENDPOINT|HOST|API_URL)/i, 'amazonaws.com'],
 }
 const isAt = (address: string, domain: string): boolean => {
   try {
-    const { hostname } = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`)
+    // Git also writes git@host:folder.
+    const { hostname } = new URL(/^\w+:\/\//.test(address) ? address.replace(/^\w+:/, 'https:') : `https://${address.replace(/^([\w.-]+@[\w.-]+):(?!\d)/, '$1/')}`)
     return hostname === domain || hostname.endsWith(`.${domain}`)
   } catch {
     return false
@@ -169,8 +171,10 @@ export async function testKeys(vault: Vault, secrets: readonly Rec<Secret>[], o:
   for (const s of filled) {
     if (!AWS_ID.test(valueOf(s))) continue
     const near = around.get(s.environmentId)!
-    const other = near.find((x) => x !== s && /SECRET/i.test(x.key) && halfOf(x.key) === halfOf(s.key) && /^[A-Za-z0-9/+]{40}$/.test(valueOf(x)))
-    if (!other || elsewhere('aws', s) || near.some((x) => /REGION/i.test(x.key) && OTHER_CLOUD.test(valueOf(x)))) continue
+    const others = near.filter((x) => x !== s && /SECRET/i.test(x.key) && halfOf(x.key) === halfOf(s.key) && /^[A-Za-z0-9/+]{40}$/.test(valueOf(x)))
+    const other = others[0]
+    // With two different ones, nobody knows which belongs to it.
+    if (!other || others.some((x) => valueOf(x) !== valueOf(other)) || elsewhere('aws', s) || near.some((x) => /REGION/i.test(x.key) && OTHER_CLOUD.test(valueOf(x)))) continue
     const [id, secret] = [valueOf(s), valueOf(other)]
     const job = jobs.get(`${id} ${secret}`) ?? { name: 'AWS', in: [], ask: () => askAws(id, secret, o).then((r) => (x: Rec<Secret>) => (valueOf(x) === id ? r.id : r.secret)) }
     job.in.push(s, other)

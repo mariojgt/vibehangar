@@ -171,10 +171,13 @@ test('whatever is in a value, each format gives it back as it was', () => {
   const pick = <T>(list: T[]) => list[(seed = (seed * 48271) % 2147483647) % list.length]!
   const bits = [...'abcXYZ019 -_.:/@#&*!|>%\'"`$\\{}[](),;=?+~^<', '\n', '  ', ': ', ' #', 'é', '€', '--', ' && ', "''", '""', '\\n', '://', PEM, 'A=b', '\nAPI_KEY=no\n']
   const sh = (s: string) => `'${s.replaceAll("'", `'"'"'`)}'`
+  const sh2 = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
   const formats: Record<string, (d: [string, string][]) => string> = {
     JSON: (d) => JSON.stringify(Object.fromEntries(d), null, 2),
     'JSON with comments': (d) => `// it's "mine" {\n{ /* " */\n${d.map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}, // { A_B: "x" }`).join('\n')}\n}`,
     export: (d) => d.map(([k, v]) => `export ${k}=${sh(v)}`).join('\n'),
+    'export, with a backslash': (d) => d.map(([k, v]) => `export ${k}=${sh2(v)}`).join('\n'),
+    'fly, with a backslash': (d) => `fly secrets set ${d.map(([k, v]) => `${k}=${sh2(v)}`).join(' ')}`,
     'export on a line': (d) => d.map(([k, v]) => `export ${k}=${sh(v)}`).join('; '),
     fly: (d) => `fly secrets set ${d.map(([k, v]) => `${k}=${sh(v)}`).join(' ')}`,
     docker: (d) => `docker run ${d.map(([k, v]) => `-e ${sh(`${k}=${v}`)}`).join(' \\\n  ')} app`,
@@ -185,9 +188,10 @@ test('whatever is in a value, each format gives it back as it was', () => {
     Kubernetes: (d) => `env:\n${d.map(([k, v]) => `  - name: ${k}\n    value: |-\n      ${v.replaceAll('\n', '\n      ')}`).join('\n')}`,
     CSV: (d) => `name,value\n${d.map(([k, v]) => `${k},"${v.replaceAll('"', '""')}"`).join('\n')}`,
   }
-  for (let i = 0; i < 1200; i++) {
+  const all = Object.entries(formats)
+  for (let i = 0; i < 1400; i++) {
     const d = ['API_KEY', 'DB_URL', 'PORT_A'].map((k): [string, string] => [k, Array.from({ length: 1 + (i % 9) }, () => pick(bits)).join('').trim() || 'x'])
-    const [name, write] = Object.entries(formats)[i % 12]!
+    const [name, write] = all[i % all.length]!
     const r = readPasted(write(d))
     assert.deepEqual(Object.fromEntries(r.pairs.map((p) => [p.key, p.value])), Object.fromEntries(d), `${name}\n${write(d)}`)
   }
