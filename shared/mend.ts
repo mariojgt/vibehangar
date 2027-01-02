@@ -80,7 +80,7 @@ const ENTITY: Record<Kind, Fix> = {
     name: [text, NAMELESS], provider: [text, 'custom'], category: [oneOf(CATEGORIES), 'other'], appIds: [list(text), []], purpose: text, account: text, dashboardUrl: text, plan: text, cost, renewsOn: day, setup: text, notes: text,
   }),
   domain: shape<Domain>({ name: [text, NAMELESS], appIds: [list(text), []], environmentId: text, registrar: text, dnsProvider: text, account: text, expiresOn: day, autoRenew: yesNo, cost, notes: text }),
-  secret: shape<Secret>({ appId: [text, ''], environmentId: [text, ''], key: [text, 'WITHOUT_A_NAME'], serviceId: text, note: text, order: [number, 0], fp: text, changedAt: [number, 0], expiresOn: day, checkedAt: number, works: yesNo }),
+  secret: shape<Secret>({ appId: [text, ''], environmentId: [text, ''], key: [text, 'WITHOUT_A_NAME'], serviceId: text, note: text, order: [number, 0], fp: text, was: list(text), changedAt: [number, 0], expiresOn: day, checkedAt: number, works: yesNo }),
   file: shape<FileEntry>({ appId: [text, ''], name: [text, NAMELESS], purpose: text, size: [number, 0], mime: text, path: text, notes: text, expiresOn: day }),
   task: shape<Task>({ appId: [text, ''], title: [text, NAMELESS], done: [yesNo, false], priority: oneOf(['low', 'normal', 'high']), due: day, notes: text, createdAt: [number, 0] }),
   settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo }),

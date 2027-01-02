@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
-import { onlyInFile, updateDotenv } from '../shared/dotenv.ts'
+import { onlyInFile, updateDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { partFor, readPasted } from '../shared/paste.ts'
 import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
@@ -18,7 +18,8 @@ import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
+import { checkWrite, computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
+import { keepReplaced } from './keep.ts'
 import { runMcp } from './mcp.ts'
 import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
@@ -432,12 +433,20 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
     case 'env': {
       const v = await connect()
       const { app, env } = need(v, p[2], p[3])
+      /** Somebody typed this command, so a token that may not save does not stop it. */
+      const keep = async (target: string, text: string, next: EnvPair[]) => {
+        checkWrite(target, { overwrite: true })
+        const kept = await keepReplaced(v, app, env, target, text, new Map(next.map((x) => [x.key, x.value])))
+        if (kept) say(kept.saved ? `The old file had a value for ${kept.keys.join(', ')} that was not saved anywhere, so it is now among the files of ${app.name}.` : `The old value of ${kept.keys.join(', ')} is not saved anywhere, because this token may not change things.`)
+      }
       if (p[1] === 'pull') {
         const target = o.output ? expand(o.output) : envFileOf(app, env)
         if (!target) throw new Error('This app has no folder saved. Say where to write with -o <file>.')
         // What is only in that file would be gone for good.
-        const lost = o.overwrite && existsSync(target) ? onlyInFile(readFileSync(target, 'utf8'), variables(v.data, env.id).map((s) => s.key)) : []
+        const old = o.overwrite && existsSync(target) ? readFileSync(target, 'utf8') : ''
+        const lost = onlyInFile(old, variables(v.data, env.id).map((s) => s.key))
         if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${app.name} ${env.name} does not. Use env update, which keeps what is there, or save ${lost.length === 1 ? 'it' : 'them'} with env push first.`)
+        if (old) await keep(target, old, await readVariables(v, env.id))
         writeSecretFile(target, await renderDotenv(v, app, env), { overwrite: o.overwrite })
         return say(`Wrote ${target}`)
       }
@@ -448,8 +457,11 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
           writeSecretFile(target, await renderDotenv(v, app, env))
           return say(`Wrote ${target}`)
         }
-        const r = updateDotenv(readFileSync(target, 'utf8'), await readVariables(v, env.id))
+        const old = readFileSync(target, 'utf8')
+        const values = await readVariables(v, env.id)
+        const r = updateDotenv(old, values)
         if (!r.changed.length && !r.added.length) return say(`${target} is up to date`)
+        if (r.changed.length) await keep(target, old, values.filter((x) => x.value))
         writeSecretFile(target, r.text, { overwrite: true })
         const list = (what: string, keys: string[]) => keys.length && say(`  ${what.padEnd(10)} ${keys.join(', ')}`)
         say(`Updated ${target}`)

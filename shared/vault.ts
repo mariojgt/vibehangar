@@ -38,6 +38,15 @@ function bare(r: Entity | Rec): Entity {
   return rest as Entity
 }
 
+/** The fingerprints of the last ten values that a variable had before this one. A short value has none, and is written as ''. */
+function earlier(now: Rec | undefined, fp?: string): string[] | undefined {
+  if (now?.kind !== 'secret') return undefined
+  const was = now.was ?? []
+  const old = now.fp ?? ''
+  if (fp === undefined || !now.hasSecret || (fp && fp === old)) return now.was
+  return [old, ...was.filter((x) => x !== old)].slice(0, 10)
+}
+
 /** Decrypted view of the vault. Shared by the web UI, the CLI and the MCP server. */
 export class Vault {
   api: Api
@@ -238,6 +247,8 @@ export class Vault {
           op.secret = await this.box.seal(c.secret, `${lockFor(data.kind)}/${id}`)
         }
       }
+      // Everything else that is saved about a variable may come from a form. This follows from the values it had.
+      if (data.kind === 'secret') data.was = earlier(this.records.get(id), c.secret === undefined ? undefined : (data.fp ?? ''))
       op.meta = await this.sealMeta(id, data)
       ops.push(op)
       sent.set(id, data)
@@ -343,6 +354,13 @@ export class Vault {
       for (const id of odd) this.older.add(id)
     }
     return out
+  }
+
+  /** Whether a value is saved somewhere, now or as an earlier version of this variable. Short ones leave no fingerprint, so one counts when an earlier version was short too. */
+  async hasValue(value: string, id?: string): Promise<boolean> {
+    const fp = value.length >= 12 ? await fingerprint(this.secretKey, value) : ''
+    const r = id ? this.records.get(id) : undefined
+    return (!!fp && this.data.secrets.some((s) => s.fp === fp)) || (r?.kind === 'secret' && !!r.was?.includes(fp))
   }
 
   /** The token of a connected account. `old` means that it has to be saved again, to get its own lock. */
