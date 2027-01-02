@@ -118,7 +118,7 @@ export async function unwrapKeys(w: WrappedKeys, wrapKey: Bytes, holder: string)
 }
 
 /** Splits one high-entropy secret into a value the server may see and a key it may not. */
-export async function splitSecret(ikm: Bytes, purpose: 'password' | 'recovery' | 'token') {
+export async function splitSecret(ikm: Bytes, purpose: 'password' | 'recovery' | 'token' | 'passkey') {
   return {
     auth: toB64(await hkdf(ikm, `${LABEL}/${purpose}/auth`)),
     wrapKey: await hkdf(ikm, `${LABEL}/${purpose}/wrap`),

@@ -1,6 +1,6 @@
-import { Download, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
+import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AuditEntry, SecretsScope, TokenInfo } from '../../../shared/api.ts'
+import type { AuditEntry, PasskeyInfo, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { AiCard } from '../ai.tsx'
 import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
@@ -13,6 +13,7 @@ import { AiIcon } from '../icons.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
+import { canUsePasskeys, deviceName, makePasskey, passkeyHere } from '../passkey.ts'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
@@ -234,6 +235,7 @@ export function SettingsPage() {
               <Button type="submit" busy={busy}>Change password</Button>
             </form>
           </Card>
+          <Passkeys />
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>
             {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <NewRecoveryKey onMade={setRecovery} />}
@@ -250,6 +252,54 @@ export function SettingsPage() {
         </div>
       </div>
     </Page>
+  )
+}
+
+/** Ways in that need no typing. The password keeps working next to them. */
+function Passkeys() {
+  const [list, reload] = useLoad(() => getVault().api.json<PasskeyInfo[]>('GET', '/passkeys'))
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [name, setName] = useState(deviceName)
+  const [error, setError] = useState('')
+  const [busy, run] = useBusy()
+  const close = () => (setOpen(false), setPassword(''), setError(''), setName(deviceName()))
+  const add = async () => {
+    setError('')
+    try {
+      await makePasskey(getVault(), password, name.trim(), accountHere()?.email ?? (BASE.split('/').pop() || 'My vault'), list?.map((p) => p.id) ?? [])
+      close()
+      toast('Passkey added. Next time you can unlock with it.')
+      reload()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  const remove = async (p: PasskeyInfo) => {
+    if (!(await act((v) => v.api.json('POST', '/passkeys/remove', { id: p.id }), `${p.name} can no longer open the vault`))) return
+    if (passkeyHere.get() === p.id) passkeyHere.clear()
+    reload()
+  }
+  return (
+    <Card title="Passkeys">
+      <p className="mb-3 text-ink2">Unlock with your fingerprint, your face or a security key. It opens the vault in your browser, as the password does, and the server never sees what opens it. Your password keeps working.</p>
+      {!!list?.length && <ul className="mb-3 border-t border-line">{list.map((p) => (
+        <li key={p.id} className="flex items-center gap-3 border-b border-line py-2">
+          <Fingerprint size={20} className="shrink-0 text-ink2" />
+          <div className="min-w-0 flex-1"><p className="truncate font-medium">{p.name}</p><p className="text-[0.9rem] text-ink2">{p.lastUsedAt ? `Last used ${ago(p.lastUsedAt)}` : `Added ${ago(p.createdAt)}`}</p></div>
+          <ConfirmButton label="Remove" small question={`${p.name} can no longer open this vault, and devices that signed in with a passkey have to sign in again. Afterwards you can delete the passkey from the device too.`} onConfirm={() => void remove(p)} />
+        </li>
+      ))}</ul>}
+      {canUsePasskeys() ? <Button icon={Fingerprint} onClick={() => setOpen(true)}>Add a passkey</Button> : <p className="text-ink2">Passkeys need a name such as localhost or your own domain. Browsers do not allow them on an address with only numbers, or the browser is too old.</p>}
+      <Dialog kind="modal" open={open} onClose={close} stay={busy} title="Add a passkey">
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void run(add))}>
+          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
+          <Field label="Master password" hint="So nobody can do this on a computer you left open." error={error}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+          <p className="text-[0.94rem] text-ink2">Many devices copy passkeys to your other devices through Apple, Google or a password manager. Whoever gets into that account could then open this vault too.</p>
+          <div className="flex justify-end gap-2"><Button look="quiet" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" look="primary" busy={busy}>Add passkey</Button></div>
+        </form>
+      </Dialog>
+    </Card>
   )
 }
 
@@ -315,6 +365,7 @@ function NewKeys({ onBackup }: { onBackup: () => Promise<boolean> }) {
               <li>Your password stays the same.</li>
               <li>You get a new recovery key. The old one stops working.</li>
               <li>{tokens?.length ? `Your ${tokens.length === 1 ? 'AI token stops' : `${tokens.length} AI tokens stop`} working. Connect those tools again afterwards.` : 'AI tokens stop working. You have none.'}</li>
+              <li>Passkeys stop working. Add them again afterwards.</li>
               <li>Other devices have to sign in again.</li>
             </ul>
             <p className="rounded-xl bg-warn-soft px-4 py-3 text-[0.94rem]">This cannot take back what was already copied. If someone may have read a key, also replace it at the service it belongs to.</p>

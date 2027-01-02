@@ -126,6 +126,7 @@ export function createRekey(db: Db, t: RekeyTools) {
         db.run('UPDATE vault SET password_keys = ?, recovery_hash = ?, recovery_keys = ?', keys.password, keys.auth, keys.recovery)
         // Their copies of the old keys are of no use any more.
         db.run('DELETE FROM tokens')
+        db.run('DELETE FROM passkeys')
         db.run('DELETE FROM sessions WHERE id <> ?', session)
         db.run('DELETE FROM rekey')
         db.run('DELETE FROM rekey_rows')

@@ -29,6 +29,8 @@ export interface Status {
   initialized: boolean
   kdf?: KdfParams
   salt?: string
+  /** Whether a passkey can open this vault. */
+  passkeys?: true
   /** Only on a server that holds many vaults: who may create one, or the name of this vault. */
   hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: string }
 }
@@ -47,6 +49,13 @@ export interface TokenInfo {
   expiresAt: number | null
   /** Turned off for now. Unlike a revoked token it can be turned on again. */
   paused: boolean
+}
+/** A fingerprint, face or security key that opens the vault without the password. */
+export interface PasskeyInfo {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number | null
 }
 /** The main switch for AI tools and the command line. */
 export interface AiAccess {
