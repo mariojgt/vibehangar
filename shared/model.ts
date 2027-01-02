@@ -320,7 +320,17 @@ export interface Computer {
   ai: AiSetup
 }
 
-export type Entity = App | Computer | Environment | Service | Domain | Secret | FileEntry | Task | Settings | Connection | Live
+/** The picture of an app. Kept apart from the app, so that the picture is not saved again with every change to it. */
+export interface Icon {
+  kind: 'icon'
+  appId: string
+  /** The picture itself, as a data address. Empty when the owner wants the letter. */
+  image: string
+  /** The file in the project that a scan took it from. When that file changes, so does this. Not there when somebody chose the picture. */
+  from?: string
+}
+
+export type Entity = App | Computer | Icon | Environment | Service | Domain | Secret | FileEntry | Task | Settings | Connection | Live
 export type Kind = Entity['kind']
 export type Rec<T extends Entity = Entity> = T & { id: string; rev: number; updatedAt: number; hasSecret: boolean }
 
@@ -339,6 +349,7 @@ export interface Data {
   connections: Rec<Connection>[]
   live: Rec<Live>[]
   computers: Rec<Computer>[]
+  icons: Rec<Icon>[]
   settings: Settings
 }
 
@@ -346,7 +357,7 @@ const envRank: Record<EnvType, number> = { production: 0, staging: 1, local: 2, 
 
 export function toData(records: Iterable<Rec>): Data {
   const d: Data = {
-    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], connections: [], live: [], computers: [], settings: DEFAULT_SETTINGS,
+    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], connections: [], live: [], computers: [], icons: [], settings: DEFAULT_SETTINGS,
   }
   for (const r of records) {
     if (r.kind === 'app') d.apps.push(r)
@@ -359,6 +370,7 @@ export function toData(records: Iterable<Rec>): Data {
     else if (r.kind === 'connection') d.connections.push(r)
     else if (r.kind === 'live') d.live.push(r)
     else if (r.kind === 'computer') d.computers.push(r)
+    else if (r.kind === 'icon') d.icons.push(r)
     else if (r.kind === 'settings') d.settings = { ...DEFAULT_SETTINGS, ...r }
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)

@@ -1,3 +1,4 @@
+import { iconOf, saveIcon } from './icon.ts'
 import { newId } from './crypto.ts'
 import type { EnvPair } from './dotenv.ts'
 import type { Unseen } from './leaks.ts'
@@ -28,6 +29,8 @@ export interface Scan {
   providers: string[]
   domains: { name: string; env?: string }[]
   files: { path: string; purpose: string }[]
+  /** The file that is most likely the icon of the app, and when it was last changed. */
+  icon?: { path: string; changed: number }
   /** Keys the code or a .env.example asks for that no real .env file has. */
   missing: string[]
   /** Links called .env that lead to something outside of the project. What is there was not read. */
@@ -76,6 +79,8 @@ export function appFor(d: Data, s: Scan, place?: Place, taken?: Set<string>): Re
 export interface SaveOptions {
   place?: Place
   readFile?: (path: string) => Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>
+  /** Reads the icon as a picture that can be saved. Nothing when it cannot be used. */
+  readIcon?: (path: string) => string | undefined | Promise<string | undefined>
   taken?: Set<string>
 }
 
@@ -84,7 +89,7 @@ export interface SaveOptions {
  * different from the saved one only replaces it when the file is the newer of the two. Signing keys and the like are
  * only saved when `readFile` is there to read them. Without a `place`, where the app is stays as it was.
  */
-export async function saveScan(vault: Vault, s: Scan, { place, readFile, taken }: SaveOptions): Promise<{ appId: string; log: string[] }> {
+export async function saveScan(vault: Vault, s: Scan, { place, readFile, readIcon, taken }: SaveOptions): Promise<{ appId: string; log: string[] }> {
   const log: string[] = []
   const d = vault.data
   const existing = appFor(d, s, place, taken)
@@ -136,6 +141,16 @@ export async function saveScan(vault: Vault, s: Scan, { place, readFile, taken }
   log.push(existing ? 'Updated the app' : 'Added the app')
   if (moved) log.push(`There already was an app called ${moved.name}, in ${moved.localPath ?? 'another repository'}, so this is a new one. If you only moved the folder, delete the new one, correct the folder of the other, and scan again`)
   if (s.providers.length) log.push(`Linked ${s.providers.map((p) => PROVIDER.get(p)!.name).join(', ')}`)
+
+  // A picture that somebody chose stays. One from an earlier scan follows its file.
+  const icon = iconOf(vault.data, appId)
+  if (s.icon && readIcon && (!icon || (icon.from === s.icon.path && s.icon.changed > icon.updatedAt))) {
+    const image = await readIcon(s.icon.path)
+    if (image && image !== icon?.image) {
+      await saveIcon(vault, appId, image, s.icon.path)
+      log.push(`Took the icon from ${s.icon.path}`)
+    }
+  }
 
   if (!secrets && s.envs.length) log.push('Skipped .env values: this token has no secrets access')
   if (secrets) {

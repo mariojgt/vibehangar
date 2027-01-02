@@ -26,6 +26,7 @@ import { readQuietly, syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, checkWrite, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
 import { keepReplaced } from './keep.ts'
+import { giveIcon } from './icon.ts'
 import { scanProject } from './scan.ts'
 import { LEAK_TEXT, leaksOf, sayLeak, sayUnseen } from '../shared/leaks.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
@@ -309,6 +310,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     await v.create({ kind: 'app', status: 'building', ...fields, ...here(), name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
     return `Added ${rest.name}.`
   })
+
+  tool('set_icon', { title: "Set an app's icon", outside: true }, "Gives an app its own picture in Vibehangar. Without `from` it looks in the project folder, and then on the app's own website.", {
+    app: AppRef,
+    from: z.string().min(1).optional().describe('A picture on this computer (absolute path), or the https address of a picture or a website'),
+  }, async ({ app, from }, v) => giveIcon(v, appOf(v, app), from, true))
 
   tool('save_environment', { title: 'Add or update an environment' }, 'Creates or updates where an app runs, such as local, staging or production.', {
     app: AppRef,

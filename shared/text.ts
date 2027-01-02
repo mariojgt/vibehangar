@@ -3,7 +3,7 @@ import type { Entity } from './model.ts'
 /** `3 apps`, and `1 app`. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
-export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.name)
+export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.kind === 'icon' ? 'icon' : r.name)
 
 /**
  * The name of a file or a package on one line, without letters that nobody can see. Somebody else may have chosen it,

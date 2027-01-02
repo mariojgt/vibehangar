@@ -8,6 +8,7 @@ import { isLent } from '../shared/registry.ts'
 import { findAi } from './ai.ts'
 import { basename, dirname, exists, home, join, readEnd, realPath, relative, resolve, sep, stat, within } from './disk.ts'
 import { findLeaks, keyFinder } from './leaks.ts'
+import { findIcon } from './find-icon.ts'
 import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS, texts } from './needs.ts'
 
 const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'go.mod', 'pubspec.yaml', 'Gemfile', 'CMakeLists.txt', 'Dockerfile', 'mix.exs', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Package.swift', 'deno.json', 'deno.jsonc', 'project.godot', 'hugo.toml', 'Pipfile']
@@ -287,6 +288,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   }
 
   const wordpress = wordpressPart(dir, paths)
+  const icon = findIcon(dir, paths)
   if (wordpress) packages.add(wordpress)
 
   const have = new Set(envs.flatMap((e) => e.pairs.map((p) => p.key)))
@@ -296,6 +298,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   return {
     dir, name: basename(dir), description: (description && withoutKeys(description, mine)) || undefined, left, stack: findFrameworks(packages, (f) => exists(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg, mine), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
+    icon: icon ? { path: icon, changed: stat(join(dir, icon))?.changed ?? 0 } : undefined,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs, unseen,
   }
 }

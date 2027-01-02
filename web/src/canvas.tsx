@@ -251,7 +251,7 @@ export function Canvas({ graph, height = 'h-[560px]', bare, onOpen, onMove, onCo
 }
 
 function NodeIcon({ n, color, size: ICON }: { n: GraphNode; color?: string; size: number }) {
-  if (n.type === 'app') return <AppIcon app={{ name: n.title, color }} size={ICON} />
+  if (n.type === 'app') return <AppIcon app={{ id: n.recordId, name: n.title, color }} size={ICON} />
   if (n.type === 'service' || n.type === 'repo') return <ProviderIcon id={n.provider} size={ICON} />
   if (n.type === 'environment' && n.provider && PROVIDER.has(n.provider)) return <ProviderIcon id={n.provider} size={ICON} />
   const Icon = n.type === 'domain' ? Globe : n.type === 'environment' ? Server : n.type === 'files' ? FileKey2 : Box

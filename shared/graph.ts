@@ -107,7 +107,7 @@ export function appGraph(d: Data, app: Rec<App>): Graph {
   })
   const hub = `app:${app.id}`
   if (!middle.length)
-    middle.push({ id: hub, type: 'app', title: app.name, subtitle: (app.stack ?? []).join(', ') || app.status, badges: [] })
+    middle.push({ id: hub, recordId: app.id, type: 'app', title: app.name, subtitle: (app.stack ?? []).join(', ') || app.status, badges: [] })
   const main = (envs.find((e) => e.type === 'production') ?? envs[0])?.id ?? hub
 
   const order = Object.keys(CATEGORY_LABEL)

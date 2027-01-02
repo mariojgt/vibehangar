@@ -137,7 +137,7 @@ export async function deleteApp(vault: Vault, appId: string): Promise<void> {
   await vault.sync()
   const d = vault.data
   const changes: Change[] = [{ remove: appId }]
-  for (const r of [...d.environments, ...d.secrets, ...d.files, ...d.tasks]) if (r.appId === appId) changes.push({ remove: r.id })
+  for (const r of [...d.environments, ...d.secrets, ...d.files, ...d.tasks, ...d.icons]) if (r.appId === appId) changes.push({ remove: r.id })
   for (const r of [...d.services, ...d.domains])
     if (r.appIds.includes(appId)) changes.push({ id: r.id, put: { ...r, appIds: r.appIds.filter((x) => x !== appId) } })
   await vault.commit(changes)
