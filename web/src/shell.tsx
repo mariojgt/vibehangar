@@ -1,8 +1,8 @@
-import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, FolderSearch, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Activity, Bot, Boxes, CreditCard, FolderSearch, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
-import { closeEditor, create, edit, Editor } from './editor.tsx'
-import { AppIcon, ProviderIcon } from './icons.tsx'
+import { closeEditor, Editor } from './editor.tsx'
+import { AppIcon } from './icons.tsx'
 import { AccountsPage } from './pages/accounts.tsx'
 import { ActivityPage, ConnectPage, SettingsPage } from './pages/admin.tsx'
 import { AppPage } from './pages/app.tsx'
@@ -17,20 +17,20 @@ import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
-import { act, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
-import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
+import { act, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { olderText } from '../../shared/text.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
-import { safeUrl } from '../../shared/model.ts'
+import { SearchBox, type PageLink } from './search.tsx'
 import { Legal, NewTerms } from './terms.tsx'
-import { Button, cx, Dialog, IconButton, Page } from './ui.tsx'
+import { Button, cx, IconButton, Page } from './ui.tsx'
 
-const NAV: [path: string, label: string, icon: LucideIcon][] = [
+const NAV: PageLink[] = [
   ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['tools', 'AI tools', Sparkles], ['domains', 'Domains', Globe],
 ]
-const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
+const NAV2: PageLink[] = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
 /** Not in the menu, but the search finds it. */
-const SCAN: (typeof NAV)[number] = ['scan', 'Scan a folder', FolderSearch]
+const SCAN: PageLink = ['scan', 'Scan a folder', FolderSearch]
+const PAGES = [...NAV, ...NAV2, SCAN]
 
 /** Shown while something in the vault does not open, which only a program that saves nonsense can cause. */
 function Damaged() {
@@ -126,7 +126,7 @@ export default function Shell() {
       </aside>
       <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged /><NewTerms />{view(route)}</main>
       <Editor />
-      <SearchBox open={search} onClose={() => setSearch(false)} />
+      <SearchBox open={search} onClose={() => setSearch(false)} pages={PAGES} />
     </div>
   )
 }
@@ -153,71 +153,4 @@ function view(r: string[]): ReactNode {
     case 'privacy': return <Page title={PRIVACY.title}><Legal doc={PRIVACY} /></Page>
     default: return <DashboardPage />
   }
-}
-
-interface Hit { id: string; title: string; sub: string; kind: string; mono?: boolean; icon: ReactNode; open: () => void; link?: string }
-const KIND_ICON: Record<FoundKind, LucideIcon> = { app: Boxes, service: Wrench, env: FileText, key: KeyRound, file: FileKey, domain: Globe, repo: FolderGit2, account: Plug, task: ListChecks, tool: Bot }
-const Glyph = ({ icon: Icon }: { icon: LucideIcon }) => <span className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><Icon size={17} /></span>
-
-function SearchBox({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <Dialog kind="modal" className="palette" open={open} onClose={onClose} title="Find anything">{open && <SearchPanel onClose={onClose} />}</Dialog>
-}
-function SearchPanel({ onClose }: { onClose: () => void }) {
-  const d = useData()
-  const [q, setQ] = useState('')
-  const [at, setAt] = useState(0)
-  const list = useRef<HTMLUListElement>(null)
-  const all = useMemo(() => findable(d), [d])
-  const hits = useMemo((): Hit[] => {
-    const tabs: Partial<Record<FoundKind, string>> = { env: 'variables', key: 'variables', file: 'files', tool: 'setup' }
-    const show = (f: Found): Hit => {
-      const app = f.apps[0]
-      const tab = tabs[f.kind]
-      return {
-        id: `${f.kind}-${f.id}-${f.title}`, title: f.title, sub: f.where, kind: FOUND[f.kind], mono: f.kind === 'key', link: f.kind === 'service' || f.kind === 'domain' ? safeUrl(f.url) : undefined,
-        icon: f.kind === 'app' ? <AppIcon app={app!} size={30} /> : f.provider ? <ProviderIcon id={f.provider} size={30} /> : <Glyph icon={KIND_ICON[f.kind]} />,
-        open: () => (f.kind === 'tool' && !app ? go('tools') : f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : f.kind === 'service' ? go(`services/${f.id}`) : edit(f.id)),
-      }
-    }
-    const pages = [...NAV, ...NAV2, SCAN].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))
-    if (!q.trim()) return [...all.filter((f) => f.kind === 'app').map(show), ...pages]
-    const add = findNew(q, d).map((p): Hit => ({ id: `new-${p.id}`, title: `Add ${p.name}`, sub: 'Not in your vault yet', kind: 'New service', icon: <ProviderIcon id={p.id} size={30} />, link: p.dashboard, open: () => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard }) }))
-    return [...find(all, q, 40).map(show), ...pages, ...add]
-  }, [all, q, d])
-  const pick = (h?: Hit) => h && (onClose(), h.open())
-  useEffect(() => {
-    // Braces matter: newer browsers return a promise here, which React would call as a cleanup.
-    void list.current?.children[at]?.scrollIntoView({ block: 'nearest' })
-  }, [at])
-  return (
-    <>
-      <input
-        autoFocus
-        aria-label="Find a key, login, file, domain, service or app"
-        placeholder="Where is my…  key, login, file, domain, app"
-        value={q}
-        onChange={(e) => (setQ(e.target.value), setAt(0))}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') (e.preventDefault(), setAt(Math.min(at + 1, hits.length - 1)))
-          else if (e.key === 'ArrowUp') (e.preventDefault(), setAt(Math.max(at - 1, 0)))
-          // Without preventDefault the same key press would submit the form that opens.
-          else if (e.key === 'Enter') (e.preventDefault(), pick(hits[at]))
-        }}
-        className="h-11 w-full rounded-lg bg-sunken px-3.5 shadow-card outline-accent-ink focus:outline-2"
-      />
-      <ul ref={list} className="-mx-2 mt-2 h-[340px] overflow-y-auto">
-        {hits.map((h, i) => (
-          <li key={h.id} onPointerMove={() => setAt(i)} className={cx('flex items-center rounded-lg pr-1.5', i === at && 'bg-ink/6')}>
-            <button type="button" onClick={() => pick(h)} className="flex h-[3.25rem] min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left">
-              {h.icon}
-              <span className="min-w-0 flex-1"><span className={cx('block truncate leading-snug', h.mono ? 'font-mono text-[0.92rem]' : 'font-medium')}>{h.title}</span><span className="block truncate text-[0.87rem] leading-snug text-ink2">{h.sub}</span></span>
-              {h.kind !== h.sub && <span className="hidden shrink-0 text-[0.85rem] text-ink3 sm:block">{h.kind}</span>}
-            </button>
-            {h.link && <a href={h.link} target="_blank" rel="noreferrer noopener" aria-label={`Open ${h.title.replace(/^Add /, '')} in a new tab`} title="Open in a new tab" className="grid size-10 shrink-0 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={17} /></a>}
-          </li>
-        ))}
-        {!hits.length && <li className="px-2 py-8 text-center text-ink2">{all.length ? `Nothing matches "${q}".` : 'Nothing saved yet.'}</li>}
-      </ul>
-    </>
-  )
 }
