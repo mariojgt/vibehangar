@@ -41,6 +41,7 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await p.keyboard.press('Enter')
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
     await open(p, '/connect')
+    await p.getByText('For a computer without a browser').click()
     await p.getByText(/login http:\/\/localhost:\d+\/v\/u-/).waitFor()
 
     // A second device, which first asks for a code.

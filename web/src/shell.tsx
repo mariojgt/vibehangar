@@ -6,7 +6,7 @@ import { AppIcon } from './icons.tsx'
 import { AccountsPage } from './pages/accounts.tsx'
 import { ActivityPage, SettingsPage } from './pages/admin.tsx'
 import { AppPage } from './pages/app.tsx'
-import { ConnectPage } from './pages/connect.tsx'
+import { ConnectComputer, ConnectPage } from './pages/connect.tsx'
 import { AppsPage, DomainsPage, MapPage, ServicesPage } from './pages/lists.tsx'
 import { DashboardPage } from './pages/dashboard.tsx'
 import { KeysPage } from './pages/keys.tsx'
@@ -18,7 +18,7 @@ import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
-import { act, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
+import { act, computer, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { olderText } from '../../shared/text.ts'
 import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
@@ -89,6 +89,12 @@ function RecoveryUnsaved() {
 
 /** Everything behind the lock. It is a file of its own, so that the sign-in page does not have to wait for it. */
 export default function Shell() {
+  useData()
+  const asking = computer.get()
+  return asking ? <ConnectComputer asking={asking} /> : <Hangar />
+}
+
+function Hangar() {
   const d = useData()
   const route = useRoute()
   const [menu, setMenu] = useState(false)

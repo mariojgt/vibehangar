@@ -152,7 +152,8 @@ test('a shared server: an invitation makes an account with a vault of its own, a
     await p.getByRole('button', { name: 'Open Vibehangar' }).click()
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
     await open(p, '/connect')
-    await p.getByText(`login ${address.slice(0, -1)}`).waitFor()
+    await p.getByText('For a computer without a browser').click()
+    await p.getByText(`login ${address.slice(0, -1)} --token`).waitFor()
 
     // On another device, with the username. On Cloudflare the public site is at the top, and this is at /login.
     await q.getByLabel('Username').fill(' Ana-Apps ')
@@ -160,7 +161,8 @@ test('a shared server: an invitation makes an account with a vault of its own, a
     await q.getByRole('heading', { name: 'Welcome' }).waitFor()
     assert.equal(q.url().split('#')[0], address)
     await open(q, '/connect')
-    await q.getByText(`login ${address.slice(0, -1)}`).waitFor()
+    await q.getByText('For a computer without a browser').click()
+    await q.getByText(`login ${address.slice(0, -1)} --token`).waitFor()
     await q.reload()
     await q.getByRole('heading', { name: 'Sign in as ana-apps' }).waitFor()
     await q.getByLabel('Master password').fill('a long enough password')

@@ -19,17 +19,21 @@ test('the page explains the setup, and the text for an AI never contains the tok
     await p.getByText('They connect through MCP').waitFor()
 
     // The choice reaches the token, by keyboard as well.
+    await p.getByText('For a computer without a browser, such as a server').click()
     await p.getByRole('radio', { name: /^Use, without showing them/ }).focus()
     await p.keyboard.press('ArrowRight')
     assert.equal(await p.getByRole('radio', { name: /^No access/ }).isChecked(), true)
     await p.getByRole('button', { name: 'Create token' }).click()
     const token = (await p.getByRole('dialog').locator('code').first().innerText()).trim()
+    assert.equal((await p.getByRole('dialog').locator('code').nth(1).innerText()).trim(), `node ~/.vibehangar/cli.mjs login ${url} --token`)
     await p.getByRole('button', { name: 'Done' }).click()
     await p.getByText(/Secrets: no access/).waitFor()
 
     await p.getByRole('button', { name: 'My AI does it' }).click()
     const text = await p.locator('code', { hasText: 'Set up Vibehangar for yourself' }).innerText()
-    assert.match(text, /Never ask me for the token/)
+    assert.match(text, /Never ask me for a password or a token/)
+    // The whole command: an AI that gets half of it makes up the rest.
+    assert.ok(text.includes(`node ~/.vibehangar/cli.mjs login ${new URL(url).origin} --browser`))
     assert.ok(text.includes(`${new URL(url).origin}/cli.mjs`))
     assert.ok(!(await p.locator('main').innerText()).includes(token), 'the token is gone from the page once the dialog is closed')
 
@@ -49,6 +53,7 @@ test('a token made in the page connects the downloaded program, and the open pag
     const p = await ui.page()
     await unlock(p, url)
     await open(p, '/connect')
+    await p.getByText('For a computer without a browser, such as a server').click()
     await p.getByRole('button', { name: 'Create token' }).click()
     const token = (await p.getByRole('dialog').locator('code').first().innerText()).trim()
     await p.getByRole('button', { name: 'Done' }).click()

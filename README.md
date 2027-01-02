@@ -135,7 +135,7 @@ Projects are matched to your apps by repository, address or name, and new ones b
 
 ## Connect your AI tools
 
-Open **Connect AI** in the web app, create a token and paste the one command it shows. It does these steps, and the page also has a text with which your AI can do the setup for you:
+Open **Connect AI** in the web app and paste the one command it shows. It does these steps, and the page also has a text with which your AI can do the setup for you:
 
 ```sh
 mkdir -p ~/.vibehangar
@@ -143,6 +143,8 @@ curl -fsSL http://localhost:7420/cli.mjs -o ~/.vibehangar/cli.mjs
 node ~/.vibehangar/cli.mjs login http://localhost:7420
 node ~/.vibehangar/cli.mjs connect --all
 ```
+
+`login` opens your browser. Sign in there, check that the page shows the same code as your terminal, and choose **Connect**. On a computer without a browser, such as a server, create a token under **Connect AI** and use `login <address> --token`.
 
 The last one connects every AI tool it finds on your computer. It adds Vibehangar to their settings, keeps everything else, and leaves a copy of the old file next to it. Use `connect cursor` for one tool, or `connect` to see the list.
 

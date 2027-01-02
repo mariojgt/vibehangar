@@ -44,8 +44,9 @@ export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
 export const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy':
+    // A form may only go to a program on this computer, which is how `login` gets its token.
     // Trusted types: the browser refuses to turn any text into code or markup, and nothing in the app may ask for an exception.
-    `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; require-trusted-types-for 'script'; trusted-types 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${[...CONNECTOR_HOSTS, ...REGISTRY_HOSTS].join(' ')}; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; require-trusted-types-for 'script'; trusted-types 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${[...CONNECTOR_HOSTS, ...REGISTRY_HOSTS].join(' ')}; manifest-src 'self'; base-uri 'none'; form-action http://127.0.0.1:*; frame-ancestors 'none'`,
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',

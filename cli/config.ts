@@ -21,11 +21,14 @@ export interface Config {
   token: string
 }
 
+const saved = (): Partial<Config> => (existsSync(configFile()) ? (JSON.parse(readFileSync(configFile(), 'utf8')) as Partial<Config>) : {})
+/** Where this computer signed in the last time. */
+export const lastAddress = (): string | undefined => env('URL') || saved().url
+
 export function loadConfig(): Config {
-  const saved = existsSync(configFile()) ? (JSON.parse(readFileSync(configFile(), 'utf8')) as Partial<Config>) : {}
-  const url = env('URL') || saved.url
-  const token = env('TOKEN') || saved.token
-  if (!url || !token) throw new Error('Not connected yet. Create a token in Vibehangar under Connect AI, then run: vibehangar login')
+  const url = lastAddress()
+  const token = env('TOKEN') || saved().token
+  if (!url || !token) throw new Error('Not connected yet. Run login, and agree in your browser.')
   return { url, token }
 }
 

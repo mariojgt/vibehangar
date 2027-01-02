@@ -174,6 +174,11 @@ test('env pull refuses a file that git would commit', async () => {
 test('login refuses an address that is not protected, unless it is asked to', async () => {
   const env = { VIBEHANGAR_HOME: join(project.root, 'home-http') }
   assert.match((await cli(['login', 'http://vault.example'], env, 'x\n')).err, /not HTTPS/)
+  // Nothing is guessed: in a script without an address there is nobody to ask.
+  const fresh = { VIBEHANGAR_HOME: join(project.root, 'fresh') }
+  assert.match((await cli(['login'], fresh, 'x\n')).err, /Say the address of your vault/)
+  assert.match((await cli(['login', `vhgr_${'0'.repeat(20)}_x`], fresh, 'x\n')).err, /That is a token/)
+  assert.match((await cli(['login', s.url], fresh, '')).err, /login --browser/)
   assert.doesNotMatch((await cli(['login', 'http://vault.invalid', '--allow-http'], env, 'x\n')).err, /not HTTPS/)
   assert.ok(!existsSync(join(project.root, 'home-http/config.json')))
 })

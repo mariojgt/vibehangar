@@ -1,8 +1,6 @@
 import { spawn } from 'node:child_process'
 import pkg from '../package.json' with { type: 'json' }
 import { existsSync, readFileSync } from 'node:fs'
-import { createInterface } from 'node:readline/promises'
-import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
 import { onlyInFile, updateDotenv, type EnvPair } from '../shared/dotenv.ts'
@@ -18,6 +16,7 @@ import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
+import { askBrowser, askToken, hasBrowser, vaultAddress } from './login.ts'
 import { checkWrite, computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
 import { keepReplaced } from './keep.ts'
 import { runMcp } from './mcp.ts'
@@ -40,7 +39,8 @@ import { calendarFile, datesAhead, sayDate } from '../shared/calendar.ts'
 const VERSION = pkg.version
 const HELP = `Vibehangar ${VERSION}
 
-  login [url]                     Connect with a token from the web app (Connect AI)
+  login [address]                 Connect this computer. Your browser opens, and you agree there
+  login <address> --token         The same with a token, for a computer without a browser
   connect                         Show the AI tools on this computer
   connect <tool>                  Connect one, e.g. connect cursor. --print only shows what to paste
   connect --all                   Connect every AI tool found here
@@ -84,16 +84,6 @@ const HELP = `Vibehangar ${VERSION}
 Settings are in ${configFile()}. VIBEHANGAR_URL and VIBEHANGAR_TOKEN override them.
 `
 
-async function askToken(): Promise<string> {
-  if (!process.stdin.isTTY) return readFileSync(0, 'utf8').trim()
-  process.stdout.write('Token (hidden): ')
-  const rl = createInterface({ input: process.stdin, output: new Writable({ write: (_c, _e, cb) => cb() }), terminal: true })
-  const t = await rl.question('')
-  rl.close()
-  process.stdout.write('\n')
-  return t.trim()
-}
-
 const need = (v: Vault, appRef?: string, envRef?: string) => {
   if (!appRef || !envRef) throw new Error('Say which app and environment, e.g. env pull my-app production')
   const app = findApp(v.data, appRef) ?? findApp(v.data, expand(appRef))
@@ -112,7 +102,7 @@ async function main(argv: string[]): Promise<void> {
     options: {
       http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
       save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, path: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
-      output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, part: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
+      output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, part: { type: 'string' }, token: { type: 'boolean' }, browser: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
   // Names of files and projects may come from somebody else, and a terminal takes orders.
@@ -121,14 +111,6 @@ async function main(argv: string[]): Promise<void> {
   if (o.help || !p.length) return say(HELP)
 
   const size = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`)
-  const address = (said = 'http://localhost:7420') => {
-    const url = said.replace(/\/+$/, '')
-    const { protocol, hostname } = new URL(url)
-    if (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !o['allow-http'])
-      throw new Error('This address is not HTTPS, so others on the network could read your sign-in. Use the https:// address, or add --allow-http if the connection is protected another way, such as a VPN.')
-    return url
-  }
-
   switch (p[0]) {
     case 'mcp': {
       if (!o.http) return runMcp(VERSION)
@@ -181,7 +163,7 @@ async function main(argv: string[]): Promise<void> {
 
     case 'backup': {
       if (p[1] === 'login') {
-        const folder = await setUpBackup(address(p[2]), await askToken(), p[3] ?? '~/vibehangar-backups')
+        const folder = await setUpBackup(await vaultAddress(p[2], o['allow-http']), await askToken(), p[3] ?? '~/vibehangar-backups')
         const r = await runBackup()
         say(`The first backup is in ${r.path} (${size(r.bytes)}, ${r.items} items).`)
         if (process.platform === 'win32') return say(`\nTo make one every day, run this once:\n\n  schtasks /create /tn "Vibehangar backup" /sc daily /st 12:00 /tr "'${process.execPath}' '${process.argv[1]}' backup"`)
@@ -194,9 +176,16 @@ async function main(argv: string[]): Promise<void> {
     }
 
     case 'login': {
-      const url = address(p[1])
-      const token = await askToken()
-      const v = await Vault.fromToken(url, token)
+      // What is piped in is a token, as in a script.
+      const withToken = o.token || (!o.browser && !process.stdin.isTTY)
+      if (!withToken && !o.browser && !hasBrowser()) console.error('There is no browser on this computer, so this needs a token. Create one under Connect AI in the web app.\n')
+      const byToken = async () => {
+        const url = await vaultAddress(p[1], o['allow-http'])
+        const token = await askToken()
+        if (!token) throw new Error('No token was given. Run login --browser to sign in with your browser instead.')
+        return { url, token, vault: await Vault.fromToken(url, token) }
+      }
+      const { url, token, vault: v } = withToken || (!o.browser && !hasBrowser()) ? await byToken() : await askBrowser(p[1], say, o['allow-http'])
       saveConfig({ url, token })
       return say(`Connected to ${url}. ${v.data.apps.length} apps, ${v.scopes.write ? 'can edit' : 'read-only'}, secrets: ${v.scopes.secrets}.`)
     }
