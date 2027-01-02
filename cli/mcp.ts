@@ -24,6 +24,7 @@ import { syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
+import { olderText } from '../shared/text.ts'
 
 /** Some tools only read the start of this, so the two rules that matter most come first. */
 const INSTRUCTIONS = `Vibehangar is the user's private record of every app they own: repositories, .env keys, services, domains, costs, signing files and setup steps.
@@ -72,8 +73,15 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       },
       (async (args: z.infer<z.ZodObject<S>>) => {
         try {
-          const out = await run(args, await ready())
-          return { content: [{ type: 'text' as const, text: typeof out === 'string' ? out : JSON.stringify(out, null, 2) }] }
+          const v = await ready()
+          const out = await run(args, v)
+          const content = [{ type: 'text' as const, text: typeof out === 'string' ? out : JSON.stringify(out, null, 2) }]
+          // Said once, and apart from the answer, so the person hears about it and the work can go on.
+          if (v.isOlder) {
+            content.push({ type: 'text', text: `Tell the owner: ${olderText(v, 'this computer')}` })
+            v.acceptOlder()
+          }
+          return { content }
         } catch (e) {
           return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }
         }

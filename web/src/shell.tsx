@@ -16,8 +16,9 @@ import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
-import { act, go, lock, toast, useData, useRoute, useVaultOrNull } from './store.ts'
+import { act, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
+import { olderText } from '../../shared/text.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { safeUrl } from '../../shared/model.ts'
 import { Legal, NewTerms } from './terms.tsx'
@@ -46,6 +47,24 @@ function Damaged() {
     <div role="region" aria-label="Damaged items" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-warn-soft px-5 py-2.5 md:px-8">
       <p className="min-w-0 flex-1 basis-60">{n === 1 ? 'One item was' : `${n} items were`} saved in a way that cannot be opened. <a href="#/activity" className="font-medium underline decoration-ink/30 underline-offset-3 hover:decoration-ink">Activity</a> shows who did it. Repair brings back the last version that works, and removes what never worked.</p>
       <Button small busy={busy} onClick={() => void repair()}>Repair</Button>
+    </div>
+  )
+}
+
+/** Shown when the server gives this browser something older than it did before. */
+function Older() {
+  const v = useVaultOrNull()
+  if (!v?.isOlder) return null
+  const accept = () => {
+    v.acceptOlder()
+    seen.clear()
+    void seen.save(v)
+    redraw()
+  }
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-warn-soft px-5 py-2.5 md:px-8">
+      <p className="min-w-0 flex-1 basis-60">{olderText(v, 'this browser')}</p>
+      <Button small onClick={accept}>This is expected</Button>
     </div>
   )
 }
@@ -102,7 +121,7 @@ export default function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Damaged /><NewTerms />{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged /><NewTerms />{view(route)}</main>
       <Editor />
       <SearchBox open={search} onClose={() => setSearch(false)} />
     </div>

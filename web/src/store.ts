@@ -28,6 +28,22 @@ export const accountHere = () => {
   return a && FRONT + a.path === `${BASE}/` ? a : null
 }
 
+/** How new the vault was when this browser saw it last, so that an old copy is noticed. Encrypted with a key of the vault. */
+const SEEN = `seen:${BASE}`
+export const seen = {
+  get: () => localStorage.getItem(SEEN),
+  async save(v: Vault | null): Promise<void> {
+    if (!v || v.isOlder) return
+    const text = await v.memory(seen.get())
+    try {
+      localStorage.setItem(SEEN, text)
+    } catch {
+      // No room, or not allowed. The vault works without it.
+    }
+  },
+  clear: () => localStorage.removeItem(SEEN),
+}
+
 /** The decrypted vault lives only in this module's memory. Locking or reloading drops it. */
 let vault: Vault | null = null
 let version = 0
@@ -60,6 +76,7 @@ export function openVault(v: Vault): void {
   vault = v
   lastActive = Date.now()
   emit()
+  void v.lookBack(seen.get()).then(() => (emit(), seen.save(v)))
 }
 export function lock(): void {
   const v = vault
@@ -100,6 +117,7 @@ export async function act(fn: (v: Vault) => Promise<unknown>, done?: string): Pr
   try {
     await fn(getVault())
     emit()
+    void seen.save(vault)
     if (done) toast(done)
     return true
   } catch (e) {
@@ -134,7 +152,7 @@ setInterval(() => {
   if (BASE && Date.now() - lastActive > 60000 && Date.now() - asked < 19000) return
   asked = Date.now()
   vault.sync().then(
-    (changed) => changed && emit(),
+    (changed) => changed && (emit(), void seen.save(vault)),
     (e: unknown) => e instanceof ApiError && e.status === 401 && lock(),
   )
 }, 4000)

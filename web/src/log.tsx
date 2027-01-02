@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AuditCount, AuditEntry, Revision } from '../../shared/api.ts'
 import type { Entity } from '../../shared/model.ts'
 import { dayOf } from '../../shared/report.ts'
+import { nameOf } from '../../shared/text.ts'
 import { getVault, message, toast, useData } from './store.ts'
 import { cx } from './ui.tsx'
 
@@ -44,7 +45,6 @@ const ACTIONS: Record<string, [text: string, icon: LucideIcon]> = {
 export const isChange = (action: string) => action.startsWith('record.')
 export const isRead = (action: string) => action === 'secret.read' || action === 'file.read'
 export const isTool = (actor: string) => actor !== 'You' && actor !== 'Unknown'
-export const nameOf = (r: Entity | undefined) => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.name)
 
 /** YYYY-MM-DD in the viewer's own time zone. */
 export const addDays = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)

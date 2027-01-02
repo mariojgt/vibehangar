@@ -29,6 +29,8 @@ test('first run, forgotten password, and moving to another server with a backup'
     await p.getByText(/not the same/).waitFor()
     await p.getByLabel('Repeat password').fill('first password here')
     await p.getByLabel('Main currency').selectOption('EUR')
+    // On a slow connection the currency is still on its way when somebody goes on.
+    await p.route('**/api/batch', async (r) => (await new Promise((done) => setTimeout(done, 700)), r.continue()), { times: 1 })
     await create.click()
 
     await p.getByRole('heading', { name: 'Save your recovery key' }).waitFor()

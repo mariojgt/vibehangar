@@ -1,4 +1,4 @@
-import { plural } from '../../../shared/text.ts'
+import { nameOf, plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, PasskeyInfo, SecretsScope, TokenInfo } from '../../../shared/api.ts'
@@ -13,9 +13,9 @@ import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
-import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { canUsePasskeys, deviceName, makePasskey, passkeyHere } from '../passkey.ts'
-import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
+import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
 
@@ -446,6 +446,7 @@ function DeleteVault() {
   const remove = async () => {
     if (await act(async (v) => v.api.json('DELETE', '/vault', { currentAuth: await passwordProof(v, password) }))) {
       if (accountHere()) account.clear()
+      seen.clear()
       location.assign(`${FRONT}/`)
     }
   }

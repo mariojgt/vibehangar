@@ -9,7 +9,7 @@ import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
-import { account, accountHere, BASE, FRONT, go, message, openVault, toast, useRoute } from './store.ts'
+import { account, accountHere, BASE, FRONT, go, message, openVault, seen, toast, useRoute } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
@@ -97,8 +97,9 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     const r = await createVault(BASE, code, password, TERMS_VERSION)
     // From here on the recovery key must be seen, whatever goes wrong after it.
     setCreated(r)
-    await saveCurrency(r.vault)
+    await (currencySaved.current = saveCurrency(r.vault))
   })
+  const currencySaved = useRef<Promise<unknown>>(Promise.resolve())
   const saveCurrency = (v: Vault) => v.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }]).catch(() => {})
   const [restoring, setRestoring] = useState(false)
   const restore = async (file?: File) => {
@@ -108,6 +109,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     setRestoring(true)
     try {
       await restoreBackup(BASE, code, await file.text())
+      seen.clear()
       toast('Backup restored. Sign in with its password. AI tokens stay off until you turn them on.')
       onRestored()
     } catch (e) {
@@ -117,7 +119,12 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     }
   }
 
-  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => (created.vault.get(SETTINGS_ID) || void saveCurrency(created.vault), go(''), openVault(created.vault))} />
+  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => {
+    // Once more if it did not arrive, but not while it is still on its way.
+    void currencySaved.current.then(() => void (created.vault.get(SETTINGS_ID) || saveCurrency(created.vault)))
+    go('')
+    openVault(created.vault)
+  }} />
   return (
     <Frame title={mine ? 'Choose your master password' : 'Create your vault'} intro={`Your password encrypts everything in this browser before it is stored. The server never sees it, so nobody can reset it for you${mine ? ', not even by email' : ''}.`}>
       <form onSubmit={submit} className="space-y-4">
