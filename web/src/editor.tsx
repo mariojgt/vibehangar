@@ -4,13 +4,15 @@ import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
   type Kind, type Phone, type PhoneOs, type Phones, type Service, type Task,
 } from '../../shared/model.ts'
+import { newId } from '../../shared/crypto.ts'
+import { Conflict, saveChanges, saveNew } from '../../shared/forms.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
 import { findProvider, PROVIDER, PROVIDERS } from '../../shared/providers.ts'
 import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
 import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
-import { act, getVault, go, useData } from './store.ts'
-import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle } from './ui.tsx'
+import { act, getVault, go, toast, useData } from './store.ts'
+import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle, useBusy } from './ui.tsx'
 
 export type Editable = App | Environment | Service | Domain | Task
 type Target = { id?: string; draft: Editable; after?: (id: string) => void }
@@ -51,21 +53,34 @@ export function Editor() {
 function EditorForm({ target: t }: { target: Target }) {
   const [draft, setDraft] = useState(t.draft)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [accept, setAccept] = useState<string[]>([])
+  const [busy, run] = useBusy()
+  const [id] = useState(() => t.id ?? newId())
   const data = useData()
   const patch = (f: object) => setDraft((d) => ({ ...d, ...f }) as Editable)
 
   const save = async () => {
-    const r = finish(draft, data, t.id)
+    const r = finish(draft, t.draft, data, t.id)
     if (typeof r === 'string') return setError(r)
-    setBusy(true)
-    let id = t.id
-    const ok = await act(async (v) => (id = (await v.commit([{ id: t.id, put: r }]))[0]), t.id ? 'Saved' : 'Added')
-    setBusy(false)
-    if (ok) {
-      set(null)
-      t.after?.(id!)
+    setError(null)
+    let clash: Conflict | undefined
+    const ok = await act(async (v) => {
+      if (!t.id) return saveNew(v, id, r)
+      await saveChanges(v, id, t.draft, r, { accept }).catch((e: unknown) => {
+        if (!(e instanceof Conflict)) throw e
+        clash = e
+      })
+    })
+    if (clash) return (setAccept([...accept, ...clash.fields]), setError(clash.message))
+    if (!ok) return
+    toast(t.id ? 'Saved' : 'Added')
+    set(null)
+    // The address of an app's page has its name in it.
+    if (t.id && t.draft.kind === 'app' && r.kind === 'app' && r.slug !== t.draft.slug) {
+      const [page, slug, ...rest] = location.hash.replace(/^#\/?/, '').split('/')
+      if (page === 'apps' && slug === t.draft.slug) location.replace(`#/${[page, r.slug, ...rest].join('/')}`)
     }
+    t.after?.(id)
   }
   const remove = async () => {
     if (await act((v) => deleteRecord(v, t.id!), 'Moved to trash')) {
@@ -75,7 +90,7 @@ function EditorForm({ target: t }: { target: Target }) {
   }
 
   return (
-    <form onSubmit={(e) => (e.preventDefault(), void save())} className="space-y-4">
+    <form onSubmit={(e) => (e.preventDefault(), void run(save))} className="space-y-4">
       {draft.kind === 'app' && <AppFields d={draft} patch={patch} />}
       {draft.kind === 'environment' && <EnvironmentFields d={draft} patch={patch} data={data} />}
       {draft.kind === 'service' && <ServiceFields d={draft} patch={patch} data={data} isNew={!t.id} />}
@@ -101,7 +116,7 @@ const DELETE_NOTE: Record<Editable['kind'], string> = {
 }
 
 /** Checks and tidies a draft. Returns an error message when it cannot be saved. */
-function finish(d: Editable, data: Data, id?: string): Editable | string {
+function finish(d: Editable, before: Editable, data: Data, id?: string): Editable | string {
   const cost = (c?: Cost | null) => (c && c.amount > 0 ? c : null)
   if (d.kind === 'task') return d.title.trim() ? (d.appId ? { ...d, title: d.title.trim() } : 'Choose an app.') : 'Write what needs doing.'
   const name = d.name.trim()
@@ -110,7 +125,7 @@ function finish(d: Editable, data: Data, id?: string): Editable | string {
     const links = d.links?.filter((l) => l.url.trim())
     if (links?.some((l) => !safeUrl(l.url))) return 'One of the links is not a valid web address.'
     const phones = Object.fromEntries(Object.entries(d.phones ?? {}).map(([os, p]) => [os, Object.fromEntries(Object.entries(p).filter(([, v]) => v))]).filter(([, p]) => Object.keys(p!).length)) as Phones
-    return { ...d, name, slug: uniqueSlug(data, name, id), links, phones: Object.keys(phones).length ? phones : undefined, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
+    return { ...d, name, slug: id && before.kind === 'app' && before.name === name ? d.slug : uniqueSlug(data, name, id), links, phones: Object.keys(phones).length ? phones : undefined, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
   }
   if (d.kind === 'environment') {
     if (data.environments.some((e) => e.appId === d.appId && e.id !== id && e.name.toLowerCase() === name.toLowerCase())) return 'This app already has an environment with that name.'

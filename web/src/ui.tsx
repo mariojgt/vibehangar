@@ -129,8 +129,8 @@ export function Dialog({ kind, open, onClose, stay, title, children, footer, cla
       aria-label={title}
       className={cx(kind, className)}
       onCancel={(e) => stay && e.preventDefault()}
-      // Browsers let a second Escape through.
-      onClose={() => (stay && ref.current?.isConnected ? ref.current.showModal() : onClose())}
+      // A question inside a form also reports that it closed, and the form has to stay. Browsers let a second Escape through.
+      onClose={(e) => e.target === e.currentTarget && (stay && ref.current?.isConnected ? ref.current.showModal() : onClose())}
       onPointerDown={(e) => (pressedBackdrop.current = e.target === ref.current)}
       onClick={(e) => !stay && pressedBackdrop.current && e.target === ref.current && onClose()}
     >
@@ -166,6 +166,24 @@ export function Toasts() {
       ))}
     </div>
   )
+}
+
+/** For a button that saves: one thing at a time, so a second click while it is busy does nothing. */
+export function useBusy() {
+  const [busy, setBusy] = useState(false)
+  const going = useRef(false)
+  const run = async (f: () => Promise<unknown>) => {
+    if (going.current) return
+    going.current = true
+    setBusy(true)
+    try {
+      await f()
+    } finally {
+      going.current = false
+      setBusy(false)
+    }
+  }
+  return [busy, run] as const
 }
 
 /** Secret values on the screen. They hide again by themselves, in case the page is left open. */

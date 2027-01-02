@@ -13,7 +13,7 @@ import { AiIcon } from '../icons.tsx'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
-import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle } from '../ui.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
 
 // ------------------------------------------------------------------ connect AI
 
@@ -67,6 +67,7 @@ export function ConnectPage() {
   const [secrets, setSecrets] = useState<SecretsScope>('use')
   const [days, setDays] = useState('90')
   const [token, setToken] = useState<string | null>(null)
+  const [busy, run] = useBusy()
   const url = location.origin + BASE
   const add = async () => {
     await act(async (v) => setToken(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
@@ -77,14 +78,14 @@ export function ConnectPage() {
       <AiCard />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="1. Create a token">
-          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void add())}>
+          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void run(add))}>
             <Field label="Name" hint="One token can serve all your AI tools. The activity log shows which one it was."><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Apps, services and costs"><Select value={String(write)} onChange={(e) => setWrite(e.target.value === 'true')}><option value="true">Read and edit</option><option value="false">Read only</option></Select></Field>
               <Field label="Stops working after"><Select value={days} onChange={(e) => setDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="">Never</option></Select></Field>
             </div>
             <Field label="Secret values" hint={SECRETS[secrets].text}><Select value={secrets} onChange={(e) => setSecrets(e.target.value as SecretsScope)}>{(['use', 'none', 'reveal'] as const).map((s) => <option key={s} value={s}>{SECRETS[s].label}</option>)}</Select></Field>
-            <Button type="submit" look="primary">Create token</Button>
+            <Button type="submit" look="primary" busy={busy}>Create token</Button>
           </form>
         </Card>
         <Card title="2. Sign in on your computer">

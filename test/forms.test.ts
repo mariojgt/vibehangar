@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createVault, unlock } from '../shared/auth.ts'
+import { newId } from '../shared/crypto.ts'
+import { changedFields, Conflict, saveChanges, saveNew } from '../shared/forms.ts'
+import type { Secret, Service, Task } from '../shared/model.ts'
+import type { Vault } from '../shared/vault.ts'
+import { startServer } from './helpers.ts'
+
+let s: Awaited<ReturnType<typeof startServer>>
+let form: Vault
+let other: Vault
+before(async () => {
+  s = await startServer()
+  form = (await createVault(s.url, 'test-code', 'pw')).vault
+  other = await unlock(s.url, 'pw')
+})
+after(() => s.stop())
+
+test('a form that was open for a while only saves what was changed in it', async () => {
+  const id = await form.create({ kind: 'service', name: 'Stripe', provider: 'stripe', category: 'payments', appIds: ['a', 'b'], notes: 'old' })
+  const before = structuredClone(form.get<Service>(id)!)
+  await other.sync()
+  await other.patch<Service>(id, { notes: 'from an AI tool', plan: 'Pro', appIds: ['a', 'b', 'c'] })
+  // The form's page has not heard of it yet.
+  await saveChanges(form, id, before, { ...before, account: 'ana', appIds: ['b', 'd'] })
+  const now = form.get<Service>(id)!
+  assert.deepEqual([now.notes, now.plan, now.account, now.appIds], ['from an AI tool', 'Pro', 'ana', ['b', 'c', 'd']])
+
+  const again = { ...before, notes: 'typed here' }
+  await assert.rejects(saveChanges(form, id, before, again), (e) => e instanceof Conflict && /something else changed: notes\./.test(e.message))
+  assert.equal(form.get<Service>(id)!.notes, 'from an AI tool')
+  await saveChanges(form, id, before, again, { accept: ['notes'] })
+  assert.equal(form.get<Service>(id)!.notes, 'typed here')
+
+  await other.sync()
+  await other.commit([{ remove: id }])
+  await form.sync()
+  await assert.rejects(saveChanges(form, id, before, { ...before, name: 'x' }), /was deleted somewhere else/)
+})
+
+test('a key that was replaced meanwhile is not put back by an open form', async () => {
+  const id = await form.create({ kind: 'secret', appId: 'a', environmentId: 'e', key: 'STRIPE_SECRET_KEY', order: 1, changedAt: 1 }, 'the first value')
+  const before = structuredClone(form.get<Secret>(id)!)
+  await other.sync()
+  await other.commit([{ id, put: { ...other.get<Secret>(id)!, changedAt: 5 }, secret: 'the replaced value' }])
+  const value = { before: 'the first value', after: 'the first value' }
+  await saveChanges(form, id, before, { ...before, note: 'Payments' }, { value })
+  const read = async () => (await form.readSecrets([id])).get(id)
+  assert.equal(await read(), 'the replaced value')
+  const now = form.get<Secret>(id)!
+  assert.deepEqual([now.note, now.changedAt, now.fp], ['Payments', 5, other.get<Secret>(id)!.fp])
+
+  value.after = 'typed here'
+  await assert.rejects(saveChanges(form, id, before, before, { value }), /something else changed: value/)
+  assert.equal(await read(), 'the replaced value')
+  await saveChanges(form, id, before, before, { value, accept: ['value'] })
+  assert.equal(await read(), 'typed here')
+  assert.ok(form.get<Secret>(id)!.changedAt > 5)
+})
+
+test('trying again after the answer got lost does not add an item twice', async () => {
+  const id = newId()
+  const task: Task = { kind: 'task', appId: 'a', title: 'Once', done: false, createdAt: 1 }
+  const real = form.api.json.bind(form.api)
+  form.api.json = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const r = await real<T>(method, path, body)
+    if (path !== '/batch') return r
+    throw new TypeError('fetch failed')
+  }
+  await assert.rejects(saveNew(form, id, task), /fetch failed/)
+  form.api.json = real
+  await saveNew(form, id, { ...task, title: 'Once, and corrected' })
+  assert.deepEqual(form.data.tasks.map((t) => t.title), ['Once, and corrected'])
+})
+
+test('nothing that only looks different counts as a change', () => {
+  const app = { kind: 'app', id: 'x', rev: 1, name: 'A', slug: 'a', status: 'live', stack: ['x'] } as const
+  const none = (after: object) => assert.deepEqual(changedFields({ ...app }, { ...app, ...after }, { ...app, rev: 9, notes: 'n' }), { fields: {}, clash: [] })
+  none({ rev: 3, links: [], notes: '', phones: undefined, description: null })
+  const { fields, clash } = changedFields({ ...app }, { ...app, name: 'B', slug: 'b', phones: { ios: { id: 'b' } } }, { ...app, name: 'C', slug: 'c' })
+  assert.deepEqual([Object.keys(fields), clash], [['name', 'slug', 'phones'], ['name']])
+})

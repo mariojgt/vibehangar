@@ -4,6 +4,7 @@ import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv } from '../../../shared/dotenv.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
+import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
 import { PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
@@ -16,7 +17,7 @@ import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useShown } from '../ui.tsx'
+import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
@@ -319,33 +320,45 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   const [serviceId, setServiceId] = useState(cur?.serviceId ?? '')
   const [note, setNote] = useState(cur?.note ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [opened, setOpened] = useState('')
+  const [accept, setAccept] = useState<string[]>([])
+  const [busy, run] = useBusy()
   const services = d.services.filter((s) => s.appIds.includes(app.id) || s.id === serviceId)
   const guess = !cur && !serviceId ? providerForKey(key) : undefined
 
   useEffect(() => {
     if (!cur) return
-    getVault().readSecrets([cur.id]).then((m) => setValue(m.get(cur.id) ?? ''), (e: unknown) => setError(message(e)))
+    getVault().readSecrets([cur.id]).then((m) => (setOpened(m.get(cur.id) ?? ''), setValue(m.get(cur.id) ?? '')), (e: unknown) => setError(message(e)))
   }, [cur?.id])
 
   const save = async () => {
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) return setError('Use letters, numbers and underscores for the name.')
     if (variables(d, env.id).some((s) => s.key === key && s.id !== cur?.id)) return setError(`${env.name} already has ${key}.`)
+    setError(null)
+    let clash: Conflict | undefined
     const ok = await act(async (v) => {
       if (!cur) {
+        await v.sync()
+        const there = variables(v.data, env.id).find((s) => s.key === key)
+        if (there && (await v.readSecrets([there.id])).get(there.id) !== value) throw new Error(`${env.name} already has ${key}.`)
         await setVariables(v, env, [{ key, value: value ?? '', note: note || undefined }], { newId })
         if (serviceId) await v.patch<Secret>(variables(v.data, env.id).find((s) => s.key === key)!.id, { serviceId })
       } else {
-        const before = (await v.readSecrets([cur.id])).get(cur.id) ?? ''
-        const changed = value !== before
-        await v.commit([{ id: cur.id, put: { ...cur, key, serviceId: serviceId || undefined, note: note || undefined, changedAt: changed ? Date.now() : cur.changedAt }, ...(changed ? { secret: value ?? '' } : {}) }])
+        await saveChanges(v, cur.id, cur, { ...cur, key, serviceId: serviceId || undefined, note: note || undefined }, { value: { before: opened, after: value ?? '' }, accept }).catch((e: unknown) => {
+          if (!(e instanceof Conflict)) throw e
+          clash = e
+        })
       }
-    }, cur ? 'Saved' : 'Added')
-    if (ok) onClose()
+    })
+    if (clash) return (setAccept([...accept, ...clash.fields]), setError(clash.message))
+    if (!ok) return
+    toast(cur ? 'Saved' : 'Added')
+    onClose()
   }
   return (
     <Dialog kind="modal" open={!!target} onClose={onClose} title={cur ? 'Edit variable' : `Add variable to ${env.name}`} footer={<>
       {cur && <ConfirmButton label="Delete variable" question="You can restore it from the trash under Activity." onConfirm={() => void act((v) => deleteRecord(v, cur.id), 'Moved to trash').then(onClose)} icon={Trash2} />}
-      <span className="flex-1" /><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={value === null} onClick={() => void save()}>{cur ? 'Save' : 'Add variable'}</Button>
+      <span className="flex-1" /><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={value === null} busy={busy} onClick={() => void run(save)}>{cur ? 'Save' : 'Add variable'}</Button>
     </>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={key} onChange={(e) => setKey(e.target.value.trim())} autoFocus={!cur} className="font-mono text-[0.9rem]" placeholder="STRIPE_SECRET_KEY" /></Field>
@@ -364,11 +377,13 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
 
 function PasteDialog({ open, env, onClose }: { open: boolean; env: Rec<Environment>; onClose: () => void }) {
   const [text, setText] = useState('')
+  const [busy, run] = useBusy()
   const pairs = useMemo(() => parseDotenv(text), [text])
   useEffect(() => void (open || setText('')), [open])
   const save = async () => {
     let msg = ''
     if (await act(async (v) => {
+      await v.sync()
       const r = await setVariables(v, env, pairs, { newId })
       msg = `${r.added.length} added, ${r.changed.length} changed`
     })) {
@@ -377,7 +392,7 @@ function PasteDialog({ open, env, onClose }: { open: boolean; env: Rec<Environme
     }
   }
   return (
-    <Dialog kind="modal" className="wide" open={open} onClose={onClose} title={`Paste .env into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${pairs.length} ${pairs.length === 1 ? 'variable' : 'variables'} found` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!pairs.length} onClick={() => void save()}>Save variables</Button></>}>
+    <Dialog kind="modal" className="wide" open={open} onClose={onClose} title={`Paste .env into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${pairs.length} ${pairs.length === 1 ? 'variable' : 'variables'} found` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!pairs.length} busy={busy} onClick={() => void run(save)}>Save variables</Button></>}>
       <Textarea aria-label=".env content" value={text} onChange={(e) => setText(e.target.value)} rows={12} autoFocus className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
         const f = e.dataTransfer.files[0]
         if (f) (e.preventDefault(), void f.text().then(setText))
@@ -446,15 +461,17 @@ function FilesTab({ app, d }: TabProps) {
 
 function TasksTab({ app, d }: TabProps) {
   const [title, setTitle] = useState('')
+  const [id, setId] = useState(newId)
+  const [busy, run] = useBusy()
   const list = d.tasks.filter((t) => t.appId === app.id)
   const add = async () => {
-    if (title.trim() && (await act((v) => v.create({ kind: 'task', appId: app.id, title: title.trim(), done: false, createdAt: Date.now() })))) setTitle('')
+    if (title.trim() && (await act((v) => saveNew(v, id, { kind: 'task', appId: app.id, title: title.trim(), done: false, createdAt: Date.now() })))) (setTitle(''), setId(newId()))
   }
   return (
     <Card flush>
-      <form onSubmit={(e) => (e.preventDefault(), void add())} className="flex gap-2 border-b border-line p-3">
+      <form onSubmit={(e) => (e.preventDefault(), void run(add))} className="flex gap-2 border-b border-line p-3">
         <Input aria-label="New task" placeholder="Add a task and press Enter" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <Button type="submit" disabled={!title.trim()}>Add</Button>
+        <Button type="submit" busy={busy} disabled={!title.trim()}>Add</Button>
       </form>
       {list.length ? <TaskRows list={list} /> : <Empty title="No tasks">Your AI tools can add and finish tasks here too.</Empty>}
     </Card>
