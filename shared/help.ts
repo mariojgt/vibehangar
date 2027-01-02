@@ -35,6 +35,10 @@ export const HELP: LegalDoc = {
       'A website and its backend are often two projects. When a scan sees that one mentions the other, or has its address in a variable, Vibehangar asks you whether they belong together. It links nothing by itself.',
       'You can also do it by hand: open the app and click **Link an app**. Both apps then say what they work with, the maps draw a line between them, and your AI tools know where the other half is.',
     ]],
+    ['See what happened, and when', [
+      '**Activity** is one line through time: what you changed, which keys your AI tools read, sign-ins, and the releases and errors of the accounts you connected. Filter it by who, by what, or by app.',
+      'Each app has an **Activity** tab with only its own part. The names and values stay encrypted: the server knows that something changed and when, and your browser fills in what it was.',
+    ]],
     ['See how many people use an app', [
       'Open **Accounts** and connect **Google Analytics**, which also brings Search Console, or **Microsoft Clarity**. The form shows each step. The numbers are then on the dashboard and under **Visitors** of each app.',
       'For Google you make a service account, download its key file and allow its address to look at your sites. Clarity has one token for each project, and only tells about the last three days.',

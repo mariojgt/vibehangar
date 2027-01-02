@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
-const PAGES = ['/', '/apps', '/scan', '/keys', '/needs', '/apps/tidewatch/map', '/apps/tidewatch/needs', '/apps/panela/needs', '/apps/margin-notes/needs', '/apps/tidewatch/releases', '/apps/tidewatch/visitors', '/apps/panela/visitors', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/tools', '/domains', '/costs', '/releases', '/security', '/accounts', '/connect', '/activity', '/settings', '/help']
+const PAGES = ['/', '/apps', '/scan', '/keys', '/needs', '/apps/tidewatch/map', '/apps/tidewatch/needs', '/apps/panela/needs', '/apps/margin-notes/needs', '/apps/tidewatch/releases', '/apps/tidewatch/activity', '/apps/tidewatch/visitors', '/apps/panela/visitors', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/tools', '/domains', '/costs', '/releases', '/security', '/accounts', '/connect', '/activity', '/settings', '/help']
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 
 let ui: Ui

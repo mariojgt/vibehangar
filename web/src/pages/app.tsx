@@ -23,6 +23,7 @@ import { showDay } from '../log.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
 import { Guesses, Related } from '../related.tsx'
+import { AppActivity } from '../timeline.tsx'
 import { ActionsCards, HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
 import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, LITERAL, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
@@ -32,7 +33,7 @@ import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
 import { VisitorsTab } from './visitors.tsx'
 
-const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
+const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks', activity: 'Activity' }
 type Tab = keyof typeof TABS
 
 export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
@@ -104,6 +105,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
       {current === 'domains' && <DomainsTab app={app} d={d} />}
       {current === 'files' && <FilesTab app={app} d={d} />}
       {current === 'tasks' && <TasksTab app={app} d={d} />}
+      {current === 'activity' && <AppActivity key={app.id} app={app} />}
     </div>
     </div>
   )

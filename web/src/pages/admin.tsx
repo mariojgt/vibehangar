@@ -1,7 +1,7 @@
 import { deviceName, nameOf, plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { AuditEntry, PasskeyInfo, SecondStep, TokenInfo } from '../../../shared/api.ts'
+import { useEffect, useMemo, useState } from 'react'
+import type { PasskeyInfo, SecondStep, TokenInfo } from '../../../shared/api.ts'
 import { makeBackup } from '../../../shared/backup.ts'
 import { changePassword, createBackupToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import type { Entity } from '../../../shared/model.ts'
@@ -10,7 +10,8 @@ import { changeLocks } from '../../../shared/rekey.ts'
 import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
-import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { ActivityGrid, loadCounts, loadTrash, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { ActivityLog } from '../timeline.tsx'
 import { SecondStepCard } from '../second.tsx'
 import { canUsePasskeys, makePasskey, passkeyHere } from '../passkey.ts'
 import { account, accountHere, act, ADDRESS, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
@@ -23,23 +24,10 @@ import { ago, Button, Card, CodeBlock, ConfirmButton, Dialog, download, Empty, F
 export function ActivityPage() {
   const d = useData()
   const [view, setView] = useState<'log' | 'trash'>('log')
-  const [who, setWho] = useState<'all' | 'you' | 'tools'>('all')
-  const [what, setWhat] = useState<'all' | 'changes' | 'reads' | 'access'>('all')
-  const latest = useLive(loadLog)
   const counts = useLive(loadCounts)
-  const [older, setOlder] = useState<AuditEntry[]>([])
-  const [end, setEnd] = useState(false)
   const [trash, reloadTrash] = useLoad(loadTrash)
   useEffect(reloadTrash, [d])
-  const gone = new Map(trash?.map((t) => [t.recordId, t.data]))
-  const log = [...(latest ?? []), ...older.filter((o) => !latest?.some((l) => l.id === o.id))]
-  const shown = log.filter((l) => (who === 'all' || (who === 'tools') === isTool(l.actor)) && (what === 'all' || (what === 'changes' ? isChange(l.action) : what === 'reads' ? isRead(l.action) : !isChange(l.action) && !isRead(l.action))))
-  const more = async () => {
-    const list = await loadLog(log.at(-1)!.id).catch((e: unknown) => (toast(message(e), true), null))
-    if (!list) return
-    setOlder([...older, ...list])
-    setEnd(list.length < 200)
-  }
+  const gone = useMemo(() => new Map(trash?.map((t) => [t.recordId, t.data])), [trash])
   const appOf = (r: Entity) => ('appId' in r ? (nameOf(getVault().get(r.appId) ?? gone.get(r.appId)) ?? '') : '')
   const [restoring, run] = useBusy()
   const restore = (id: string) => void run(() => act(async (v) => {
@@ -47,16 +35,11 @@ export function ActivityPage() {
     toast(n > 1 ? `Restored ${n} items` : 'Restored')
   }))
   return (
-    <Page title="Activity" actions={<Segmented label="View" value={view} onChange={setView} options={[{ value: 'log', label: 'Log' }, { value: 'trash', label: 'Trash', count: trash?.length }]} />}>
+    <Page title="Activity" actions={<Segmented label="View" value={view} onChange={setView} options={[{ value: 'log', label: 'Timeline' }, { value: 'trash', label: 'Trash', count: trash?.length }]} />}>
       {view === 'log' ? (
         <>
           <Card title="Last 26 weeks">{counts && <ActivityGrid wide counts={counts} />}</Card>
-          <div className="flex flex-wrap gap-2">
-            <Segmented label="Who" value={who} onChange={setWho} options={[{ value: 'all', label: 'Everyone' }, { value: 'you', label: 'You' }, { value: 'tools', label: 'AI tools' }]} />
-            <Segmented label="What" value={what} onChange={setWhat} options={[{ value: 'all', label: 'Everything' }, { value: 'changes', label: 'Changes' }, { value: 'reads', label: 'Key reads' }, { value: 'access', label: 'Sign-ins and settings' }]} />
-          </div>
-          <Card flush>{shown.length ? <div className="pb-3"><LogList entries={shown} gone={gone} /></div> : latest && <Empty title="Nothing here">{log.length ? 'No entry matches these filters.' : undefined}</Empty>}</Card>
-          {latest && latest.length >= 200 && !end && <div className="text-center"><Button onClick={() => void more()}>Show older</Button></div>}
+          <ActivityLog gone={gone} />
         </>
       ) : (
         <Card flush>{trash?.length ? <ul>{trash.map((t) => (

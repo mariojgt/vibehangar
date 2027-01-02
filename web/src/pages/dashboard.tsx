@@ -13,10 +13,12 @@ import { create, edit } from '../editor.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
 import { AppIcon, ProviderIcon, TypeIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, Lanes, StateCard, WALL } from '../live.tsx'
-import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLastBackup, useLive } from '../log.tsx'
+import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, showDay, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { Button, Card, cx, onPhone, Page } from '../ui.tsx'
 import { TaskRows } from './app.tsx'
+import { momentsOf } from '../../../shared/timeline.ts'
+import { Timeline } from '../timeline.tsx'
 import { VisitorsCard } from './visitors.tsx'
 import { MissingRates, YearChart } from './money.tsx'
 import { plural } from '../../../shared/text.ts'
@@ -47,10 +49,10 @@ export function DashboardPage() {
       </div>
       <div className="grid gap-5 lg:grid-cols-[7fr_5fr]">
         <Calendar d={d} tokens={tokens} />
-        <section aria-label="Log" className="relative min-h-[420px] min-w-0 overflow-hidden rounded-2xl bg-surface shadow-card">
+        <section aria-label="Latest" className="relative min-h-[420px] min-w-0 overflow-hidden rounded-2xl bg-surface shadow-card">
           <div className="absolute inset-0 flex flex-col">
-            <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5"><h2 className="font-display text-[1.15rem] font-semibold tracking-[-0.005em]">Log</h2><Button look="quiet" small onClick={() => go('activity')}>Full log</Button></header>
-            <div tabIndex={0} role="region" aria-label="Latest entries" className="min-h-0 flex-1 overflow-y-auto pb-3">{log && <LogList entries={log.slice(0, 40)} />}</div>
+            <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5"><h2 className="font-display text-[1.15rem] font-semibold tracking-[-0.005em]">Latest</h2><Button look="quiet" small onClick={() => go('activity')}>See all</Button></header>
+            <div tabIndex={0} role="region" aria-label="Latest entries" className="min-h-0 flex-1 overflow-y-auto pb-3">{log && <Timeline compact moments={momentsOf(d, log.slice(0, 60), (id) => getVault().get(id), { releases: true, since: log.slice(0, 60).at(-1)?.at })} />}</div>
           </div>
         </section>
       </div>
