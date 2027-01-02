@@ -38,10 +38,11 @@ export interface SharedOptions {
   signups?: Signups
   /** Address of the stand-in for Resend. Turns on accounts. */
   mail?: string
+  mailsPerDay?: number
 }
 /** Stands in for startShared in test/helpers.ts. `sql` runs in the list of vaults. */
-export async function startShared({ signups = 'invite', mail }: SharedOptions = {}) {
-  const cloud = await startCloud({ SIGNUPS: signups, ...(mail && { RESEND_API_KEY: 're_only_for_tests', MAIL_FROM: 'Vibehangar <hello@hangar.test>', RESEND_URL: mail }) })
+export async function startShared({ signups = 'invite', mail, mailsPerDay = 95 }: SharedOptions = {}) {
+  const cloud = await startCloud({ SIGNUPS: signups, ...(mail && { RESEND_API_KEY: 're_only_for_tests', MAIL_FROM: 'Vibehangar <hello@hangar.test>', RESEND_URL: mail, MAILS_PER_DAY: String(mailsPerDay) }) })
   const invite = async () => {
     const res = await fetch(`${cloud.url}/api/invites`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ADMIN_KEY}` }, body: '{}' })
     return ((await res.json()) as { code: string }).code

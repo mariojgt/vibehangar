@@ -19,6 +19,8 @@ export interface RegistryOptions {
   adminKey?: string
   /** With this, people sign up and sign in with their email address. Only the live version has it. Elsewhere a vault has a name that its owner chooses. */
   mail?: SendMail
+  /** So many emails may be sent in 24 hours. The mail service stops at some number too, and then nobody could sign in. */
+  mailsPerDay?: number
   /** Keeps the server awake until something that nobody waits for is done. */
   later?: (work: Promise<unknown>) => void
 }
@@ -30,6 +32,10 @@ const RESERVED = new Set(['admin', 'api', 'app', 'assets', 'login', 'new', 'root
 const EMAIL = /^[^\s@<>"(),:;\\[\]]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250})\.[a-z0-9-]{2,63}$/
 const CODE_MINUTES = 10
 const CODE_TRIES = 5
+/** New accounts stop at this part of the emails of a day, so that the rest is left for people who already have one. */
+const FOR_SIGNUPS = 0.6
+/** Counts all emails, without saying whose they were. */
+const EVERYONE = '*'
 /** The address of an account's vault. Nobody can guess it, so a stolen password alone does not say where to use it. */
 const secretName = () => `u-${Array.from(randomBytes(20), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('')}`
 export const isName = (name: string) => NAME.test(name)
@@ -64,7 +70,8 @@ export function createRegistry(db: Db, o: RegistryOptions) {
 
   /** Scrambled addresses of visitors and of people who asked for a code. The privacy policy says how long they stay. */
   function forgetVisitors(now = Date.now()): void {
-    for (const t of ['attempts', 'made', 'mails']) db.run(`DELETE FROM ${t} WHERE at < ?`, now - HOUR)
+    for (const t of ['attempts', 'made']) db.run(`DELETE FROM ${t} WHERE at < ?`, now - HOUR)
+    db.run('DELETE FROM mails WHERE at < ? AND (who <> ? OR at < ?)', now - HOUR, EVERYONE, now - DAY)
     db.run('DELETE FROM codes WHERE expires_at < ?', now)
   }
 
@@ -142,16 +149,22 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (fresh && o.signups === 'closed') throw full()
     const invited = fresh && o.signups === 'invite' ? checkInvite(req, body.invite) : null
     const now = Date.now()
-    const who = sha(email)
-    db.run('DELETE FROM mails WHERE at < ?', now - HOUR)
-    db.run('DELETE FROM codes WHERE expires_at < ?', now)
+    forgetVisitors(now)
+    // Someone who asks for codes for the address of another person soon reaches their own limit, and that person still gets theirs.
+    const [address, visitor] = [sha(email), caller(req.ip)]
+    const pair = sha(`${address} ${visitor}`)
     const sent = (by: string) => db.get<{ n: number; last: number | null }>('SELECT COUNT(*) AS n, MAX(at) AS last FROM mails WHERE who = ?', by)!
-    const mine = sent(who)
-    if (mine.n >= 5 || sent(caller(req.ip)).n >= 20) throw new HttpError(429, 'Too many codes. Try again in an hour.')
+    const mine = sent(pair)
+    if (mine.n >= 5 || sent(visitor).n >= 20 || sent(address).n >= 20) throw new HttpError(429, 'Too many codes. Try again in an hour.')
     if (mine.last && mine.last > now - 30000) throw new HttpError(429, 'A code is on its way. Wait half a minute before you ask for another one.')
-    for (const by of [who, caller(req.ip)]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
+    if (sent(EVERYONE).n >= (o.mailsPerDay ?? Infinity) * (fresh ? FOR_SIGNUPS : 1)) throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
+    for (const by of [pair, address, visitor]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
 
-    if (!fresh && !db.get('SELECT 1 FROM accounts WHERE email = ?', email)) return { ok: true }
+    // The page that asked keeps this, and has to show it together with the code. So nobody else can use up the tries or replace the code.
+    const ticket = randomBytes(16).toString('base64url')
+    if (!fresh && !db.get('SELECT 1 FROM accounts WHERE email = ?', email)) return { ok: true, ticket }
+    const who = sha(`${email} ${ticket}`)
+    db.run('INSERT INTO mails (who, at) VALUES (?, ?)', EVERYONE, now)
     const code = String(randomInt(1000000)).padStart(6, '0')
     db.run('INSERT OR REPLACE INTO codes (who, hash, fresh, invite, tries, expires_at) VALUES (?, ?, ?, ?, 0, ?)', who, sha(`${email} ${code}`), fresh ? 1 : 0, invited, now + CODE_MINUTES * 60000)
     const work = o.mail!(codeMail(email, code, CODE_MINUTES)).then(() => true, (e: unknown) => (console.error('An email was not sent:', e), false))
@@ -159,23 +172,23 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (!fresh) o.later?.(work)
     else if (!(await work)) {
       db.run('DELETE FROM codes WHERE who = ?', who)
-      db.run('DELETE FROM mails WHERE who = ?', who)
+      for (const by of [pair, address, visitor, EVERYONE]) db.run('DELETE FROM mails WHERE rowid IN (SELECT rowid FROM mails WHERE who = ? AND at = ? LIMIT 1)', by, now)
       throw new HttpError(502, 'The email could not be sent. Try again later.')
     }
-    return { ok: true }
+    return { ok: true, ticket }
   }
 
   /** Says where the vault of this address is, and makes one for someone new. */
   async function useCode(req: Req) {
     const body = await readJson(req, 10000)
     const email = emailOf(body.email)
-    const who = sha(email)
+    const who = sha(`${email} ${typeof body.ticket === 'string' ? body.ticket : ''}`)
     tries.guard(req.ip)
     const wrong = () => new HttpError(403, `That code is not right, or it is older than ${CODE_MINUTES} minutes.`)
     const row = db.get<{ hash: string; fresh: number; invite: string | null; tries: number }>('SELECT * FROM codes WHERE who = ? AND expires_at > ?', who, Date.now())
     if (!row || !same(row.hash, sha(`${email} ${typeof body.code === 'string' ? body.code.replace(/\s/g, '') : ''}`))) {
       tries.failed(req.ip)
-      // A few tries for each code, from any number of addresses.
+      // A few tries for each code, from any number of places.
       if (row && row.tries + 1 >= CODE_TRIES) db.run('DELETE FROM codes WHERE who = ?', who)
       else db.run('UPDATE codes SET tries = tries + 1 WHERE who = ?', who)
       throw wrong()

@@ -91,7 +91,7 @@ export default function Shell() {
           <div className="my-2 border-t border-line" />
           {NAV2.map(item)}
         </nav>
-        <nav aria-label="Your apps" className="mt-2 hidden min-h-28 flex-1 overflow-y-auto border-t border-line pt-3 md:block">
+        <nav aria-label="Your apps" className="mt-2 hidden mb-2 min-h-28 flex-1 overflow-y-auto border-t border-line pt-3 md:block">
           {apps.map((a) => (
             <a key={a.id} href={`#/apps/${a.slug}`} aria-current={page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'page' : undefined} className={cx('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[0.95rem] transition-colors', page === 'apps' && (route[1] === a.slug || route[1] === a.id) ? 'bg-surface text-ink' : 'text-ink2 hover:bg-ink/5 hover:text-ink')}>
               <AppIcon app={a} size={22} /><span className="truncate">{a.name}</span>

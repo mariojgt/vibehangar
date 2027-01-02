@@ -22,6 +22,7 @@ interface Env {
   /** Both together turn on accounts with an email address. */
   RESEND_API_KEY?: string
   MAIL_FROM?: string
+  MAILS_PER_DAY?: string
   RESEND_URL?: string
 }
 
@@ -172,7 +173,7 @@ export class VaultObject extends DurableObject<Env> {
 export class RegistryObject extends DurableObject<Env> {
   private registry = createRegistry(new CloudDb(this.ctx.storage), {
     signups: signups(this.env),
-    adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), later: (work) => this.ctx.waitUntil(work),
+    adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), mailsPerDay: Number(this.env.MAILS_PER_DAY) || 95, later: (work) => this.ctx.waitUntil(work),
     make: async (name, setupCode) => {
       if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That name is taken. Choose another one.')
       if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY)

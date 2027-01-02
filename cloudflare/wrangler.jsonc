@@ -13,7 +13,9 @@
     // Size limit for each vault, files included. The free plan has 5 GB for all vaults together.
     "MAX_VAULT_MB": "50",
     // Who the sign-in codes come from. Does nothing until there is a RESEND_API_KEY: see docs/CLOUDFLARE.md
-    "MAIL_FROM": "Vibehangar <no-reply@vibehangar.com>"
+    "MAIL_FROM": "Vibehangar <no-reply@vibehangar.com>",
+    // Stops just below what the mail service sends in a day: 100 with Resend's free plan.
+    "MAILS_PER_DAY": "95"
   },
 
   // The web app. Our code sees every request first, so it can refuse the ones without encryption. Files that pages load are free.

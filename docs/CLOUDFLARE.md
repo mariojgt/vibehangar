@@ -67,13 +67,14 @@ From then on the sign-in page asks for an email address. Vaults that were made b
 How it works:
 
 - **The email only says where the vault is.** The master password still opens it, in the browser. Nobody can reset that password by email, and a stolen mailbox does not open a vault.
-- A code has six digits, works once, for 10 minutes and for five tries. An address gets at most five codes an hour.
+- A code has six digits, works once, for 10 minutes and for five tries. Only the page that asked for it can use it, so a stranger who tries codes or asks for new ones does not get in the way.
+- A visitor gets at most five codes an hour for an address, and an address at most 20 from everyone together.
 - Signing in gives the same answer whether or not an address has an account.
 - A browser that was used before remembers the address and goes straight to the password.
 - Deleting a vault deletes the address with it.
 - `SIGNUPS` still decides who may sign up.
 
-Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-base/account-quotas-and-limits). When that is used up, nobody can sign up or sign in on a new device until the next day.
+Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-base/account-quotas-and-limits). Vibehangar stops at `MAILS_PER_DAY` (95), and new accounts can use 60% of them, so that people who already have one can still sign in. After that, a new device needs the saved address of the vault until the next day.
 
 ## The public pages
 
@@ -103,6 +104,7 @@ In `cloudflare/wrangler.jsonc`:
 | `SIGNUPS` | `invite` | `invite` needs an invitation, `open` lets anyone create a vault, `closed` takes no new ones |
 | `MAX_VAULT_MB` | `50` | Size limit for each vault, files included |
 | `MAIL_FROM` | `Vibehangar <no-reply@vibehangar.com>` | The sender of sign-in codes, once there is a `RESEND_API_KEY` |
+| `MAILS_PER_DAY` | `95` | How many emails may be sent in 24 hours |
 
 The admin key is in `cloudflare/.admin-key`, which git ignores. It can make invitations and nothing else. To replace it, delete the file and run `npm run admin-key` again.
 
