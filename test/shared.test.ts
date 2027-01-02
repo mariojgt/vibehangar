@@ -6,13 +6,13 @@ import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToke
 import { formatDotenv, holdsValue, parseDotenv, updateDotenv, wasCut } from '../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../shared/editors.ts'
 import { passwordProblem } from '../shared/password.ts'
-import { appGraph, toMermaid } from '../shared/graph.ts'
+import { appGraph, drawn, toMermaid } from '../shared/graph.ts'
 import { appFor } from '../shared/live.ts'
 import { repoUrl, safeUrl, toData, type App, type Connection, type Rec } from '../shared/model.ts'
 import { findApp } from '../shared/ops.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import { looksSensitive, providerForKey, providerForPackage, providerOfServer, PROVIDERS } from '../shared/providers.ts'
-import { changeCurrency, costReport, daysUntil, findIssues, readAmount, yearAhead } from '../shared/report.ts'
+import { changeCurrency, costReport, datesBetween, daysUntil, findIssues, readAmount, yearAhead } from '../shared/report.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
 const rec = (r: object) => ({ ...base, ...r }) as Rec
@@ -255,10 +255,43 @@ test('the diagram links domains, environments and services', () => {
     rec({ id: 'd', kind: 'domain', name: 'a.com', appIds: ['a'] }),
   ])
   const g = appGraph(d, d.apps[0]!)
-  assert.deepEqual(g.edges.map((e) => e.id).sort(), ['d>p', 'p>h', 'p>s', 'repo:0>p'])
+  assert.deepEqual(g.edges.map((e) => e.id).sort(), ['d>p', 'p>h', 'p>s', 'repo:https://github.com/me/a>p'])
   const m = toMermaid(g)
   assert.match(m, /^flowchart LR/)
   assert.match(m, /Say #quot;hi#quot;/)
+})
+
+test('what somebody drew on the map stays with its boxes', () => {
+  const [one, two] = ['https://github.com/me/one', 'https://github.com/me/two'].map((url) => ({ url }))
+  const app = { id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live', repos: [one!, two!] }
+  const rest = [rec({ id: 'p', kind: 'environment', appId: 'a', name: 'production', type: 'production' }), rec({ id: 's', kind: 'service', name: 'Mail', provider: 'resend', category: 'email', appIds: ['a'] })]
+  const graph = (more: object) => {
+    const d = toData([rec({ ...app, ...more }), ...rest])
+    return { ...appGraph(d, d.apps[0]!), drawn: drawn(d.apps[0]!) }
+  }
+  assert.deepEqual(graph({}).edges.find((e) => e.to === 's')?.dashed, true)
+  // Drawn over a guess, and saved twice by an older version.
+  const over = graph({ connections: [{ from: 'p', to: 's' }, { from: 'p', to: 's' }] })
+  assert.deepEqual(over.edges.filter((e) => e.to === 's').map((e) => [e.dashed, e.custom]), [[undefined, true]])
+  assert.equal(over.drawn.length, 1)
+  // Saved with numbers, and then with addresses, so that the first one can go.
+  const old = { layout: { 'repo:1': { x: 5, y: 6 }, p: { x: 1, y: 2 } }, connections: [{ from: 'repo:1', to: 's', label: 'sends' }] }
+  const before = graph(old)
+  assert.deepEqual(before.nodes.filter((n) => n.type === 'repo').map((n) => [n.title, n.x]), [['one', 0], ['two', 5]])
+  assert.deepEqual(before.drawn, [{ from: `repo:${two!.url}`, to: 's', label: 'sends' }])
+  const after = graph({ repos: [two!], connections: before.drawn, layout: { [`repo:${two!.url}`]: { x: 5, y: 6 } } })
+  assert.deepEqual(after.nodes.filter((n) => n.type === 'repo').map((n) => [n.title, n.x]), [['two', 5]])
+  assert.equal(after.edges.filter((e) => e.custom).length, 1)
+  assert.equal(graph({ repos: [one!, one!] }).nodes.filter((n) => n.type === 'repo').length, 1)
+})
+
+test('a payment is not shown before the date that was typed in', () => {
+  const service = (id: string, interval: string, renewsOn: string) => rec({ id, kind: 'service', name: id, provider: 'x', category: 'other', appIds: [], cost: { amount: 5, currency: 'USD', interval }, renewsOn })
+  const d = toData([service('monthly', 'month', '2027-03-31'), service('yearly', 'year', '2027-05-10'), service('old', 'month', '2026-06-15')])
+  const dates = (id: string) => datesBetween(d, '2026-12-01', '2027-06-30').filter((e) => e.id === id).map((e) => e.date)
+  assert.deepEqual(dates('monthly'), ['2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30'])
+  assert.deepEqual(dates('yearly'), ['2027-05-10'])
+  assert.equal(dates('old').length, 7)
 })
 
 test('the year ahead puts yearly prices in the month they renew', () => {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../../../shared/editors.ts'
-import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
+import { appGraph, drawn, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { isDead } from '../../../shared/alive.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type FileEntry, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
@@ -154,8 +154,8 @@ function MapTab({ app, d }: TabProps) {
     const service = pair.find((n) => n.type === 'service')
     if (env && domain) return void act((v) => v.patch<Domain>(domain.id, { environmentId: env.id }), `${domain.title} points to ${env.title}`)
     if (env && service && d.services.find((s) => s.id === service.id)?.category === 'hosting') return void act((v) => v.patch<Environment>(env.id, { hostId: service.id }), `${env.title} runs on ${service.title}`)
-    if (graph.edges.some((e) => e.from === from.id && e.to === to.id && !e.dashed)) return
-    void act((v) => v.patch<App>(app.id, { connections: [...(app.connections ?? []), { from: from.id, to: to.id }] }), 'Connected')
+    if (graph.edges.some((e) => e.from === from.id && e.to === to.id && !e.dashed)) return toast('These two are connected already.')
+    void act((v) => v.patch<App>(app.id, { connections: [...drawn(app), { from: from.id, to: to.id }] }), 'Connected')
   }
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_264px]">
@@ -166,7 +166,7 @@ function MapTab({ app, d }: TabProps) {
           onOpen={open}
           onMove={(layout) => void act((v) => v.patch<App>(app.id, { layout }))}
           onConnect={connect}
-          onDisconnect={(e) => void act((v) => v.patch<App>(app.id, { connections: app.connections?.filter((c) => c.from !== e.from || c.to !== e.to) }), 'Connection removed')}
+          onDisconnect={(e) => void act((v) => v.patch<App>(app.id, { connections: drawn(app).filter((c) => c.from !== e.from || c.to !== e.to) }), 'Connection removed')}
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="flex-1 basis-64 text-[0.9rem] text-ink2">Click a box to edit it, drag to move it, or drag from the dot on its right edge to connect it.</p>
@@ -374,7 +374,7 @@ function VariablesTab({ app, d }: TabProps) {
                         <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}{isDead(s) ? <Refused s={s} /> : <Ending on={s.expiresOn} />}</div>
                       </div>
                       <div className="col-span-2 row-start-2 min-w-0 pl-8 md:col-span-1 md:row-start-auto md:pl-0">
-                        {value !== undefined ? <code className="block max-h-32 overflow-y-auto font-mono text-[0.86rem] break-all whitespace-pre-wrap">{value || <span className="text-ink3">Empty</span>}</code> : <span className="font-mono tracking-[0.1em] text-ink3 select-none" aria-label="Hidden">{s.hasSecret ? '••••••••••••' : ''}</span>}
+                        {value !== undefined ? <code className="block max-h-32 overflow-y-auto font-mono text-[0.86rem] break-all whitespace-pre-wrap">{value || <span className="text-ink3">Empty</span>}</code> : <span className="font-mono tracking-[0.1em] text-ink3 select-none" aria-label={s.hasSecret ? 'Hidden' : undefined}>{s.hasSecret ? '••••••••••••' : <span className="font-sans tracking-normal">Empty</span>}</span>}
                       </div>
                       <div className="flex">
                         <IconButton icon={value !== undefined ? EyeOff : Eye} label={`${value !== undefined ? 'Hide' : 'Show'} ${s.key}`} onClick={() => (value !== undefined ? hide(s.id) : void reveal([s]))} />
@@ -406,8 +406,8 @@ function CopySecret({ name, onCopy }: { name: string; onCopy: () => void }) {
 
 /** Which keys exist where. Missing ones are the usual reason a deploy breaks. */
 function Compare({ envs, d }: { envs: readonly Rec<Environment>[]; d: Data }) {
-  const has = new Map(envs.map((e) => [e.id, new Set(variables(d, e.id).map((s) => s.key))]))
-  const keys = [...new Set(envs.flatMap((e) => [...has.get(e.id)!]))].sort()
+  const has = new Map(envs.map((e) => [e.id, new Map(variables(d, e.id).map((s) => [s.key, s.hasSecret]))]))
+  const keys = [...new Set(envs.flatMap((e) => [...has.get(e.id)!.keys()]))].sort()
   return (
     <Card flush className="relative overflow-x-auto">
       <table className="w-full text-left">
@@ -416,7 +416,7 @@ function Compare({ envs, d }: { envs: readonly Rec<Environment>[]; d: Data }) {
           {keys.map((k) => (
             <tr key={k} className="border-b border-line last:border-0">
               <td className="px-5 py-2.5 font-mono text-[0.88rem]">{k}</td>
-              {envs.map((e) => <td key={e.id} className="px-5 py-2.5">{has.get(e.id)!.has(k) ? <span className="text-ink2">Set</span> : <Tag tone="warn">Missing</Tag>}</td>)}
+              {envs.map((e) => <td key={e.id} className="px-5 py-2.5">{has.get(e.id)!.get(k) ? <span className="text-ink2">Set</span> : <Tag tone="warn">{has.get(e.id)!.has(k) ? 'Empty' : 'Missing'}</Tag>}</td>)}
             </tr>
           ))}
         </tbody>

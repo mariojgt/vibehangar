@@ -3,7 +3,9 @@ import { after, before, test } from 'node:test'
 import { createVault, unlock } from '../shared/auth.ts'
 import { newId } from '../shared/crypto.ts'
 import { changedFields, Conflict, saveChanges, saveNew } from '../shared/forms.ts'
-import type { Secret, Service, Task } from '../shared/model.ts'
+import { variables } from '../shared/lookup.ts'
+import type { Environment, Secret, Service, Task } from '../shared/model.ts'
+import { readVariables, setVariables } from '../shared/ops.ts'
 import type { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
 
@@ -79,4 +81,20 @@ test('nothing that only looks different counts as a change', () => {
   none({ rev: 3, links: [], notes: '', phones: undefined, description: null })
   const { fields, clash } = changedFields({ ...app }, { ...app, name: 'B', slug: 'b', phones: { ios: { id: 'b' } } }, { ...app, name: 'C', slug: 'c' })
   assert.deepEqual([Object.keys(fields), clash], [['name', 'slug', 'phones'], ['name']])
+})
+
+test('an empty variable is known to be empty, and gets or loses a value like any other', async () => {
+  const appId = await form.create({ kind: 'app', name: 'E', slug: 'e', status: 'live' })
+  const env = form.get<Environment>(await form.create({ kind: 'environment', appId, name: 'production', type: 'production' }))!
+  const set = (value: string) => setVariables(form, env, [{ key: 'MAIL_KEY', value }], { newId })
+  const now = async () => [variables(form.data, env.id)[0]!.hasSecret, (await readVariables(form, env.id))[0]!.value]
+  assert.deepEqual((await set('')).added, ['MAIL_KEY'])
+  assert.deepEqual(await now(), [false, ''])
+  assert.deepEqual((await set('')).unchanged, ['MAIL_KEY'])
+  assert.deepEqual((await set('a value of some length')).changed, ['MAIL_KEY'])
+  assert.deepEqual(await now(), [true, 'a value of some length'])
+  assert.deepEqual((await set('')).changed, ['MAIL_KEY'])
+  assert.deepEqual([...(await now()), variables(form.data, env.id)[0]!.fp], [false, '', undefined])
+  await other.sync()
+  assert.equal(variables(other.data, env.id)[0]!.hasSecret, false)
 })

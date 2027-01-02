@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Domain } from '../shared/model.ts'
-import { boughtName, canLookUp, lookedUp, lookUp, lookUpAll, REGISTRY_HOSTS } from '../shared/registry.ts'
+import { boughtName, canLookUp, isLent, lookedUp, lookUp, lookUpAll, REGISTRY_HOSTS } from '../shared/registry.ts'
 import { Vault } from '../shared/vault.ts'
 import { SECURITY_HEADERS } from '../server/http.ts'
 import { startServer } from './helpers.ts'
@@ -26,7 +26,10 @@ test('the part of an address that somebody bought', () => {
   for (const [host, name] of [
     ['example.com', 'example.com'], ['https://Shop.Example.com/x?y', 'example.com'], ['a.b.example.co.uk', 'example.co.uk'], ['bbc.co.uk', 'bbc.co.uk'], ['nominet.uk', 'nominet.uk'], ['x.example.uk', 'example.uk'],
     ['shop.example.com.pl', 'example.com.pl'], ['example.dev.', 'example.dev'], ['*.example.com', 'example.com'], ['localhost', 'localhost'], ['www.bücher.com', 'xn--bcher-kva.com'], ['', ''],
+    ['https://shop.vercel.app/x', 'shop.vercel.app'], ['www.shop.uk.com', 'shop.uk.com'], ['vercel.app', 'vercel.app'],
   ]) assert.equal(boughtName(host!), name, host)
+  for (const host of ['shop.vercel.app', 'https://shop.netlify.app/', 'a.pages.dev', 'x.fly.dev', 'me.github.io', 'x.herokuapp.com', 'x.supabase.co', 'x.ngrok-free.app', 'shop.uk.com', 'shop.gb.net', 'shop.us.org']) assert.equal(canLookUp(host), false, host)
+  assert.deepEqual(['shop.vercel.app', 'vercel.app', 'myvercel.app', 'shop.dev'].map(isLent), [true, false, false, false])
   assert.deepEqual(['a.com', 'a.dev', 'a.io', 'a.co.uk', 'a.de', 'a.eu', 'localhost', ''].map(canLookUp), [true, true, true, true, false, false, false, false])
 })
 
@@ -45,6 +48,8 @@ test('a registry says when a domain ends, who sold it and where its DNS is', asy
 test('what a registry cannot say is said in words, and a strange answer breaks nothing', async () => {
   const ask = (host: string, r?: unknown) => lookUp(host, { fetch: registry({ [boughtName(host)]: r }) })
   await assert.rejects(ask('a.de'), /registry of \.de does not tell/)
+  await assert.rejects(ask('shop.uk.com', answer('uk.com')), /registry of \.uk\.com does not tell/)
+  await assert.rejects(ask('shop.vercel.app', answer('vercel.app')), /from a hosting service.*does not end/)
   await assert.rejects(ask('a.com'), /does not know a\.com/)
   await assert.rejects(ask('a.com', 429), /wants fewer questions/)
   await assert.rejects(ask('a.com', 500), /did not say when/)
