@@ -1,6 +1,6 @@
 import { EyeOff, Globe, KeyRound, Pencil, Plus, RefreshCw, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { BY_PROGRAM, CONNECTOR_NAME, PARTS } from '../../../shared/connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME } from '../../../shared/connectors.ts'
 import { newId } from '../../../shared/crypto.ts'
 import { appsIn, connectedAs, foundDomains, importProjects, linkProject, liveRows, logins, saveDomains, type LiveRow } from '../../../shared/live.ts'
 import { LINK_PROVIDERS, type App, type Connection, type Data, type LinkProvider, type Rec } from '../../../shared/model.ts'
@@ -122,7 +122,7 @@ function Projects({ d }: { d: Data }) {
   const lists = { open, linked: rows.filter((r) => r.app), hidden: rows.filter((r) => r.ignored) }
   const list = lists[show].toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
   // Copies of other people's projects are rarely apps of your own.
-  const mine = open.filter((r) => !r.fork && !PARTS.has(r.provider))
+  const mine = open.filter((r) => !r.fork && !r.part)
   const add = async (items: LiveRow[]) => {
     setBusy(true)
     await act((v) => importProjects(v, newId, items), items.length > 1 ? 'Projects added' : 'App added')
@@ -139,7 +139,7 @@ function Projects({ d }: { d: Data }) {
           {r.ignored ? <Button small look="quiet" icon={RotateCcw} onClick={() => void act((v) => linkProject(v, newId, r, undefined), 'Shown again')}>Show again</Button> : (
             <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
               <div className="w-44 min-w-0 max-sm:flex-1"><Select aria-label={`App for ${r.name}`} value={r.app?.id ?? ''} onChange={(e) => void act((v) => linkProject(v, newId, r, e.target.value), 'Saved')}><option value="" disabled>Choose an app</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
-              {!r.app && !PARTS.has(r.provider) && <Button icon={Plus} disabled={busy} onClick={() => void add([r])}>Add as app</Button>}
+              {!r.app && !r.part && <Button icon={Plus} disabled={busy} onClick={() => void add([r])}>Add as app</Button>}
               <IconButton icon={EyeOff} label={`Hide ${r.name}`} onClick={() => void act((v) => linkProject(v, newId, r, null), 'Hidden')} />
             </div>
           )}

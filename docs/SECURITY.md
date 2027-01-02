@@ -71,7 +71,7 @@ flowchart TD
 - The web app's content policy allows requests to the API addresses of the other providers and to the registries of domains, and nothing else, which also limits where injected code could send data.
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
 - Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date. Supabase and Render have tokens with and without limits, so choose one that can only read.
-- Cloudflare Pages and Render send names of variables, and some send the values along. Those are dropped before anything is saved.
+- Cloudflare Pages, Render and DigitalOcean send names of variables, and some send the values along. Those are dropped before anything is saved.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
 
 ## Testing keys
