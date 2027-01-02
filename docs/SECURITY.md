@@ -117,7 +117,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. The daily check above notices a change for everybody. It does not notice one that is sent to a single person, and a server that recognizes the check can answer it with the right files. For your most important keys, run Vibehangar on a machine you trust.
 - **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.vibehangar/config.json`.
 - **What was already copied.** Revoking a token stops access at once. If somebody may also have a copy of the database or an old backup, replace the encryption keys in Settings, so the token opens nothing that is saved from then on. Values they have already read have to be replaced at the service they belong to.
-- **Old versions brought back by a hostile server.** It cannot read or forge records, but it could serve an older one.
+- **Everything a hostile server can hold back.** It cannot read or forge records. It could send an older one, and then the web app, `vibehangar` and your AI tools say so, because each browser and computer remembers how new its copy was. A new device has nothing to compare with, and no device can tell that the server hides a change that was made on another one.
 
 ## Reporting a problem
 

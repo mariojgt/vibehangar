@@ -154,7 +154,7 @@ export async function deleteService(vault: Vault, id: string): Promise<void> {
  * Returns how many items came back.
  */
 export async function restoreDeleted(vault: Vault, id: string): Promise<number> {
-  const items = new Map<string, number>()
+  const items = new Map<string, Revision>()
   const links: { id: string; fix: (now: Entity) => Entity }[] = []
   const bring = async (id: string, inside: boolean): Promise<void> => {
     if (items.has(id) || vault.get(id)) return
@@ -162,11 +162,12 @@ export async function restoreDeleted(vault: Vault, id: string): Promise<number> 
     const all = await open(`with=${id}`)
     const me = all.find((x) => x.recordId === id) ?? (await open(`id=${id}`))[0]
     if (!me) throw new Error('That item is no longer in the trash.')
-    items.set(id, me.rev)
-    for (const { recordId, rev, deleted, was } of all) {
+    items.set(id, me)
+    for (const r of all) {
+      const { recordId, deleted, was } = r
       if (recordId === id) continue
       if (deleted) {
-        if (inside && (('appId' in was && was.appId === id) || ('environmentId' in was && was.kind === 'secret' && was.environmentId === id))) items.set(recordId, rev)
+        if (inside && (('appId' in was && was.appId === id) || ('environmentId' in was && was.kind === 'secret' && was.environmentId === id))) items.set(recordId, r)
       } else if ('appIds' in was && was.appIds.includes(id)) links.push({ id: recordId, fix: (x) => ('appIds' in x && !x.appIds.includes(id) ? { ...x, appIds: [...x.appIds, id] } : x) })
       else if (was.kind === 'domain' && was.environmentId === id) links.push({ id: recordId, fix: (x) => (x.kind === 'domain' && !x.environmentId ? { ...x, environmentId: id } : x) })
       else if (was.kind === 'secret' && was.serviceId === id) links.push({ id: recordId, fix: (x) => (x.kind === 'secret' && !x.serviceId ? { ...x, serviceId: id } : x) })
@@ -176,8 +177,7 @@ export async function restoreDeleted(vault: Vault, id: string): Promise<number> 
     if (me.was.kind === 'secret') await bring(me.was.environmentId, false)
   }
   await bring(id, true)
-  await vault.api.json('POST', '/revisions/restore', { items: [...items].map(([id, rev]) => ({ id, rev })) })
-  await vault.sync()
+  await vault.restore([...items.values()])
   const fixed = new Map<string, Entity>()
   for (const { id, fix } of links) {
     const now = fixed.get(id) ?? vault.get(id)

@@ -1,2 +1,14 @@
+import type { Entity } from './model.ts'
+
 /** `3 apps`, and `1 app`. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.name)
+
+/** What to tell people when the server came back with something older than `here` saw before. */
+export function olderText(v: { older: Set<string>; wentBack: number | null; get: (id: string) => Entity | undefined }, here: string): string {
+  const names = [...v.older].map((id) => nameOf(v.get(id)) ?? 'a deleted item')
+  const list = new Intl.ListFormat('en').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names)
+  const what = v.wentBack !== null ? `The server sent an older copy of this vault than ${here} saw before${list && `, for example of ${list}`}.` : `The server sent an older or different copy of ${list} than ${here} saw before.`
+  return `${what} That is normal after somebody put back a backup. If nobody did, the server may have been tampered with: do not use or save keys until you know why.`
+}

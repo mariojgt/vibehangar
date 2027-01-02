@@ -553,13 +553,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       if (!Array.isArray(items) || !items.length || items.length > 5000) throw bad('Nothing to restore.')
       db.tx(() => {
         for (const raw of items) {
-          const { id, rev } = obj(raw)
-          if (!isId(id) || !Number.isInteger(rev)) throw bad('Invalid version.')
+          const { id, rev, meta } = obj(raw)
+          if (!isId(id) || !Number.isInteger(rev) || !(meta === undefined || isBox(meta))) throw bad('Invalid version.')
           const old = db.get<{ meta: string; secret: string | null }>('SELECT meta, secret FROM revisions WHERE record_id = ? AND rev = ?', id, rev as number)
           const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', id)
           if (!old || !cur) throw new HttpError(404, 'That version is no longer kept.')
           keepRevision(cur)
-          putRecord({ id, rev: cur.rev + 1, deleted: false, meta: old.meta, secret: old.secret }, a.name)
+          putRecord({ id, rev: cur.rev + 1, deleted: false, meta: meta ?? old.meta, secret: old.secret }, a.name)
         }
         audit('You', 'record.restored', items.map((i) => i.id))
       })

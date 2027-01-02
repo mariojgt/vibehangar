@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { olderText } from '../shared/text.ts'
 import { Vault } from '../shared/vault.ts'
 import { real, writePrivate } from './files.ts'
 
@@ -33,7 +34,28 @@ export function saveConfig(c: Config): void {
   writePrivate(real(join(dir(), 'config.json')), JSON.stringify(c, null, 2) + '\n')
 }
 
-export function connect(): Promise<Vault> {
+export async function connect(): Promise<Vault> {
   const c = loadConfig()
-  return Vault.fromToken(c.url, c.token)
+  const vault = await Vault.fromToken(c.url, c.token)
+  // A login from a variable belongs to a pipeline or a container, which starts with an empty folder every time.
+  if (!env('TOKEN')) await compareWithLast(c.url, vault)
+  return vault
+}
+
+/** Keeps how new the vault was, and says so once when the server comes back with an older copy. */
+async function compareWithLast(url: string, vault: Vault): Promise<void> {
+  const file = ownFile('seen.json')
+  let all: Record<string, string> = {}
+  try {
+    all = { ...(JSON.parse(readFileSync(file, 'utf8')) as typeof all) }
+  } catch {
+    // The first time.
+  }
+  await vault.lookBack(all[url])
+  if (vault.isOlder) console.error(`WARNING: ${olderText(vault, 'this computer')}\n`)
+  try {
+    writePrivate(file, JSON.stringify({ ...all, [url]: await vault.memory() }))
+  } catch {
+    // A folder that cannot be written to. Everything else works.
+  }
 }

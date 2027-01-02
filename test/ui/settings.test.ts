@@ -207,3 +207,38 @@ test('daily backups are set up from the settings page, and stopped there', async
     await ui.stop()
   }
 })
+
+test('a server that comes back with an old copy is reported, also after signing in again, until the owner says it is expected', async () => {
+  const ui = await startUi()
+  try {
+    const { url, db } = await ui.server()
+    const { vault } = await createVault(url, 'test-code', PASSWORD, TERMS_VERSION)
+    const app = (status: 'live' | 'paused') => ({ kind: 'app', name: 'Shop', slug: 'shop', status }) as const
+    const id = await vault.create(app('live'))
+    const [old] = await db.all<{ meta: string }>('SELECT meta FROM records WHERE id = ?', id)
+    await vault.commit([{ id, put: app('paused') }])
+    const p = await ui.page()
+    const unlockPage = async () => {
+      await p.goto(url)
+      await p.getByLabel('Master password').fill(PASSWORD)
+      await p.keyboard.press('Enter')
+      await p.getByRole('button', { name: 'Lock', exact: true }).waitFor()
+    }
+    await unlockPage()
+    await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('seen:')))
+    const bar = p.getByRole('alert').filter({ hasText: 'than this browser saw before' })
+    assert.equal(await bar.count(), 0)
+
+    await db.run('UPDATE records SET meta = ?, rev = rev + 1, seq = seq + 1 WHERE id = ?', old!.meta, id)
+    await bar.getByText('copy of Shop').waitFor()
+    await unlockPage()
+    await bar.waitFor()
+    await bar.getByRole('button', { name: 'This is expected' }).click()
+    await bar.waitFor({ state: 'hidden' })
+    await unlockPage()
+    await p.getByText('Shop').first().waitFor()
+    assert.equal(await bar.count(), 0)
+  } finally {
+    await ui.stop()
+  }
+})

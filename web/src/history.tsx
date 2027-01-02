@@ -8,11 +8,8 @@ import { ago, Button } from './ui.tsx'
 export function History({ id, onRestored }: { id: string; onRestored: () => void }) {
   const [list, setList] = useState<Revision[] | null>(null)
   const load = () => void getVault().api.json<Revision[]>('GET', `/revisions?id=${id}`).then(setList, (e: unknown) => toast(message(e), true))
-  const restore = async (rev: number) => {
-    const ok = await act(async (v) => {
-      await v.api.json('POST', '/revisions/restore', { items: [{ id, rev }] })
-      await v.sync()
-    }, 'Earlier version restored')
+  const restore = async (r: Revision) => {
+    const ok = await act((v) => v.restore([r]), 'Earlier version restored')
     if (ok) onRestored()
   }
   if (!list) return <Button look="quiet" small icon={HistoryIcon} className="-ml-2" onClick={load}>Earlier versions</Button>
@@ -21,7 +18,7 @@ export function History({ id, onRestored }: { id: string; onRestored: () => void
       <h3 className="mb-1 font-semibold">Earlier versions</h3>
       {list.length ? (
         <ul>{list.map((r) => (
-          <li key={r.rev} className="flex items-center gap-3 py-0.5"><span className="min-w-0 flex-1 truncate text-ink2">Saved {ago(r.at)} by {r.by}</span><Button look="quiet" small icon={RotateCcw} onClick={() => void restore(r.rev)}>Restore</Button></li>
+          <li key={r.rev} className="flex items-center gap-3 py-0.5"><span className="min-w-0 flex-1 truncate text-ink2">Saved {ago(r.at)} by {r.by}</span><Button look="quiet" small icon={RotateCcw} onClick={() => void restore(r)}>Restore</Button></li>
         ))}</ul>
       ) : <p className="text-ink2">This is the first version.</p>}
     </section>
