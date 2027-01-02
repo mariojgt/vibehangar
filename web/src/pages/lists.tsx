@@ -1,13 +1,14 @@
-import { ArrowUpRight, FolderSearch, GitCommitHorizontal, Plus } from 'lucide-react'
+import { ArrowUpRight, CalendarSearch, FolderSearch, GitCommitHorizontal, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
 import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
+import { askable, lookedUp, lookUpAll, type LookedUp } from '../../../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
-import { go, useData } from '../store.ts'
+import { act, go, toast, useData } from '../store.ts'
 import { FirstSteps } from '../first.tsx'
 import { Breaks, Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
@@ -156,8 +157,28 @@ export function DomainRows({ list, d }: { list: Rec<Domain>[]; d: Data }) {
 export function DomainsPage() {
   const d = useData()
   const list = [...d.domains].sort((a, b) => (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'))
+  const [busy, setBusy] = useState(false)
+  const [found, setFound] = useState<LookedUp | null>(null)
+  const ask = async () => {
+    setBusy(true)
+    await act(async (v) => {
+      const r = await lookUpAll(v, v.data.domains)
+      setFound(r)
+      toast(lookedUp(r))
+    })
+    setBusy(false)
+  }
   return (
-    <Page title="Domains" actions={<Button look="primary" icon={Plus} onClick={() => create('domain')}>Add domain</Button>}>
+    <Page title="Domains" sub={askable(d).length > 0 && 'The registry of a domain knows when it ends. Looking it up tells the registry that somebody asked about that domain.'}
+      actions={<>{askable(d).length > 0 && <Button icon={CalendarSearch} busy={busy} onClick={() => void ask()}>Look up the dates</Button>}<Button look="primary" icon={Plus} onClick={() => create('domain')}>Add domain</Button></>}>
+      {found && found.warnings.length + found.failed.length > 0 && (
+        <Card title="Worth a look">
+          <ul className="space-y-1.5">
+            {found.warnings.map((w) => <li key={w} className="font-medium text-danger">{w}</li>)}
+            {found.failed.map((f) => <li key={f.name} className="text-ink2">{f.why.includes(f.name) ? f.why : `${f.name}: ${f.why}`}</li>)}
+          </ul>
+        </Card>
+      )}
       <Card flush>{list.length ? <DomainRows list={list} d={d} /> : <Empty title="No domains yet">Add each domain with where you bought it and when it expires, and it shows up on the overview in time.</Empty>}</Card>
     </Page>
   )

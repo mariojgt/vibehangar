@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
 import { PASSWORD } from '../../scripts/demo-data.ts'
-import type { Secret, Service } from '../../shared/model.ts'
+import type { Domain, Secret, Service } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
@@ -252,4 +252,43 @@ test('a key and a signing file can have a last day, and it shows before it is th
   await p.getByRole('button', { name: `Edit ${file.name}` }).waitFor()
   assert.deepEqual(ui.problems.slice(before), [])
   await p.context().close()
+})
+
+test('the end date of a domain comes from its registry, for one and for all', async () => {
+  const before = ui.problems.length
+  const end = (name: string, date: string, status: string[] = []) => ({ ldhName: name, status, events: [{ eventAction: 'expiration', eventDate: `${date}T10:00:00Z` }], nameservers: [{ ldhName: 'ns1.vercel-dns.com' }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Porkbun LLC']]] }] })
+  const asked: string[] = []
+  await p.route('https://pubapi.registry.google/**', (r) => {
+    const name = r.request().url().split('/domain/')[1]!
+    asked.push(name)
+    return r.fulfill({ headers: { 'access-control-allow-origin': '*' }, ...(name === 'lost.dev' ? { json: end(name, '2031-02-03', ['pending delete']) } : name === 'nobody.dev' ? { status: 404, json: {} } : { json: end(name, '2031-05-06') }) })
+  })
+  await open(p, '/domains')
+  await p.getByRole('button', { name: 'Add domain' }).first().click()
+  const form = p.getByRole('dialog', { name: 'Add domain' })
+  const name = form.getByLabel('Domain', { exact: true })
+  await name.fill('firma.de')
+  assert.equal(await form.getByRole('button', { name: 'Look up the date' }).count(), 0, 'its registry does not tell')
+  await name.fill('nobody.dev')
+  await form.getByRole('button', { name: 'Look up the date' }).click()
+  await form.getByText('does not know nobody.dev').waitFor()
+  await name.fill('www.mine.dev')
+  await form.getByText('somebody asked about mine.dev').waitFor()
+  await form.getByRole('button', { name: 'Look up the date' }).click()
+  await form.getByText('mine.dev ends on').waitFor()
+  assert.deepEqual([await form.getByLabel('Expires on').inputValue(), await form.getByLabel('Registrar').inputValue(), await form.getByLabel('DNS').inputValue()], ['2031-05-06', 'Porkbun LLC', 'Vercel'])
+  await form.getByRole('button', { name: 'Add domain' }).click()
+  await form.waitFor({ state: 'hidden' })
+
+  await other.commit([{ put: { kind: 'domain', name: 'lost.dev', appIds: [] } as Domain }])
+  // Every other registry is out of reach here, and each domain says so.
+  await p.route(/^https:\/\/(?!pubapi)[^/]*(rdap|verisign|registry)[^/]*\//, (r) => r.abort())
+  await p.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await p.getByText('lost.dev').waitFor()
+  await p.getByRole('button', { name: 'Look up the dates' }).click()
+  await p.getByText('lost.dev ran out and is about to be deleted').waitFor()
+  await other.sync()
+  assert.equal(other.data.domains.find((x) => x.name === 'lost.dev')!.expiresOn, '2031-02-03')
+  assert.deepEqual(asked.filter((x) => !x.endsWith('.dev')), [])
+  ui.problems.splice(before)
 })

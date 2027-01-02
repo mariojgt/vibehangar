@@ -136,7 +136,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
 - Somebody who is signed in without you knowing: the Security page lists every browser that is signed in and can sign it out, and the log says which kind of browser signed in or tried to. A page that you leave, close or load again signs itself out and forgets your keys, also when the browser keeps it for the Back button
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
-- Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server and the services you can connect
+- Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server, the services you can connect and the registries of domains
 - An easy master password, which is refused when you choose it
 - A master password that somebody else knows, if you turned on the code from your phone
 - Values left on the screen, which hide again after 2 minutes

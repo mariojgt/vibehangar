@@ -12,7 +12,8 @@ import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } f
 import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER } from '../shared/providers.ts'
 import { appLive } from '../shared/live.ts'
-import { appMonthly, costReport, lastWorked, money, since } from '../shared/report.ts'
+import { lookedUp, lookUpAll } from '../shared/registry.ts'
+import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
@@ -61,6 +62,8 @@ const HELP = `Vibehangar ${VERSION}
                                   --path prints only the folder, e.g. cd "$(vibehangar where shop --path)"
   dates [-o dates.ics]            What renews, expires or is due in the next 12 months. With -o, also
                                   as a file for your own calendar. Options: --overwrite
+  domains                         Your domains, where you bought them and when they end
+  domains --now                   Ask their registries first, and save the right dates
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
   backup                          Save an encrypted backup, and remove the ones that are too old
   backup login <url> [folder]     Set that up, with a token from the web app (Settings)
@@ -249,6 +252,23 @@ async function main(argv: string[]): Promise<void> {
       const file = expand(o.output)
       writeSecretFile(file, calendarFile(events), { overwrite: o.overwrite })
       return say(`\nSaved ${file}. Open it with your calendar.`)
+    }
+
+    case 'domains': {
+      const v = await connect()
+      if (o.now) {
+        const r = await lookUpAll(v, v.data.domains)
+        for (const f of r.failed) say(`${f.name}: ${f.why}`)
+        for (const w of r.warnings) say(w)
+        say(`${lookedUp(r)}\n`)
+      }
+      const list = [...v.data.domains].sort((a, b) => (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'))
+      if (!list.length) return say('No domains yet.')
+      for (const d of list) {
+        const days = daysUntil(d.expiresOn)
+        say([d.name, d.expiresOn ? `ends ${d.expiresOn}${days !== null && days < 0 ? ' (over)' : days !== null && days <= 45 ? ` (in ${plural(days, 'day')})` : ''}` : 'no date', d.registrar && `bought at ${d.registrar}`, d.dnsProvider && `DNS at ${d.dnsProvider}`].filter(Boolean).join('  '))
+      }
+      return
     }
 
     case 'sync': {
