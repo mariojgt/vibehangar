@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers'
 import { prepareVault, SCHEMA, type Db, type SqlValue } from '../../server/db.ts'
-import { answer, HSTS, HttpError, json, SECURITY_HEADERS, tooBig, type Reply, type Req } from '../../server/http.ts'
+import { answer, HSTS, HttpError, json, SECURITY_HEADERS, SMALL, tooBig, type Reply, type Req } from '../../server/http.ts'
 import { mailer } from '../../server/mail.ts'
-import { createRegistry, frontStatus, inVault, isName, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
+import { createRegistry, frontStatus, inVault, isName, isNewAddress, isOldAddress, noVault, SIGNUPS, type Signups } from '../../server/registry.ts'
 import { createVaultApp } from '../../server/vault.ts'
 
 /**
@@ -129,7 +129,7 @@ export class VaultObject extends DurableObject<Env> {
       this.db.run('UPDATE about SET schema = ?', SCHEMA)
     }
     const app = createVaultApp(this.db, {
-      setupCode: about.setup_code, vaultName: about.name, maxBytes: Number(this.env.MAX_VAULT_MB || 50) * MB,
+      setupCode: about.setup_code, shared: true, maxBytes: Number(this.env.MAX_VAULT_MB || 50) * MB,
       onDelete: () => this.ctx.waitUntil(this.remove(about.name)),
     })
     if (about.tidied_at < Date.now() - DAY) {
@@ -179,10 +179,18 @@ export class VaultObject extends DurableObject<Env> {
     await this.retry()
   }
 
+  /** Called by the registry, for somebody who signs in with a username. */
+  async ask(method: string, path: string, body: string, ip: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
+    const req: Req = { method, path, query: new URLSearchParams(), ip, header: (name) => headers[name], body: () => Promise.resolve(new TextEncoder().encode(body)) }
+    const r = await (this.open()?.handle(req) ?? answer(() => { throw noVault() }))
+    return { status: r.status, body: String(r.body) }
+  }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
+    const at = inVault(url.pathname)!
     const app = this.open()
-    return toResponse(await (app ? app.handle(toReq(request, url, inVault(url.pathname)!.rest)) : answer(() => { throw noVault() })))
+    const req = toReq(request, url, at.rest)
+    return toResponse(await (app && (!isOldAddress(at.name) || app.knows(req)) ? app.handle(req) : answer(() => { throw noVault() })))
   }
 }
 
@@ -193,14 +201,22 @@ export class RegistryObject extends DurableObject<Env> {
     signups: signups(this.env), newPerDay: Number(this.env.NEW_PER_DAY) || undefined,
     adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), mailsPerDay: Number(this.env.MAILS_PER_DAY) || 95, later: (work) => this.ctx.waitUntil(work),
     make: async (name, setupCode) => {
-      if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That username is taken. Choose another one.')
+      if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'Something is in the way on the server. Try again.')
       if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY)
     },
     drop: (name) => this.env.VAULTS.getByName(name).drop(),
+    ask: async (name, req) => {
+      const headers = Object.fromEntries(['content-type', 'user-agent'].flatMap((h) => (req.header(h) ? [[h, req.header(h)!]] : [])))
+      const r = await this.env.VAULTS.getByName(name).ask(req.method, req.path, new TextDecoder().decode(await req.body(SMALL)), req.ip, headers)
+      return { status: r.status, headers: {}, body: r.body }
+    },
   })
 
   forget(name: string): void {
     this.registry.forget(name)
+  }
+  find(address: string): string | undefined {
+    return this.registry.find(address)
   }
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
@@ -242,6 +258,16 @@ function insecure(request: Request, url: URL): Response {
   return new Response(null, { status: 301, headers: { Location: `https://${url.host}${url.pathname}${url.search}` } })
 }
 
+/** Where the vaults from before are kept. It never changes for an address, so it is asked for once. */
+const places = new Map<string, string>()
+async function placeOf(address: string, env: Env): Promise<string> {
+  if (!isNewAddress(address)) return address
+  const name = places.get(address) ?? (await env.REGISTRY.getByName('registry').find(address))
+  if (!name) throw noVault()
+  places.set(address, name)
+  return name
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.protocol === 'http:' && !LOCAL.test(url.hostname)) return insecure(request, url)
@@ -252,7 +278,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!at.rest) return new Response(null, { status: 308, headers: { Location: `/v/${at.name}/` } })
   if (!at.rest.startsWith('/api/')) return page(request, env, url, at.rest)
   if (!isName(at.name)) throw noVault()
-  return env.VAULTS.getByName(at.name).fetch(request)
+  return env.VAULTS.getByName(await placeOf(at.name, env)).fetch(request)
 }
 
 export default {

@@ -45,8 +45,8 @@ const tryOf = (device: unknown): string[] => (typeof device === 'string' ? [sha(
 export interface VaultOptions {
   /** Made up when missing. */
   setupCode?: string
-  /** Only on a server that holds many vaults. */
-  vaultName?: string
+  /** One of many on this server. */
+  shared?: boolean
   maxBytes?: number
   onDelete?: () => void
 }
@@ -355,7 +355,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'GET /health') return { ok: true }
     if (route === 'GET /status') {
       const v = vault()
-      const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
+      const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.shared && { hosted: { vault: true } }) }
       if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined, second: second.on() || undefined })
       return s
     }
@@ -812,8 +812,18 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return isReply(out) ? out : json(out)
     })
 
+  /** Whether this comes from somebody who is signed in, or from a program with a token of this vault. */
+  const knows = (req: Req): boolean => {
+    try {
+      return !!actorOf(req)
+    } catch (e) {
+      // A token that is turned off is a token all the same, and its program should say so.
+      return e instanceof HttpError && e.status === 403
+    }
+  }
+
   return {
-    handle, setupCode, tidy,
+    handle, knows, setupCode, tidy,
     initialized: () => !!vault(),
   }
 }

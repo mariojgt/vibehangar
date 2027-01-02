@@ -36,8 +36,8 @@ export interface Status {
   passkeys?: true
   /** The password alone is not enough: a browser that is new here needs a code too. */
   second?: true
-  /** Only on a server that holds many vaults: who may create one, or the name of this vault. */
-  hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: string }
+  /** Only on a server that holds many vaults: who may create one, or that this is one of them. */
+  hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: true }
 }
 export interface SessionInfo {
   kind: 'owner' | 'token'

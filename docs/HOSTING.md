@@ -2,17 +2,17 @@
 
 This page is about your own server with Docker. It needs no email address and no email service: people sign in with a username and their master password. To run it on Cloudflare instead, see [Cloudflare](CLOUDFLARE.md).
 
-Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
+Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, a random code, and its own password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
 
 ```mermaid
 flowchart LR
-  ana["Ana's browser and AI tools"] -->|/v/ana/| server
-  ben["Ben's browser and AI tools"] -->|/v/ben/| server
+  ana["Ana's browser and AI tools"] -->|/v/u-7kq…/| server
+  ben["Ben's browser and AI tools"] -->|/v/u-x3m…/| server
   subgraph server["Vibehangar with HOSTED=1"]
-    front["Front page<br/>new vault, open vault"]
+    front["Front page<br/>new account, sign in"]
   end
-  server --> a[("vaults/ana/vault.db<br/>encrypted with Ana's keys")]
-  server --> b[("vaults/ben/vault.db<br/>encrypted with Ben's keys")]
+  server --> a[("vaults/u-7kq…/vault.db<br/>encrypted with Ana's keys")]
+  server --> b[("vaults/u-x3m…/vault.db<br/>encrypted with Ben's keys")]
 ```
 
 ## Start it
@@ -46,8 +46,10 @@ The settings from the README work too. `SETUP_CODE` is ignored, because each vau
 
 ## What it does by itself
 
-- Names that were taken but never set up are freed after a day.
-- One address can create five vaults an hour. Wrong passwords and invitations are slowed down after five tries.
+- Usernames that were taken but never set up are freed after a day.
+- One network address can create five accounts an hour. Wrong passwords and invitations are slowed down after five tries.
+- The sign-in does not say whether a username exists, and only the right password gets the address of the vault.
+- Up to version 0.7.113 the address of a vault was its username. Those vaults get a random address when you update, and stay in the same folder. AI tools that were connected keep working. Everybody else signs in with the username.
 - Databases nobody has used for an hour are closed, so many quiet vaults cost little memory.
 - Owners download their own backup and can delete their vault under **Settings**. Deleting removes its files at once.
 

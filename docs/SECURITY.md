@@ -34,6 +34,7 @@ flowchart TD
 
 - Two random 256-bit keys encrypt everything with AES-256-GCM and a fresh nonce each time.
 - The record id and slot are part of the authentication, so the server cannot swap one value for another record's value. Tokens of connected accounts have a slot of their own, so nobody can dress up a variable as an account to have it sent somewhere.
+- The master password goes through Argon2id together with 16 random bytes that are different for every vault, the salt. So two people with the same password get different keys, and nobody can prepare a list in advance. A username or email address in its place would be weaker, because others know it, and changing it would lock you out.
 - The password, recovery key, each passkey and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
 - **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, all passkeys, the old recovery key and all other sign-ins open nothing.
 - A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check. If it may edit, it can still rename and move variables, and everything it does is in the log and the history. Before it writes over a `.env` file with a value that is saved nowhere, the whole old file is saved in the app, so a wrong folder costs nothing.
@@ -110,7 +111,14 @@ It does not find everything. Files larger than 400 KB, tests and packages are no
 
 ## Several vaults on one server
 
-People sign in with a username and their master password. A username is no secret: others can find out that it is taken and try passwords for it. After five wrong ones from one network address, each further one has to wait longer, up to 15 minutes. Somebody with many addresses gets more tries, so what really counts is the password: easy ones are refused when you choose yours, and one that you use nowhere else cannot come from a list of stolen passwords. With **Code from your phone** even the right password is not enough on a new device. The sign-in needs no email address, so nobody can reset a password by email either.
+People sign in with a username and their master password. Nothing outside says who has an account or where a vault is:
+
+- **The address of a vault is a random code** of 100 bits, such as `/v/u-7kq…/`. It does not contain the username, and nobody can guess it. To an address without a vault the server answers in the same way, whatever it is.
+- **The sign-in gives one answer** for a username that does not exist, a wrong password, a wrong recovery key and a missing code from your phone. Only when everything is right does it say where the vault is. What the browser needs before it can check a password, the salt, is made up for usernames that do not exist, and always the same for each.
+- **Guessing gets slow in three ways.** After five wrong tries for a username from one network address, after 30 for a username from everywhere together, and after 30 from one address for any username, each further one has to wait longer, up to 15 minutes. Somebody who keeps trying can hold up the sign-in with your username in that way. Your own browsers remember the address of your vault and are not held up, and neither are your AI tools.
+- **Signing up is the exception.** It has to say that a username is taken. One network address can ask that 20 times an hour. So do not choose a username that tells something private.
+
+What really counts is still the password: easy ones are refused when you choose yours, and one that you use nowhere else cannot come from a list of stolen passwords. With **Code from your phone** even the right password is not enough on a new device. The sign-in needs no email address, so nobody can reset a password by email either.
 
 There is no server key, such as the `APP_KEY` of Laravel, and it would protect less than what is here. Whoever has such a key can read everything, and it lies on the same server as the data. Here each vault has its own two random keys. They are made in the browser, and the server only gets them wrapped with something that it never sees: the master password, the recovery key, a passkey or a token.
 
@@ -137,7 +145,7 @@ git worktree add ../vibehangar-live <the commit from build.json>
 node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/dist/public <the name of your vault>
 ```
 
-The name of your vault is the part after `/v/` in its address. GitHub does not know it, so its daily check looks at the public pages and at vaults that do not exist. Only you can check what your own vault gets.
+The name of your vault is the part after `/v/` in its address, such as `u-7kq…`. You see it there when you are signed in. GitHub does not know it, so its daily check looks at the public pages and at vaults that do not exist. Only you can check what your own vault gets.
 
 ## What it protects against
 

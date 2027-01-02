@@ -1,7 +1,8 @@
-import { randomBytes, randomInt } from 'node:crypto'
+import { createHmac, randomBytes, randomInt } from 'node:crypto'
 import type { Status } from '../shared/api.ts'
+import { DEFAULT_KDF } from '../shared/crypto.ts'
 import { prepareRegistry, type Db } from './db.ts'
-import { answer, bad, brake, caller, HttpError, json, readJson, sha, type Reply, type Req } from './http.ts'
+import { answer, bad, brake, caller, HttpError, json, limiter, readJson, sha, SMALL, visitor, type Counted, type Reply, type Req } from './http.ts'
 import { codeMail, type SendMail } from './mail.ts'
 import { same, VERSION } from './vault.ts'
 
@@ -17,9 +18,11 @@ export interface RegistryOptions {
   make?: (name: string, setupCode: string) => Promise<void> | void
   /** Deletes a vault that nobody set up. False when someone did, and then it stays. */
   drop: (name: string) => Promise<boolean> | boolean
+  /** Asks a vault something for a visitor, as if they had its address. */
+  ask?: (name: string, req: Req) => Promise<Reply> | Reply
   /** Lets whoever runs the server make invitations from elsewhere, where there is no command line. */
   adminKey?: string
-  /** With this, people sign up and sign in with their email address. Only the live version has it. Elsewhere a vault has a name that its owner chooses. */
+  /** With this, people sign up with their email address. Without it they choose a username. */
   mail?: SendMail
   /** So many emails may be sent in 24 hours. The mail service stops at some number too, and then nobody could sign in. */
   mailsPerDay?: number
@@ -46,10 +49,20 @@ const FOR_SIGNUPS = 0.4
 const FOR_REPEATS = 0.75
 /** These count the emails of everybody, without saying whose they were. */
 const [SIGN_INS, SIGN_UPS] = ['*', '*new']
-/** The address of an account's vault. Nobody can guess it, so a stolen password alone does not say where to use it. */
-const secretName = () => `u-${Array.from(randomBytes(20), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('')}`
+/** 100 random bits. Nobody can guess the address of a vault, or find out whose it is from it. */
+const random = (kind: 'u' | 'k') => `${kind}-${Array.from(randomBytes(20), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('')}`
+/** Under which the vault is kept as well. */
+const isOwnAddress = (name: string) => /^u-[a-z0-9]{20}$/.test(name)
+/** Of a vault that is kept under a username. The list knows which. */
+export const isNewAddress = (name: string) => /^k-[a-z0-9]{20}$/.test(name)
+/** The address from before, which is the username. It only answers somebody who is signed in already, such as an AI tool with its token. To everybody else there is nothing. */
+export const isOldAddress = (name: string) => !isOwnAddress(name) && !isNewAddress(name)
 export const isName = (name: string) => NAME.test(name)
-export const noVault = () => new HttpError(404, 'There is no vault with this name.')
+export const noVault = () => new HttpError(404, 'There is no vault at this address.')
+/** Wrong passwords for one username, whoever tries: from one visitor, and from everywhere. Then from one visitor, for any username. */
+const [PAIR_TRIES, LOGIN_TRIES, VISITOR_TRIES] = [5, 30, 30]
+/** So many usernames that are taken may one visitor try in an hour. */
+const TAKEN_TRIES = 20
 
 /** `/v/ana/api/status` is `/api/status` in the vault "ana". */
 export function inVault(path: string): { name: string; rest: string } | undefined {
@@ -57,12 +70,26 @@ export function inVault(path: string): { name: string; rest: string } | undefine
   return m ? { name: m[1]!, rest: m[2] ?? '' } : undefined
 }
 
+/** The same for a wrong username, password, recovery key, passkey or code, so that it tells a stranger nothing. */
+export const WRONG_LOGIN = 'This does not match. Check the username and the password. If you use a code from your phone, enter it as well.'
+
 /** What the first page of a server with many vaults needs to know. */
 export const frontStatus = (signups: Signups, accounts: boolean): Status => ({ app: 'vibehangar', version: VERSION, initialized: false, hosted: { signups, accounts } })
 
 export function createRegistry(db: Db, o: RegistryOptions) {
   prepareRegistry(db)
   const tries = brake(db)
+  const limit = limiter(db)
+  if (!db.get('SELECT 1 FROM decoy'))
+    db.tx(() => {
+      db.run('INSERT INTO decoy (id, value) VALUES (1, ?)', randomBytes(32).toString('base64url'))
+      // Until now the address of a vault was the username of its owner. Nothing in the vault changes.
+      for (const { name, created_at } of db.all<{ name: string; created_at: number }>('SELECT name, created_at FROM vaults WHERE name NOT IN (SELECT vault FROM accounts)')) {
+        db.run('INSERT INTO accounts (email, vault, created_at) VALUES (?, ?, ?)', name, name, created_at)
+        db.run('INSERT INTO addresses (address, vault) VALUES (?, ?)', random('k'), name)
+      }
+    })
+  const decoy = db.get<{ value: string }>('SELECT value FROM decoy')!.value
   const salt = randomBytes(16).toString('hex')
 
   /** Returns the code for an invitation link. Only its hash is stored. */
@@ -75,7 +102,7 @@ export function createRegistry(db: Db, o: RegistryOptions) {
   /** An account goes away together with its vault, and the address with it. */
   const forget = (name: string) =>
     db.tx(() => {
-      db.run('DELETE FROM accounts WHERE vault = ?', name)
+      for (const t of ['accounts', 'addresses']) db.run(`DELETE FROM ${t} WHERE vault = ?`, name)
       db.run('DELETE FROM vaults WHERE name = ?', name)
     })
 
@@ -114,12 +141,13 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (o.signups === 'open' && o.newPerDay && db.get<{ n: number }>('SELECT COUNT(*) AS n FROM vaults WHERE created_at > ?', now - DAY)!.n >= o.newPerDay) throw new HttpError(429, 'There are no more new accounts today. Try again tomorrow.')
   }
   /** Takes the name, uses up the invitation and makes the vault, or none of it. */
-  async function place(req: Req, name: string, invited: string | null, email?: string) {
+  async function place(req: Req, login: string, invited: string | null) {
+    const name = random('u')
     const setupCode = randomBytes(12).toString('base64url')
     const now = Date.now()
     db.tx(() => {
       db.run('INSERT INTO vaults (name, created_at, setup_code) VALUES (?, ?, ?)', name, now, setupCode)
-      if (email) db.run('INSERT INTO accounts (email, vault, created_at) VALUES (?, ?, ?)', email, name, now)
+      db.run('INSERT INTO accounts (email, vault, created_at) VALUES (?, ?, ?)', login, name, now)
       db.run('INSERT INTO made (who, at) VALUES (?, ?)', caller(req.ip), now)
       if (invited) db.run('UPDATE invites SET uses = uses - 1 WHERE hash = ?', invited)
     })
@@ -142,8 +170,60 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (!NAME.test(name) || RESERVED.has(name)) throw bad('Choose a username of 3 to 30 letters, numbers or dashes.')
     checkPace(req)
     const invited = o.signups === 'invite' ? checkInvite(req, body.invite) : null
-    if (db.get('SELECT 1 FROM vaults WHERE name = ?', name)) throw new HttpError(409, 'That username is taken. Choose another one.')
+    // Signing up cannot hide that a username is taken. But nobody can go through a long list of them.
+    const probes = sha(`taken ${caller(req.ip, 3)}`)
+    const taken = () => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM made WHERE who = ?', probes)!.n
+    if (taken() >= TAKEN_TRIES) throw new HttpError(429, 'Too many tries. Try again in an hour.')
+    if (db.get('SELECT 1 FROM accounts WHERE email = ?', name)) {
+      db.run('INSERT INTO made (who, at) VALUES (?, ?)', probes, Date.now())
+      throw new HttpError(409, 'That username is taken. Choose another one.')
+    }
     return place(req, name, invited)
+  }
+
+  // ---- signing in with a username. The answers never say whether there is such an account, and only the right password gets the address of the vault.
+
+  const loginOf = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 254) : '')
+  // An account with an email address needs the code from the email, so for those there is nothing here.
+  const vaultOf = (login: string) =>
+    login.includes('@') ? undefined : db.get<{ name: string; address: string | null }>('SELECT v.name, d.address FROM accounts a JOIN vaults v ON v.name = a.vault LEFT JOIN addresses d ON d.vault = a.vault WHERE a.email = ?', login)
+  /** Where the vault with this address is kept. */
+  const find = (address: string) => db.get<{ vault: string }>('SELECT vault FROM addresses WHERE address = ?', address)?.vault
+
+  async function inside(name: string, req: Req, method: string, path: string, body = ''): Promise<{ status: number; body: Record<string, unknown> }> {
+    const r = await o.ask!(name, { ...req, method, path, body: () => Promise.resolve(new TextEncoder().encode(body)) })
+    // A fault of ours is not a wrong password.
+    if (r.status >= 500) throw new HttpError(502, 'The server could not answer. Try again in a moment.')
+    return { status: r.status, body: JSON.parse(String(r.body)) as Record<string, unknown> }
+  }
+
+  /** What the browser needs to turn the password into the value it signs in with. Made up, but always the same, when there is no such account. */
+  async function saltOf(req: Req) {
+    const login = loginOf((await readJson(req, SMALL)).login)
+    const at = vaultOf(login)
+    const s = at && (await inside(at.name, req, 'GET', '/api/status')).body
+    return s?.initialized ? { kdf: s.kdf, salt: s.salt } : { kdf: DEFAULT_KDF, salt: createHmac('sha256', decoy).update(login).digest().subarray(0, 16).toString('base64url') }
+  }
+
+  async function signIn(req: Req) {
+    const body = await readJson(req, SMALL)
+    const login = loginOf(body.login)
+    const pair = sha(`login ${login} ${caller(req.ip)}`)
+    const everybody = sha(`login ${login}`)
+    const from = visitor(req.ip, VISITOR_TRIES).map(([who, free]): Counted => [`login ${who}`, free])
+    const counted: Counted[] = [[pair, PAIR_TRIES], [everybody, LOGIN_TRIES], ...from]
+    limit.guard(counted)
+    const at = vaultOf(login)
+    const r = at && (await inside(at.name, req, 'POST', '/api/login', JSON.stringify({ ...body, login: undefined })))
+    // The vault has its own count, for whoever has its address.
+    if (r?.status === 429) throw new HttpError(429, String(r.body.error))
+    if (r?.status !== 200) {
+      limit.failed(counted)
+      throw new HttpError(401, WRONG_LOGIN)
+    }
+    // Not what this visitor got wrong for other usernames: one account of their own must not buy them more tries.
+    limit.passed(pair, everybody)
+    return { ...r.body, path: `/v/${at!.address ?? at!.name}/` }
   }
 
   // ---- accounts. An email address only says where someone's vault is. Opening it still takes the master password.
@@ -228,7 +308,7 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     db.run('DELETE FROM codes WHERE who = ?', who)
     tries.passed(req.ip)
     // The setup code is for someone who left before choosing a password. It does nothing in a vault that has one.
-    return has ? { path: `/v/${has.vault}/`, setupCode: has.setup_code ?? undefined } : place(req, secretName(), row.invite, email)
+    return has ? { path: `/v/${has.vault}/`, setupCode: has.setup_code ?? undefined } : place(req, email, row.invite)
   }
 
   async function admin(req: Req) {
@@ -250,11 +330,13 @@ export function createRegistry(db: Db, o: RegistryOptions) {
       if (route === 'GET /status') return json(frontStatus(o.signups, !!o.mail))
       if (req.method === 'POST') forgetVisitors()
       if (route === 'POST /vaults') return json(await create(req))
+      if (o.ask && route === 'POST /salt') return json(await saltOf(req))
+      if (o.ask && route === 'POST /login') return json(await signIn(req))
       if (o.mail && route === 'POST /code') return json(await sendCode(req))
       if (o.mail && route === 'POST /account') return json(await useCode(req))
       if (route === 'POST /invites') return json(await admin(req))
       throw new HttpError(404, 'Not found.')
     })
 
-  return { handle, invite, forget, tidy }
+  return { handle, invite, forget, tidy, find }
 }

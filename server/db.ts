@@ -103,8 +103,13 @@ const REGISTRY = [
   ...SHARED,
   'CREATE TABLE IF NOT EXISTS vaults (name TEXT PRIMARY KEY, created_at INTEGER NOT NULL, setup_code TEXT) STRICT',
   'CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, uses INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT',
-  // Only used by the live version, where people have an account with their email. Codes and counters hold a hash of the address, never the address of someone without an account.
+  // Who signs in with what: a username, or an email address where the server asks for one. The column is from before there were usernames.
   'CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, vault TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL) STRICT',
+  // Vaults from before version 0.7.114 are kept under the username. Outside they have an address that says nothing.
+  'CREATE TABLE IF NOT EXISTS addresses (address TEXT PRIMARY KEY, vault TEXT NOT NULL UNIQUE) STRICT',
+  // A random value of this server. It opens nothing: it makes the answer for a username that does not exist look like any other.
+  'CREATE TABLE IF NOT EXISTS decoy (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL) STRICT',
+  // Codes and counters hold a hash of the address, never the address of someone without an account.
   'CREATE TABLE IF NOT EXISTS codes (who TEXT PRIMARY KEY, hash TEXT NOT NULL, fresh INTEGER NOT NULL, invite TEXT, tries INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT',
   'CREATE TABLE IF NOT EXISTS mails (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT',
   'CREATE TABLE IF NOT EXISTS made (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT',

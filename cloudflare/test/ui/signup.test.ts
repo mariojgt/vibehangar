@@ -51,7 +51,10 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     // Somebody who signed up with a username, before this server asked for an email address, types that.
     await q.getByLabel('Email or username').fill('ben')
     await q.getByRole('button', { name: 'Continue' }).click()
-    await q.getByText('There is no account with this username.').waitFor()
+    await q.getByLabel('Master password').fill('ben has a long password')
+    await q.getByRole('button', { name: 'Sign in' }).click()
+    await q.getByText('This does not match.').waitFor()
+    await q.getByRole('button', { name: 'Use an email address' }).click()
     await q.getByLabel('Email').fill('Ana@example.com')
     await q.getByRole('button', { name: 'Email me a code' }).click()
     await q.getByText('If ana@example.com has an account here').waitFor()
@@ -65,7 +68,7 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await q.reload()
     await q.getByRole('button', { name: 'Use another account' }).click()
     await q.getByRole('heading', { name: 'Sign in' }).waitFor()
-    assert.deepEqual(ui.problems.filter((x) => !x.includes('404')), [])
+    assert.deepEqual(ui.problems.filter((x) => !x.includes('401')), [])
   } finally {
     await ui.stop()
     await Promise.all([s.stop(), mail.stop()])

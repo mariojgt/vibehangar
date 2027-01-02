@@ -112,7 +112,7 @@ console.log(vault.data.apps.map((app) => app.name))
 | `/backup`, `/backup/records`, `/backup/files/:id`, `/backup/last` | owner, or a token for backups | Encrypted, and put together by the browser or the program |
 | `/tokens`, `/audit`, `/revisions`, `/password`, `/recovery`, `/rekey` | owner | |
 
-A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. On Cloudflare there is also `POST /invites` for the operator. Each vault has the same API under `/v/<name>/api`.
+A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for owners. On Cloudflare there is also `POST /invites` for the operator. Each vault has the same API under `/v/<address>/api`. The address is a random code. `POST /salt` and `POST /login` on the front page sign in with a username: the list of vaults looks up whose vault it is and passes the question on to it, so the browser only learns the address when the vault has said yes.
 
 ## MCP tools
 

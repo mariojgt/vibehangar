@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Page } from 'playwright-core'
-import { createVault } from '../../shared/auth.ts'
+import { PASSWORD } from '../../scripts/demo-data.ts'
+import { codeAt } from '../../server/second.ts'
+import { Api } from '../../shared/api.ts'
+import { createVault, signIn, turnOnSecond } from '../../shared/auth.ts'
 import type { App } from '../../shared/model.ts'
+import { newCodeSecret } from '../../shared/second.ts'
 import { skipOnCloud, startShared } from '../helpers.ts'
 import { open, startUi } from './browser.ts'
 
@@ -126,13 +130,20 @@ test('a shared server: an invitation makes an account with a vault of its own, a
     await p.getByRole('button', { name: 'Finish my account' }).click()
     await p.getByRole('heading', { name: 'Choose your master password' }).waitFor()
     assert.equal(await p.getByLabel('Setup code').count(), 0)
+    // The address is a random code. With it alone there is nothing to do, and the username leads nowhere.
+    const address = p.url().split('#')[0]!
+    assert.match(new URL(address).pathname, /^\/v\/u-[a-z0-9]{20}\/$/)
     const q = await ui.page()
-    await q.goto(`${url}/v/ana-apps/`)
+    await q.goto(address)
     await q.getByRole('heading', { name: 'This account has no password yet' }).waitFor()
-    await q.getByRole('button', { name: 'Back' }).click()
-    await q.getByLabel('Username').fill('nobody-here')
-    await q.getByRole('button', { name: 'Continue' }).click()
-    await q.getByText('There is no account with this username.').waitFor()
+    await q.goto(`${url}/v/ana-apps/`)
+    await q.getByRole('heading', { name: 'There is no vault at this address' }).waitFor()
+    await q.getByRole('button', { name: 'Sign in' }).click()
+    const wrong = q.getByText('This does not match. Check the username and the password.')
+    await q.getByLabel('Username').fill('ana-apps')
+    await q.getByLabel('Master password').fill('a long enough password')
+    await q.getByRole('button', { name: 'Sign in' }).click()
+    await wrong.waitFor()
     await p.getByLabel('Master password').fill('a long enough password')
     await p.getByLabel('Repeat password').fill('a long enough password')
     await p.getByLabel('I accept the terms').check()
@@ -141,15 +152,20 @@ test('a shared server: an invitation makes an account with a vault of its own, a
     await p.getByRole('button', { name: 'Open Vibehangar' }).click()
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
     await open(p, '/connect')
-    await p.getByText(`login ${url}/v/ana-apps`).waitFor()
+    await p.getByText(`login ${address.slice(0, -1)}`).waitFor()
 
     // On another device, with the username. On Cloudflare the public site is at the top, and this is at /login.
     await q.getByLabel('Username').fill(' Ana-Apps ')
-    await q.getByRole('button', { name: 'Continue' }).click()
+    await q.keyboard.press('Enter')
+    await q.getByRole('heading', { name: 'Welcome' }).waitFor()
+    assert.equal(q.url().split('#')[0], address)
+    await open(q, '/connect')
+    await q.getByText(`login ${address.slice(0, -1)}`).waitFor()
+    await q.reload()
     await q.getByRole('heading', { name: 'Sign in as ana-apps' }).waitFor()
     await q.getByLabel('Master password').fill('a long enough password')
     await q.keyboard.press('Enter')
-    await q.getByRole('heading', { name: 'Welcome' }).waitFor()
+    await q.getByRole('navigation').first().waitFor()
     // That browser knows the username from now on, until somebody else wants to sign in.
     await q.goto(front)
     await q.getByText('ana-apps').waitFor()
@@ -163,8 +179,62 @@ test('a shared server: an invitation makes an account with a vault of its own, a
     await p.getByRole('dialog').getByLabel('Master password').fill('a long enough password')
     await p.getByRole('button', { name: 'Delete for good' }).click()
     await p.getByRole('heading', { name: skipOnCloud ? 'Every app you' : 'Sign in' }).waitFor()
-    assert.equal((await fetch(`${url}/v/ana-apps/api/status`)).status, 404)
-    assert.deepEqual(ui.problems.filter((x) => !x.includes('404')), [])
+    assert.equal((await fetch(`${address}api/status`)).status, 404)
+    assert.deepEqual(ui.problems.filter((x) => !/40[14]/.test(x)), [])
+  } finally {
+    await ui.stop()
+    await stop()
+  }
+})
+
+test('signing in with a username: the code from a phone, the recovery key, and a browser that knows the address from before', async () => {
+  const ui = await startUi()
+  const { url, invite, stop } = await startShared()
+  try {
+    const front = skipOnCloud ? `${url}/login` : url
+    const made = await new Api(url).json<{ path: string; setupCode: string }>('POST', '/vaults', { name: 'ana', invite: await invite() })
+    const { vault, recoveryKey } = await createVault(url + made.path.slice(0, -1), made.setupCode, PASSWORD)
+    const secret = newCodeSecret()
+    const step = Math.floor(Date.now() / 30000)
+    await turnOnSecond(vault, PASSWORD, secret, { code: codeAt(secret, step) })
+
+    const p = await ui.page()
+    await p.goto(front)
+    // As the version before left it, when the address was the username.
+    await p.evaluate(() => {
+      localStorage.setItem('account', JSON.stringify({ login: 'ana', path: '/v/ana/' }))
+      localStorage.setItem('seen:/v/ana', 'kept')
+    })
+    await p.reload()
+    await p.getByRole('heading', { name: 'Sign in' }).waitFor()
+    assert.equal(await p.getByLabel('Username').inputValue(), 'ana')
+    await p.getByLabel('Master password').fill(PASSWORD)
+    await p.getByRole('button', { name: 'Sign in' }).click()
+    await p.getByText('If you use a code from your phone, enter it as well.').waitFor()
+    await p.getByLabel('Code from your authenticator app').fill(codeAt(secret, step + 1))
+    await p.getByRole('button', { name: 'Sign in' }).click()
+    await p.getByRole('heading', { name: 'Welcome' }).waitFor()
+    assert.deepEqual(await p.evaluate(() => [localStorage.getItem('seen:/v/ana'), JSON.parse(localStorage.getItem('account')!).path]), [null, made.path])
+    // This browser is known now, so the next time the password is enough.
+    await p.reload()
+    await p.getByRole('heading', { name: 'Sign in as ana' }).waitFor()
+    assert.equal(await p.getByLabel('Code from your authenticator app').count(), 0)
+    await p.getByLabel('Master password').fill(PASSWORD)
+    await p.keyboard.press('Enter')
+    await p.getByRole('heading', { name: 'Welcome' }).waitFor()
+
+    const q = await ui.page()
+    await q.goto(front)
+    await q.getByRole('button', { name: 'I forgot my password' }).click()
+    await q.getByLabel('Username').fill('ana')
+    await q.getByLabel('Recovery key').fill(recoveryKey)
+    await q.getByRole('button', { name: 'Continue' }).click()
+    await q.getByLabel('New master password').fill('another long password')
+    await q.getByRole('button', { name: 'Save and open' }).click()
+    await q.getByRole('heading', { name: 'Welcome' }).waitFor()
+    assert.equal(new URL(q.url()).pathname, made.path)
+    assert.ok((await signIn(url, 'ana', { password: 'another long password' })).vault)
+    assert.deepEqual(ui.problems.filter((x) => !x.includes('401')), [])
   } finally {
     await ui.stop()
     await stop()

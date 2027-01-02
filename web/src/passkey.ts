@@ -12,12 +12,12 @@ import { BASE, HERE, isOwnCopy } from './store.ts'
 /** Browsers do not allow passkeys on an address that is only numbers. */
 export const canUsePasskeys = (): boolean => 'PublicKeyCredential' in window && !/^[\d.]+$|:/.test(location.hostname)
 
-const MINE = `passkey ${HERE || '/'}`
+const MINE = () => `passkey ${HERE || '/'}`
 /** The passkey of this browser, so that it does not have to ask which one. */
 export const passkeyHere = {
-  get: () => localStorage.getItem(MINE),
-  set: (id: string) => localStorage.setItem(MINE, id),
-  clear: () => localStorage.removeItem(MINE),
+  get: () => localStorage.getItem(MINE()),
+  set: (id: string) => localStorage.setItem(MINE(), id),
+  clear: () => localStorage.removeItem(MINE()),
 }
 
 const url64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -30,9 +30,9 @@ const secretOf = (c: PublicKeyCredential): Bytes | undefined => {
 const NO = 'This device or browser cannot open an encrypted vault with a passkey. Try another browser, or keep using your password.'
 
 /** Browsers say the same for "cancelled", "took too long" and "no passkey here". */
-const plain = (e: unknown): Error => (e instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(e.name) ? new Error('The passkey was not used. Try again, or use your password.') : e instanceof DOMException && e.name === 'InvalidStateError' ? new Error('This device already has a passkey for this vault.') : e instanceof Error ? e : new Error(String(e)))
+export const plain = (e: unknown): Error => (e instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(e.name) ? new Error('The passkey was not used. Try again, or use your password.') : e instanceof DOMException && e.name === 'InvalidStateError' ? new Error('This device already has a passkey for this vault.') : e instanceof Error ? e : new Error(String(e)))
 
-async function ask(id?: string): Promise<{ id: string; secret: Bytes }> {
+export async function askPasskey(id?: string): Promise<{ id: string; secret: Bytes }> {
   const c = (await navigator.credentials.get({
     publicKey: { challenge: randomBytes(32), userVerification: 'required', allowCredentials: id ? [{ type: 'public-key', id: raw(id) }] : [], extensions: extensions() },
   })) as PublicKeyCredential | null
@@ -43,7 +43,7 @@ async function ask(id?: string): Promise<{ id: string; secret: Bytes }> {
 
 export async function openWithPasskey(): Promise<Vault> {
   const here = passkeyHere.get()
-  const { id, secret } = await ask(here ?? undefined).catch((e: unknown) => Promise.reject(plain(e)))
+  const { id, secret } = await askPasskey(here ?? undefined).catch((e: unknown) => Promise.reject(plain(e)))
   try {
     const v = await unlockWithPasskey(BASE, id, secret)
     passkeyHere.set(id)
@@ -79,7 +79,7 @@ export async function makePasskey(vault: Vault, password: string, name: string, 
       waiting = url64(c.rawId)
       secret = secretOf(c)
     }
-    secret ??= (await ask(waiting)).secret
+    secret ??= (await askPasskey(waiting)).secret
   } catch (e) {
     throw waiting && e instanceof DOMException ? new Error('Almost done. Press the button once more and confirm again.') : plain(e)
   }

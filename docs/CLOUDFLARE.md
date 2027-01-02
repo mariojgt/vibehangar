@@ -70,7 +70,7 @@ Without this, people sign up with a username, and no email is sent. With it, the
    ```
 4. Change the terms and the privacy policy in `shared/legal.ts`. They say that you do not ask for an email address. Then you do, and Resend gets it to deliver the codes.
 
-From then on the sign-in page asks for an email address. Accounts with a username keep working: people type it in the same field. To go back, run `npx wrangler secret delete RESEND_API_KEY`.
+From then on the sign-in page asks for an email address. Accounts with a username keep working: people type it in the same field and then their password. To go back, run `npx wrangler secret delete RESEND_API_KEY`.
 
 How it works:
 

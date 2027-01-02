@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Api, type AuditCount, type Status } from '../../shared/api.ts'
-import { createToken, createVault, passwordProof, unlock } from '../../shared/auth.ts'
+import { createToken, createVault, passwordProof, signIn, unlock } from '../../shared/auth.ts'
 import { makeBackup, restoreBackup } from '../../shared/backup.ts'
 import { HELP } from '../../shared/help.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
@@ -17,6 +17,7 @@ import { checkSite } from '../../scripts/check-site.ts'
 import { addDemoData } from '../../scripts/demo-data.ts'
 import { addDemoLive } from '../../scripts/demo-live.ts'
 import { startServer } from '../../test/helpers.ts'
+import { guessingGetsSlow, oldVaultsMove, strangersLearnNothing } from '../../test/addresses.ts'
 import { ADMIN_KEY, startCloud } from './server.ts'
 
 type Cloud = Awaited<ReturnType<typeof startCloud>>
@@ -25,6 +26,8 @@ const open = async (c: Cloud, name: string, password: string, invite?: string) =
   const made = await create(c, name, invite)
   return (await createVault(`${c.url}${made.path.replace(/\/$/, '')}`, made.setupCode, password)).vault
 }
+/** The address of a vault, which is also the name of its object. */
+const addressOf = (x: Vault | { path: string }) => ('path' in x ? x.path : `${x.api.base}/`).split('/v/')[1]!.slice(0, -1)
 const app = (name: string): App => ({ kind: 'app', name, slug: name.toLowerCase(), status: 'live' })
 const invite = (c: Cloud, key: string, body: object = {}) =>
   fetch(`${c.url}/api/invites`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) })
@@ -38,13 +41,13 @@ test('two people on one server cannot reach each other', async () => {
     await ana.create(app('Secret plan'))
     await ben.create(app('Shop'))
     assert.deepEqual(ben.data.apps.map((a) => a.name), ['Shop'])
-    await assert.rejects(new Api(`${c.url}/v/ana`, ben.api.auth).json('GET', '/records?since=0'), /Locked/)
-    await assert.rejects(unlock(`${c.url}/v/ana`, 'ben has a long password'), /Wrong password/)
+    await assert.rejects(new Api(ana.api.base, ben.api.auth).json('GET', '/records?since=0'), /Locked/)
+    await assert.rejects(unlock(ana.api.base, 'ben has a long password'), /Wrong password/)
     const token = await createToken(ben, 'CLI', { write: true, secrets: 'use' }, null)
-    assert.equal((await Vault.fromToken(`${c.url}/v/ben-2`, token)).data.apps.length, 1)
-    await assert.rejects(Vault.fromToken(`${c.url}/v/ana`, token), /not valid/)
-    const s = await new Api(`${c.url}/v/ana`).json<Status>('GET', '/status')
-    assert.deepEqual([s.initialized, s.hosted], [true, { vault: 'ana' }])
+    assert.equal((await Vault.fromToken(ben.api.base, token)).data.apps.length, 1)
+    await assert.rejects(Vault.fromToken(ana.api.base, token), /not valid/)
+    const s = await new Api(ana.api.base).json<Status>('GET', '/status')
+    assert.deepEqual([s.initialized, s.hosted], [true, { vault: true }])
   } finally {
     await c.stop()
   }
@@ -74,15 +77,16 @@ test('a vault keeps working after it slept: sessions, tokens, guesses and the se
   const c = await startCloud({ SIGNUPS: 'open' })
   try {
     const made = await create(c, 'ana')
-    await c.sleep('ana')
-    const { vault } = await createVault(`${c.url}/v/ana`, made.setupCode, 'ana has a long password')
+    const name = addressOf(made)
+    await c.sleep(name)
+    const { vault } = await createVault(`${c.url}/v/${name}`, made.setupCode, 'ana has a long password')
     await vault.create(app('Shop'))
-    await c.sleep('ana')
+    await c.sleep(name)
     await vault.create(app('Blog'))
     assert.equal(vault.data.apps.length, 2)
-    const guess = () => fetch(`${c.url}/v/ana/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'password', auth: 'A'.repeat(43) }) })
+    const guess = () => fetch(`${vault.api.base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'password', auth: 'A'.repeat(43) }) })
     for (let i = 0; i < 5; i++) assert.equal((await guess()).status, 401)
-    await c.sleep('ana')
+    await c.sleep(name)
     assert.equal((await guess()).status, 429, 'waiting for it to sleep does not give new tries')
   } finally {
     await c.stop()
@@ -108,10 +112,11 @@ test('a vault moves from a computer of your own to Cloudflare and back, with eve
     assert.ok(before.values.length > 15 && before.files.length > 1)
 
     const made = await create(c, 'ana')
-    await restoreBackup(`${c.url}/v/ana`, made.setupCode, (await makeBackup(mine.api)).join(''))
-    const live = await unlock(`${c.url}/v/ana`, password)
+    const at = `${c.url}/v/${addressOf(made)}`
+    await restoreBackup(at, made.setupCode, (await makeBackup(mine.api)).join(''))
+    const live = await unlock(at, password)
     assert.deepEqual(await inside(live), before)
-    await assert.rejects(Vault.fromToken(`${c.url}/v/ana`, token), /turned off/, 'AI tools wait until somebody turns them on')
+    await assert.rejects(Vault.fromToken(at, token), /turned off/, 'AI tools wait until somebody turns them on')
 
     // And back, with what was changed there.
     await live.create(app('New one'))
@@ -131,18 +136,19 @@ test('files longer than one row arrive complete, and a backup moves them to anot
     const big = new Uint8Array(21 * 1024 * 1024).map((_, i) => (i * 7919) >> 5)
     const id = await ana.uploadFile({ appId, name: 'video.bin' }, big)
     await ana.uploadFile({ appId, name: 'small.txt' }, utf8('fits'))
-    assert.equal(((await c.sql('VaultObject', 'ana', 'SELECT COUNT(*) AS n FROM blob_parts'))[0] as { n: number }).n, 5)
+    assert.equal(((await c.sql('VaultObject', addressOf(ana), 'SELECT COUNT(*) AS n FROM blob_parts'))[0] as { n: number }).n, 5)
     assert.ok(Buffer.from(await ana.downloadFile(id)).equals(big))
 
     const file = (await makeBackup(ana.api)).join('')
     const made = await create(c, 'ana-2')
-    await restoreBackup(`${c.url}/v/ana-2`, made.setupCode, file)
-    const again = await unlock(`${c.url}/v/ana-2`, 'ana has a long password')
+    const second = `${c.url}/v/${addressOf(made)}`
+    await restoreBackup(second, made.setupCode, file)
+    const again = await unlock(second, 'ana has a long password')
     assert.ok(Buffer.from(await again.downloadFile(id)).equals(big))
 
     await ana.commit([{ remove: id }])
     await ana.api.json('DELETE', '/revisions')
-    assert.deepEqual(await c.sql('VaultObject', 'ana', 'SELECT id FROM blob_parts'), [], 'no part of a deleted file stays')
+    assert.deepEqual(await c.sql('VaultObject', addressOf(ana), 'SELECT id FROM blob_parts'), [], 'no part of a deleted file stays')
   } finally {
     await c.stop()
   }
@@ -159,8 +165,8 @@ test('a vault has a size limit, can be deleted by its owner, and its name is fre
     await assert.rejects(ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, 'wrong password here') }), /not right/)
     await ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, 'ana has a long password') })
     await new Promise((r) => setTimeout(r, 300))
-    await assert.rejects(new Api(`${c.url}/v/ana`).json('GET', '/status'), /no vault/)
-    assert.deepEqual(await c.sql('VaultObject', 'ana', "SELECT name FROM sqlite_master WHERE name IN ('vault', 'records', 'blobs', 'about')"), [], 'nothing of it is left')
+    await assert.rejects(new Api(ana.api.base).json('GET', '/status'), /no vault/)
+    assert.deepEqual(await c.sql('VaultObject', addressOf(ana), "SELECT name FROM sqlite_master WHERE name IN ('vault', 'records', 'blobs', 'about')"), [], 'nothing of it is left')
     assert.equal((await open(c, 'ana', 'someone else entirely')).data.apps.length, 0)
   } finally {
     await c.stop()
@@ -172,19 +178,20 @@ test('a deleted vault leaves the list, also when the list does not answer at fir
   try {
     const password = 'ana has a long password'
     const listed = async () => (await c.sql('RegistryObject', 'registry', 'SELECT name FROM vaults')).length
-    const left = async () => (await c.sql('VaultObject', 'ana', "SELECT name FROM sqlite_master WHERE name = 'about'")).length
     const ana = await open(c, 'ana', password)
+    const left = async () => (await c.sql('VaultObject', addressOf(ana), "SELECT name FROM sqlite_master WHERE name = 'about'")).length
     await c.sql('RegistryObject', 'registry', 'ALTER TABLE accounts RENAME TO away')
     await ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, password) })
     await new Promise((r) => setTimeout(r, 300))
     assert.deepEqual([await listed(), await left()], [1, 0], 'the data is gone at once, and the name is not free yet')
-    const object = (await c.worker.getEnv()).VAULTS.getByName('ana') as { retry(): Promise<void> }
+    const object = (await c.worker.getEnv()).VAULTS.getByName(addressOf(ana)) as { retry(): Promise<void>; make(name: string, code: string): Promise<boolean> }
     await assert.rejects(object.retry())
     await c.sql('RegistryObject', 'registry', 'ALTER TABLE away RENAME TO accounts')
     await object.retry()
     assert.equal(await listed(), 0)
-    // A late try does nothing to whoever has the name now.
+    // A late try does nothing to whoever has the username now, or to a vault that is kept in the same place.
     await open(c, 'ana', 'someone else entirely')
+    await object.make(addressOf(ana), 'x')
     await object.retry()
     assert.deepEqual([await listed(), await left()], [1, 1])
   } finally {
@@ -197,7 +204,7 @@ test('a token that reads in a loop cannot fill a vault', async () => {
   try {
     const ana = await open(c, 'ana', 'ana has a long password')
     const ids = await ana.commit(Array.from({ length: 500 }, (_, i) => ({ put: { kind: 'secret', appId: 'a', environmentId: 'e', key: `K_${i}`, order: 0, changedAt: 1 }, secret: 'made-up' })))
-    const reader = await Vault.fromToken(`${c.url}/v/ana`, await createToken(ana, 'reader', { write: false, secrets: 'use' }, null))
+    const reader = await Vault.fromToken(ana.api.base, await createToken(ana, 'reader', { write: false, secrets: 'use' }, null))
     for (let i = 0; i < 50; i++) await Promise.all(Array.from({ length: 20 }, () => reader.api.json('POST', '/secrets/read', { ids })))
     await ana.create(app('Still room'))
     const counts = await ana.api.json<AuditCount[]>('GET', '/audit/counts')
@@ -210,16 +217,17 @@ test('a token that reads in a loop cannot fill a vault', async () => {
 test('names that were never set up are freed after a day, and set up ones stay', async () => {
   const c = await startCloud({ SIGNUPS: 'open' })
   try {
-    await open(c, 'ben', 'ben has a long password')
-    await create(c, 'never-used')
-    await create(c, 'from-today')
-    await c.sql('RegistryObject', 'registry', "UPDATE vaults SET created_at = created_at - ? WHERE name <> 'from-today'", 2 * DAY)
-    await c.sql('VaultObject', 'ben', 'UPDATE about SET tidied_at = 0')
+    const ben = await open(c, 'ben', 'ben has a long password')
+    const never = await create(c, 'never-used')
+    const today = addressOf(await create(c, 'from-today'))
+    await c.sql('RegistryObject', 'registry', 'UPDATE vaults SET created_at = created_at - ? WHERE name <> ?', 2 * DAY, today)
+    await c.sql('VaultObject', addressOf(ben), 'UPDATE about SET tidied_at = 0')
     const registry = (await c.worker.getEnv()).REGISTRY.getByName('registry') as { tidy(): Promise<number> }
     assert.ok((await registry.tidy()) > Date.now() + DAY / 2, 'looks again when the next one is due')
-    assert.deepEqual((await c.sql('RegistryObject', 'registry', 'SELECT name FROM vaults ORDER BY name')).map((r) => (r as { name: string }).name), ['ben', 'from-today'])
-    await assert.rejects(new Api(`${c.url}/v/never-used`).json('GET', '/status'), /no vault/)
-    assert.equal((await unlock(`${c.url}/v/ben`, 'ben has a long password')).data.apps.length, 0)
+    assert.deepEqual((await c.sql('RegistryObject', 'registry', 'SELECT name FROM vaults ORDER BY name')).map((r) => (r as { name: string }).name), [addressOf(ben), today].sort())
+    await assert.rejects(new Api(`${c.url}/v/${addressOf(never)}`).json('GET', '/status'), /no vault/)
+    await create(c, 'never-used')
+    assert.equal((await unlock(ben.api.base, 'ben has a long password')).data.apps.length, 0)
   } finally {
     await c.stop()
   }
@@ -229,7 +237,7 @@ test('asking for a vault that does not exist leaves nothing behind, and odd addr
   const c = await startCloud({ SIGNUPS: 'closed' })
   try {
     await assert.rejects(create(c, 'ana'), /does not take new vaults/)
-    await assert.rejects(new Api(`${c.url}/v/nobody`).json('GET', '/status'), /no vault with this name/)
+    await assert.rejects(new Api(`${c.url}/v/nobody`).json('GET', '/status'), /no vault at this address/)
     await assert.rejects(new Api(`${c.url}/v/..%2f..%2fana`).json('GET', '/status'), /no vault/)
     assert.deepEqual(await c.sql('VaultObject', 'nobody', "SELECT name FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\'"), [])
     const r = await fetch(`${c.url}/v/ana`, { redirect: 'manual' })
@@ -376,6 +384,47 @@ test('every kind of answer carries the safety headers, and scripts come straight
     }
     assert.match((await fetch(c.url + script)).headers.get('cache-control')!, /immutable/)
     assert.equal((await fetch(`${c.url}/v/ana/`, { method: 'POST' })).status, 405)
+  } finally {
+    await c.stop()
+  }
+})
+
+test('a stranger cannot find out who has an account, or where the vault is', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  await strangersLearnNothing(c.url).finally(c.stop)
+})
+
+test('guessing passwords for a username gets slow', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  await guessingGetsSlow(c.url).finally(c.stop)
+})
+
+test('a vault whose address was the username gets another address, and nothing in it changes', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  const list = (query: string, ...args: (string | number)[]) => c.sql('RegistryObject', 'registry', query, ...args)
+  const addressOf = async (login: string) => ((await list('SELECT d.address FROM addresses d JOIN accounts a ON a.vault = d.vault WHERE a.email = ?', login))[0] as { address: string } | undefined)?.address
+  try {
+    // As the version before left it.
+    await create(c, 'somebody')
+    await ((await c.worker.getEnv()).VAULTS.getByName('ana') as { make(name: string, code: string): Promise<boolean> }).make('ana', 'the-setup-code')
+    await list("INSERT INTO vaults (name, created_at, setup_code) VALUES ('ana', ?, 'the-setup-code')", Date.now())
+    await list('DELETE FROM decoy')
+    await c.sleepList()
+    await assert.rejects(create(c, 'ana'), /taken/)
+    await oldVaultsMove(c.url, 'the-setup-code', addressOf)
+    assert.equal(((await list('SELECT COUNT(*) AS n FROM addresses'))[0] as { n: number }).n, 1, 'the others stay where they are')
+    const was = await addressOf('ana')
+    await c.sleepList()
+    await assert.rejects(create(c, 'ana'), /taken/)
+    assert.equal(await addressOf('ana'), was)
+
+    // Deleting it frees the username and its address.
+    const ana = (await signIn(c.url, 'ana', { password: 'ana has a long password' })).vault
+    await ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, 'ana has a long password') })
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(await addressOf('ana'), undefined)
+    for (const at of [`${c.url}/v/ana`, ana.api.base]) await assert.rejects(new Api(at).json('GET', '/status'), /no vault/)
+    assert.match((await create(c, 'ana')).path, /^\/v\/u-/)
   } finally {
     await c.stop()
   }
