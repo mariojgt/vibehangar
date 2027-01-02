@@ -6,7 +6,7 @@ import { isDead } from '../../../shared/alive.ts'
 import { safeUrl, type App, type Data, type Environment, type Rec, type Secret } from '../../../shared/model.ts'
 import { variables } from '../../../shared/lookup.ts'
 import { readVariables, renderDotenv } from '../../../shared/ops.ts'
-import { PROVIDER } from '../../../shared/providers.ts'
+import { otherHost, PROVIDER } from '../../../shared/providers.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { edit } from '../editor.tsx'
 import { ReplaceButton } from '../replace.tsx'
@@ -165,7 +165,7 @@ export function KeysPage() {
           {show('logins', logins.length) && <Card title="Logins" flush><ul>{logins.map(({ s, apps }) => (
             <Row key={s.id} icon={<ProviderIcon id={s.provider} size={30} />} title={s.name} sub={[s.account, apps.map((a) => a.name).join(', ')].filter(Boolean).join(', used by ')}>
               <Button small look="quiet" icon={Copy} aria-label={`Copy login of ${s.name}`} onClick={() => void copy(s.account!, 'Login copied')}>Copy</Button>
-              {safeUrl(s.dashboardUrl) && <a href={safeUrl(s.dashboardUrl)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.9rem] font-medium text-ink2 transition-colors hover:bg-ink/6 hover:text-ink">Sign in<span className="sr-only"> to {s.name}</span><ArrowUpRight size={15} /></a>}
+              {safeUrl(s.dashboardUrl) && <a href={safeUrl(s.dashboardUrl)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.9rem] font-medium text-ink2 transition-colors hover:bg-ink/6 hover:text-ink">Sign in{otherHost(s.dashboardUrl, s.provider) && <span className="min-w-0 [overflow-wrap:anywhere]">at {otherHost(s.dashboardUrl, s.provider)}</span>}<span className="sr-only"> to {s.name}</span><ArrowUpRight size={15} /></a>}
               <Button small look="quiet" aria-label={`Edit ${s.name}`} onClick={() => edit(s.id)}>Edit</Button>
             </Row>
           ))}</ul></Card>}

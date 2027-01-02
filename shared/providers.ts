@@ -1,4 +1,4 @@
-import type { Category } from './model.ts'
+import { safeUrl, type Category } from './model.ts'
 
 export interface Provider {
   id: string
@@ -519,4 +519,16 @@ export function providerOfServer(s: { name: string; runs?: string }): Provider |
     }
   }
   return undefined
+}
+
+/** `amazon.com` of `console.aws.amazon.com`, and `shop.co.uk` of `www.shop.co.uk`. */
+const siteOf = (host: string): string => host.split('.').slice(/\.(com?|net|org|gov|ac)\.[a-z]{2}$/.test(host) ? -3 : -2).join('.')
+/**
+ * Where a saved link leads, when that is not the service it is named after. People sign in there, and an AI tool or
+ * somebody else may have written it, so it has to be seen. It can well be right, as with a server of your own.
+ */
+export function otherHost(url: string | undefined, provider: string | undefined): string | undefined {
+  const at = URL.parse(safeUrl(url) ?? '')?.hostname
+  const own = URL.parse(PROVIDER.get(provider ?? '')?.dashboard ?? '')?.hostname
+  return !at || (own && (at === siteOf(own) || at.endsWith(`.${siteOf(own)}`))) ? undefined : at
 }

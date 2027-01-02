@@ -2,7 +2,7 @@ import { ArrowUpRight, ExternalLink, KeyRound, Pencil } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { byType } from '../../../shared/find.ts'
 import { CATEGORY_LABEL, safeUrl } from '../../../shared/model.ts'
-import { findProvider, keyPage, PROVIDER } from '../../../shared/providers.ts'
+import { findProvider, keyPage, otherHost, PROVIDER } from '../../../shared/providers.ts'
 import { daysUntil, money } from '../../../shared/report.ts'
 import { edit } from '../editor.tsx'
 import { AppIcon, brandHex, brandVar, ProviderIcon } from '../icons.tsx'
@@ -43,7 +43,7 @@ export function ServicePage({ id }: { id: string }) {
             <p className="mt-1 text-ink2">{s.purpose || (provider && provider.name !== s.name ? provider.name : CATEGORY_LABEL[s.category])}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {dashboard && <LinkButton href={dashboard} icon={ExternalLink}>Open dashboard</LinkButton>}
+            {dashboard && <LinkButton href={dashboard} icon={ExternalLink}>{`Open ${otherHost(s.dashboardUrl, s.provider) ?? 'dashboard'}`}</LinkButton>}
             {makeKey && makeKey !== dashboard && <LinkButton href={makeKey} icon={KeyRound}>Get a key</LinkButton>}
             <Button icon={Pencil} onClick={() => edit(s.id)}>Edit</Button>
           </div>

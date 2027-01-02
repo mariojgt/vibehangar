@@ -2,7 +2,9 @@
  * Checks that a live Vibehangar serves exactly the files that a copy of the code builds to, and sends nothing else along.
  * GitHub does this every day for vibehangar.com. docs/SECURITY.md says how to do it yourself.
  *
- *   node scripts/check-site.ts https://vibehangar.com [the folder cloudflare/dist/public of the commit that the site runs]
+ *   node scripts/check-site.ts https://vibehangar.com [the folder cloudflare/dist/public of the commit that the site runs] [names of vaults]
+ *
+ * With the name of your vault, the part after /v/ in its address, it also looks at what that one gets.
  *
  * It uses nothing but Node, so that this newest checker can look at a site that runs an older commit.
  */
@@ -39,7 +41,7 @@ function wanted(rules: string): (path: string) => Map<string, string> {
 const some = (n: number) => Array.from({ length: n }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[randomInt(32)]).join('')
 
 /** Every difference between the site and the files in the folder. */
-export async function checkSite(site: string, folder = join(import.meta.dirname, '../cloudflare/dist/public')): Promise<{ problems: string[]; files: number }> {
+export async function checkSite(site: string, folder = join(import.meta.dirname, '../cloudflare/dist/public'), vaults: string[] = []): Promise<{ problems: string[]; files: number }> {
   const problems: string[] = []
   const own = (name: string) => readFileSync(join(folder, name))
   const get = (path: string) => fetch(new URL(path, site), { redirect: 'manual', signal: AbortSignal.timeout(30000) })
@@ -64,7 +66,11 @@ export async function checkSite(site: string, folder = join(import.meta.dirname,
   const jobs = files.map((f) => () => same(f === 'index.html' ? '/' : `/${f.replace(/\.html$/, '')}`, own(f), f))
   // A vault has an address of its own, and there the same page finds its scripts at the top of the site. Which vaults are asked for is different every time.
   const inVault = Buffer.from(own('login.html').toString().replaceAll('"./assets/', '"/assets/'))
-  for (const name of ['nobody', some(8), `u-${some(20)}`, `u-${some(20)}`]) jobs.push(() => same(`/v/${name}/`, inVault, 'login.html'))
+  for (const name of ['nobody', some(8), `u-${some(20)}`, `u-${some(20)}`, ...vaults]) {
+    jobs.push(() => same(`/v/${name}/`, inVault, 'login.html'))
+    // Older pages told people to get the program from there.
+    jobs.push(() => same(`/v/${name}/cli.mjs`, own('cli.mjs'), 'cli.mjs'))
+  }
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let job = jobs.pop(); job; job = jobs.pop()) await job()
   }))
@@ -73,7 +79,7 @@ export async function checkSite(site: string, folder = join(import.meta.dirname,
 
 if (import.meta.main) {
   const site = process.argv[2] ?? 'https://vibehangar.com'
-  const { problems, files } = await checkSite(site, process.argv[3])
+  const { problems, files } = await checkSite(site, process.argv[3], process.argv.slice(4))
   for (const p of problems) console.error(`DIFFERENT  ${p}`)
   if (problems.length) process.exit(1)
   console.log(`${site} serves exactly this code: ${files} files are the same, and so is what is sent with them.`)

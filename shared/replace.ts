@@ -2,7 +2,7 @@ import { byType } from './find.ts'
 import { actionsPage, liveRows, settingsPage } from './live.ts'
 import { variablesOf } from './lookup.ts'
 import type { App, Data, Environment, LinkProvider, Rec, Secret } from './model.ts'
-import { keyPage, PROVIDER, providerForKey, type Provider } from './providers.ts'
+import { keyPage, otherHost, PROVIDER, providerForKey, type Provider } from './providers.ts'
 import type { Vault } from './vault.ts'
 
 /** Replacing a key: where it is used, a new value everywhere at once, and what is left to do in other places. Names only, apart from the new value. */
@@ -36,10 +36,11 @@ export function valuesOf(d: Data, s: Rec<Secret>): { id: string; envs: Rec<Envir
 }
 
 /** Who issues this key. */
-export function issuerOf(d: Data, s: Secret): { provider?: Provider; name?: string; url?: string } {
+export function issuerOf(d: Data, s: Secret): { provider?: Provider; name?: string; url?: string; /** Where the link leads, when that is not the service. */ at?: string } {
   const service = d.services.find((x) => x.id === s.serviceId)
   const provider = (service && PROVIDER.get(service.provider)) ?? providerForKey(s.key)
-  return { provider, name: service?.name ?? provider?.name, url: keyPage(provider) ?? service?.dashboardUrl }
+  const page = keyPage(provider)
+  return { provider, name: service?.name ?? provider?.name, url: page ?? service?.dashboardUrl, at: page ? undefined : otherHost(service?.dashboardUrl, provider?.id) }
 }
 
 /** One word of a command. Names come from records that other tools can write, so nothing in them may run. */
