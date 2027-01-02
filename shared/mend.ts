@@ -1,6 +1,6 @@
 import {
   APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Icon, type Kind, type Leak,
-  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Task,
+  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
 } from './model.ts'
 import { isPicture } from './icon.ts'
 
@@ -55,6 +55,7 @@ const ai = shape<AiSetup>({
 const needs = shape<Needs>({
   at: [number, 0], optional: [list(text), []], phones: [phones, {}], ai,
   leaks: list(shape<Leak>({ where: [oneOf(['repo', 'history', 'code', 'browser', 'next']), undefined], file: [text, undefined], line: number, what: [list(text), []] })),
+  tags: list(shape<Tag>({ provider: [text, undefined], id: text, from: [text, ''] })),
   tools: [list(shape<Needs['tools'][number]>({ id: [text, undefined], name: [text, undefined], version: text, from: [text, ''] })), []],
   local: [list(shape<Needs['local'][number]>({ name: [text, undefined], version: text, from: [text, ''] })), []],
   keys: [list(shape<Needs['keys'][number]>({ key: [text, undefined], from: [text, ''], or: list(text) })), []],

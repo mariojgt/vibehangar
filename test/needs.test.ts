@@ -309,3 +309,41 @@ test('apps that cost money but are no longer worked on are pointed out', () => {
   assert.deepEqual(forgotten(d).map((x) => [x.app.id, x.monthly]), [['ancient', 8], ['old', 5]])
   assert.ok(findIssues(d).some((i) => i.title === 'ancient costs $8 a month, last worked on 16 months ago'))
 })
+
+test('scripts that count visitors are found in the pages, with the id each one was given', (t) => {
+  const s = scanProject(project(t, {
+    'package.json': '{"dependencies":{"next":"16"}}',
+    // The way Google, Microsoft and Meta tell people to paste them in.
+    'index.html': `<!-- Google tag (gtag.js) -->
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-1A2B3C4D5E"></script>
+      <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-1A2B3C4D5E'); gtag('config', "AW-987612345");</script>
+      <script>(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window, document, "clarity", "script", "abc1def2gh");</script>
+      <!-- <script src="https://static.hotjar.com/c/hotjar-123.js"></script> -->
+      <meta name="google-site-verification" content="made-up" /><meta name="msvalidate.01" content="made-up" />`,
+    'app/layout.tsx': `import { GoogleTagManager } from '@next/third-parties/google'
+      {/* <script defer src="https://cdn.usefathom.com/script.js" />
+          it costs too much */}
+      // fbq('init', '123456789012345')
+      export default () => <><GoogleTagManager gtmId="GTM-K4BCDEF" /><script defer data-domain="shop.example" src="https://plausible.io/js/script.js" /></>`,
+    'lib/site.ts': `export const clarityProjectId = "zz9yy8xx7w"; export const answers = { clarity: 'excellent' }`,
+    'public/ads.txt': 'google.com, pub-1234567890123456, DIRECT', 'views/ad.blade.php': `<ins class="adsbygoogle" data-ad-client="ca-pub-9876543210987654"></ins>`,
+    '.env': 'NEXT_PUBLIC_GA_ID=G-9Z8Y7X6W5V\nCLARITY_API_TOKEN=abcdefgh12\nNEXT_PUBLIC_CLARITY_ID=qq1ww2ee3r\nOTHER=abcdefgh12\n',
+    // Texts, examples and placeholders are no use of them.
+    'docs/guide.html': '<script src="https://www.googletagmanager.com/gtag/js?id=G-DDDDDDDDD1"></script>', 'README.md': "gtag('config', 'G-EEEEEEEEE1')", 'lib/demo.ts': `gtag('config', 'G-XXXXXXXXXX'); const word = 'G-PRACTICE'; load('GTM-XXXXXXX')`,
+  }))
+  const tags = s.needs.tags!.map((x) => [x.provider, x.id, x.from])
+  assert.deepEqual(tags, [
+    ['bing-webmaster', undefined, 'index.html'], ['google-ads', 'AW-987612345', 'index.html'], ['google-adsense', 'pub-9876543210987654', 'views/ad.blade.php'],
+    ['google-analytics', 'G-1A2B3C4D5E', 'index.html'], ['google-analytics', 'G-9Z8Y7X6W5V', 'NEXT_PUBLIC_GA_ID'], ['google-search-console', undefined, 'index.html'], ['google-tag-manager', 'GTM-K4BCDEF', 'app/layout.tsx'],
+    ['microsoft-clarity', 'abc1def2gh', 'index.html'], ['microsoft-clarity', 'zz9yy8xx7w', 'lib/site.ts'], ['microsoft-clarity', 'qq1ww2ee3r', 'NEXT_PUBLIC_CLARITY_ID'], ['plausible', 'shop.example', 'app/layout.tsx'],
+  ])
+  for (const [id] of tags) assert.ok(s.providers.includes(id!), `${id} is one of the services of the app`)
+  assert.ok(!s.providers.some((id) => ['hotjar', 'fathom', 'meta'].includes(id)), 'what is switched off is not used')
+  assert.ok(!JSON.stringify(s.needs.tags).includes('abcdefgh12'), 'a key is never taken for an id')
+})
+
+test('a project without such scripts says nothing about them, and a proof file counts as well', (t) => {
+  assert.equal('tags' in scanProject(project(t, { 'index.html': '<h1>Hello</h1>', 'lib/a.ts': `const verify = { google: true }; const clarity = 'important'` })).needs, false)
+  const s = scanProject(project(t, { 'index.html': '<p>Hi</p>', 'public/google0123456789abcdef.html': 'google-site-verification: google0123456789abcdef.html', 'public/BingSiteAuth.xml': '<?xml version="1.0"?><users><user>MADEUP</user></users>' }))
+  assert.deepEqual(s.needs.tags!.map((x) => x.provider), ['bing-webmaster', 'google-search-console'])
+})

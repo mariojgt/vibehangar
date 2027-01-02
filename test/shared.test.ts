@@ -137,7 +137,8 @@ test('keys map to providers', () => {
     RESEND_API_KEY: 'resend', RESEND_KEY: 'resend', META_APP_SECRET: 'meta', NEXT_PUBLIC_META_PIXEL_ID: 'meta', CIRCLECI_TOKEN: 'circleci', CIRCLE_TOKEN: 'circleci', VITE_TIKTOK_PIXEL: 'tiktok', SLACK_BOT_TOKEN: 'slack', COCKROACHDB_URL: 'cockroachdb', DATABASE_POSTGRES_URL: 'postgresql',
   })) assert.equal(id(key), want, key)
   for (const key of ['MAX_API_CALLS', 'VAULT_NAME', 'TRIGGER_DELAY', 'SEGMENT_SIZE', 'DAILY_LIMIT', 'PROBABLY_ON', 'DOCKER_HOST', 'CIRCLE_RADIUS', 'KIT_NAME', 'UNITY_SCALE', 'TEMPORAL_BLUR', 'NEXT_PUBLIC_META_TITLE', 'X_API_KEY', 'TIKTOKEN_CACHE_DIR', 'VISIONOS_TARGET', 'TAXI_API_KEY', 'CIRCLE_API_KEY', 'MAX_NOTIONAL', 'OTP_RESEND_DELAY', 'REDISTRIBUTE', 'GROQUETTE_ID']) assert.equal(id(key), undefined, key)
-  assert.equal(id('GOOGLE_SITE_VERIFICATION'), undefined)
+  assert.equal(id('GOOGLE_SITE_VERIFICATION'), 'google-search-console')
+  assert.deepEqual(['NEXT_PUBLIC_GA_ID', 'GA4_ID', 'VITE_MEASUREMENT_ID', 'NEXT_PUBLIC_GTM_ID', 'ADSENSE_CLIENT', 'GAP_SIZE', 'CLARITY_LEVEL'].map(id), ['google-analytics', 'google-analytics', 'google-analytics', 'google-tag-manager', 'google-adsense', undefined, undefined])
   assert.equal(id('APP_NAME'), undefined)
   assert.equal(looksSensitive('STRIPE_SECRET_KEY'), true)
   assert.equal(looksSensitive('SUPABASE_ANON_KEY'), false)
@@ -153,7 +154,7 @@ test('more services are known by the names of their keys, and words that only lo
     atlassian: 'JIRA_API_TOKEN', surrealdb: 'SURREAL_URL SURREALDB_PASS', neo4j: 'NEO4J_URI', wise: 'WISE_API_KEY', bird: 'MESSAGEBIRD_ACCESS_KEY', vero: 'VERO_WEBHOOK_TOKEN', aws: 'CLOUDFRONT_KEY_PAIR_ID', 'google-cloud': 'GOOGLE_ADMIN_CLIENT_SECRET GOOGLE_KEY',
   }
   for (const [id, keys] of Object.entries(wanted)) for (const key of keys.split(' ')) assert.equal(providerForKey(key)?.id, id, key)
-  const others = 'STREAM_URL WISE_MODE MODAL_WIDTH ZOOM_LEVEL GHOST_MODE MINIMAX_DEPTH SNOWFLAKE_EPOCH SNOWFLAKE_WORKER_ID HEXA_KEY MONDAY_HOURS MAKE_API_CALLS MAKE_FLAGS VAPID_PUBLIC_KEY FORGE_CLIENT_ID OPEN_AIR CUSTOMER_ID CUSTOMER_IOS INCIDENT_ID BIRD_NAME COURIER_NAME SURREALIST GOOGLE_SITE_VERIFICATION'
+  const others = 'STREAM_URL WISE_MODE MODAL_WIDTH ZOOM_LEVEL GHOST_MODE MINIMAX_DEPTH SNOWFLAKE_EPOCH SNOWFLAKE_WORKER_ID HEXA_KEY MONDAY_HOURS MAKE_API_CALLS MAKE_FLAGS VAPID_PUBLIC_KEY FORGE_CLIENT_ID OPEN_AIR CUSTOMER_ID CUSTOMER_IOS INCIDENT_ID BIRD_NAME COURIER_NAME SURREALIST'
   for (const key of others.split(' ')) assert.equal(providerForKey(key), undefined, key)
 })
 

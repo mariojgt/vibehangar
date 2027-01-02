@@ -1,7 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { liveRows } from './live.ts'
 import { ENV_TYPES, type App, type Data, type Environment, type Rec, type Secret } from './model.ts'
-import { PROVIDER, type Provider, providerForKey, PROVIDERS } from './providers.ts'
+import { PROVIDER, type Provider, providerForKey, PROVIDERS, sayTag } from './providers.ts'
 import { placeName, toolList } from './tools.ts'
 
 /** Answers "where is it?". The web app, the command line and the AI tools all ask here, so they all give the same answer. */
@@ -46,6 +46,11 @@ export function findable(d: Data): Found[] {
     add({ kind: 'app', id: a.id, title: a.name, where: list(a.description, url?.replace(/^https?:\/\//, ''), a.localPath) || 'App', apps: [a], url, path: a.localPath }, 'app project', a.slug, a.stack?.join(' '), a.notes, a.setup, a.status)
     for (const r of a.repos ?? []) add({ kind: 'repo', id: a.id, title: r.url.replace(/^https?:\/\/(www\.)?/, ''), where: list(r.label, `Code of ${a.name}`), apps: [a], url: r.url }, 'code repo repository git')
   }
+  for (const a of d.apps)
+    for (const t of a.needs?.tags ?? []) {
+      const s = d.services.find((x) => x.provider === t.provider && x.appIds.includes(a.id))
+      if (t.id) add({ kind: s ? 'service' : 'app', id: s?.id ?? a.id, title: t.id, where: `${sayTag({ ...t, id: undefined })} of ${a.name}`, apps: [a], provider: t.provider, path: join(a.localPath, t.from) }, 'tracking id tag script analytics')
+    }
   for (const t of toolList(d)) {
     const first = t.places[0]!
     add({

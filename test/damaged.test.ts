@@ -58,7 +58,7 @@ test('checking an item changes nothing that fits, and keeps what only a newer ve
   const at = Date.now()
   const good: Entity[] = [
     { kind: 'app', name: 'A', slug: 'a', status: 'live', color: '#123', stack: ['Next.js'], repos: [{ url: 'x', label: 'y' }], links: [{ label: 'l', url: 'u' }], layout: { a: { x: 1, y: 2 } }, connections: [{ from: 'a', to: 'b' }], phones: { ios: { id: 'x', build: '1' } }, notNeeded: ['n'],
-      needs: { at, tools: [{ id: 'node', name: 'Node', version: '22', from: 'f' }], local: [{ name: 'pg', from: 'f' }], keys: [{ key: 'K', from: 'f', or: ['L'] }], optional: ['O'], commands: [{ name: 'dev', run: 'r' }], files: [{ path: 'p', purpose: 'q' }], phones: {} } },
+      needs: { at, tools: [{ id: 'node', name: 'Node', version: '22', from: 'f' }], local: [{ name: 'pg', from: 'f' }], keys: [{ key: 'K', from: 'f', or: ['L'] }], optional: ['O'], commands: [{ name: 'dev', run: 'r' }], files: [{ path: 'p', purpose: 'q' }], phones: {}, tags: [{ provider: 'google-analytics', id: 'G-1A2B3C4D5E', from: 'f' }, { provider: 'meta', from: 'f' }] } },
     { kind: 'environment', appId: 'a', name: 'Production', type: 'production', url: 'u', envFile: '.env' },
     { kind: 'service', name: 'S', provider: 'stripe', category: 'payments', appIds: ['a'], cost: { amount: 1, currency: 'EUR', interval: 'month' }, renewsOn: '2027-01-01' },
     { kind: 'service', name: 'S', provider: '', category: 'other', appIds: [], cost: null },

@@ -137,10 +137,14 @@ export const PROVIDERS: Provider[] = [
   p('chrome-web-store', 'Chrome Web Store', 'store', 'https://chrome.google.com/webstore/devconsole', /CHROME_(WEB_?STORE|EXTENSION)|(^|_)CWS_/),
   p('admob', 'Google AdMob', 'analytics', 'https://admob.google.com', /ADMOB/, /admob|google-mobile-ads|google_mobile_ads/),
   p('google-maps', 'Google Maps', 'other', 'https://console.cloud.google.com/google/maps-apis', /GOOGLE_MAPS/),
-  p('google-analytics', 'Google Analytics', 'analytics', 'https://analytics.google.com', /GOOGLE_ANALYTICS|(^|_)(GA|GTM)_/),
+  p('google-tag-manager', 'Google Tag Manager', 'analytics', 'https://tagmanager.google.com', /GOOGLE_TAG_MANAGER|(^|_)GTM_/, /^(react-gtm-module|@gtm-support\/|@nuxtjs\/gtm)/),
+  p('google-ads', 'Google Ads', 'analytics', 'https://ads.google.com', /GOOGLE_ADS_/, /^(google-ads-api|py:google-ads)$/),
+  p('google-adsense', 'Google AdSense', 'payments', 'https://adsense.google.com', /(^|_)ADSENSE_/, /adsense/),
+  p('google-analytics', 'Google Analytics', 'analytics', 'https://analytics.google.com', /GOOGLE_ANALYTICS|GOOGLE_TAG_ID|(^|_)(GA4?|GTAG)_|(^|_)MEASUREMENT_ID$/, /^(react-ga4?|ga-4-react|vue-gtag(-next)?|nuxt-gtag|@nuxtjs\/google-gtag|@google-analytics\/|gatsby-plugin-google-gtag|py:google-analytics-data)/),
   p('google-drive', 'Google Drive', 'storage', 'https://drive.google.com', /GOOGLE_DRIVE_|(^|_)GDRIVE_/, /^@googleapis\/drive$/),
   p('google-sheets', 'Google Sheets', 'database', 'https://docs.google.com/spreadsheets', /GOOGLE_SHEETS?_/, /^(google-spreadsheet|@googleapis\/sheets|py:gspread)$/),
-  p('google-search-console', 'Google Search Console', 'analytics', 'https://search.google.com/search-console', /SEARCH_CONSOLE_/),
+  p('google-search-console', 'Google Search Console', 'analytics', 'https://search.google.com/search-console', /SEARCH_CONSOLE_|GOOGLE_(SITE_)?VERIFICATION/, /^@googleapis\/searchconsole$/),
+  p('bing-webmaster', 'Bing Webmaster Tools', 'analytics', 'https://www.bing.com/webmasters', /BING_(SITE_)?(VERIFICATION|WEBMASTER)/),
   p('google-cloud', 'Google Cloud', 'hosting', 'https://console.cloud.google.com', /GOOGLE_(CLOUD|APPLICATION|(\w+_)?CLIENT|PROJECT|SERVICE|OAUTH|API|KEY)|(^|_)(GCP|GCLOUD)_/, /^(@google-cloud\/|google-cloud-)/),
   p('sentry', 'Sentry', 'monitoring', 'https://sentry.io', /SENTRY/, /^(@sentry\/|sentry(\/|-|_|$))/),
   p('betterstack', 'Better Stack', 'monitoring', 'https://betterstack.com', /BETTER_?STACK|LOGTAIL/),
@@ -158,7 +162,7 @@ export const PROVIDERS: Provider[] = [
   p('uptimerobot', 'UptimeRobot', 'monitoring', 'https://dashboard.uptimerobot.com', /UPTIME_?ROBOT/),
   p('laravel-nightwatch', 'Laravel Nightwatch', 'monitoring', 'https://nightwatch.laravel.com', /(^|_)NIGHTWATCH_(TOKEN|INGEST|REQUEST|DEPLOY|SERVER)/, /^laravel\/nightwatch$/),
   p('posthog', 'PostHog', 'analytics', 'https://app.posthog.com', /POSTHOG/, /^posthog/),
-  p('plausible', 'Plausible', 'analytics', 'https://plausible.io/sites', /PLAUSIBLE/),
+  p('plausible', 'Plausible', 'analytics', 'https://plausible.io/sites', /PLAUSIBLE/, /plausible/),
   p('umami', 'Umami', 'analytics', undefined, /UMAMI/),
   p('mixpanel', 'Mixpanel', 'analytics', 'https://mixpanel.com', /MIXPANEL/, /mixpanel/),
   p('amplitude', 'Amplitude', 'analytics', 'https://app.amplitude.com', /AMPLITUDE/, /^@amplitude\//),
@@ -412,8 +416,15 @@ export const PROVIDERS: Provider[] = [
   p('signoz', 'SigNoz', 'monitoring', 'https://signoz.io/teams', /(^|_)SIGNOZ_/),
   p('instatus', 'Instatus', 'monitoring', 'https://dashboard.instatus.com', /INSTATUS_/),
   p('statuspage', 'Statuspage', 'monitoring', 'https://manage.statuspage.io', /STATUSPAGE_/),
-  p('microsoft-clarity', 'Microsoft Clarity', 'analytics', 'https://clarity.microsoft.com/projects', /(^|_)(MICROSOFT_|MS_)?CLARITY_(PROJECT|ID|TAG|API)/, /^(@microsoft\/clarity|react-native-clarity)$/),
+  p('microsoft-clarity', 'Microsoft Clarity', 'analytics', 'https://clarity.microsoft.com/projects', /(^|_)(MICROSOFT_|MS_)?CLARITY_(PROJECT|ID|TAG|API)/, /^(@microsoft\/clarity|react-(native-|microsoft-)?clarity)$/),
   p('matomo', 'Matomo', 'analytics', 'https://matomo.org', /(^|_)MATOMO_/, /matomo/),
+  p('yandex-metrica', 'Yandex Metrica', 'analytics', 'https://metrika.yandex.ru/list', /(^|_)YANDEX_METRI[CK]A_/, /yandex-metri[ck]a/),
+  p('goatcounter', 'GoatCounter', 'analytics', 'https://www.goatcounter.com', /GOATCOUNTER_/),
+  p('mouseflow', 'Mouseflow', 'analytics', 'https://app.mouseflow.com', /MOUSEFLOW_/),
+  p('lucky-orange', 'Lucky Orange', 'analytics', 'https://app.luckyorange.com', /LUCKY_?ORANGE_/, /luckyorange/),
+  p('crazy-egg', 'Crazy Egg', 'analytics', 'https://app.crazyegg.com', /CRAZY_?EGG_/),
+  p('snapchat', 'Snapchat', 'messaging', 'https://ads.snapchat.com', /(^|_)SNAP(CHAT)?_(PIXEL|APP|CLIENT|API)/),
+  p('tawk', 'tawk.to', 'messaging', 'https://dashboard.tawk.to', /(^|_)TAWK_/, /tawk/),
   p('ahrefs', 'Ahrefs', 'analytics', 'https://app.ahrefs.com', /(^|_)AHREFS_/),
   p('semrush', 'Semrush', 'analytics', 'https://www.semrush.com/accounts/subscription-info', /(^|_)SEMRUSH_/),
   p('appsflyer', 'AppsFlyer', 'analytics', 'https://hq1.appsflyer.com', /APPS_?FLYER_/, /appsflyer/),
@@ -607,6 +618,9 @@ export function providerForKey(key: string): Provider | undefined {
   }
   return known.get(k)
 }
+
+/** A script in the pages of an app, in words. */
+export const sayTag = (t: { provider: string; id?: string; from: string }): string => `${PROVIDER.get(t.provider)?.name ?? t.provider}${t.id ? ` ${t.id}` : ''}, in ${t.from}`
 
 export const providerForPackage = (name: string): Provider | undefined => PROVIDERS.find((x) => x.pkg?.test(name))
 

@@ -15,7 +15,7 @@ import { ASKABLE, testKeys, type Tested } from '../shared/alive.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
-import { findProvider, PROVIDER } from '../shared/providers.ts'
+import { findProvider, PROVIDER, sayTag } from '../shared/providers.ts'
 import { CONNECTOR_NAME } from '../shared/connectors.ts'
 import { actuals, appLive, liveAlerts, liveEvents, liveRows, type LiveRow, isPublic } from '../shared/live.ts'
 import { appMonthly, costReport, dayOf, findIssues, keyReview, lastWorked, money, renewals } from '../shared/report.ts'
@@ -159,7 +159,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     const leaks = leaksOf(d, a)
     return {
       id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
-      onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, everybodyCanReadTheCode: isPublic(d, a) || undefined, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
+      onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, everybodyCanReadTheCode: isPublic(d, a) || undefined, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, scriptsInItsPages: a.needs?.tags?.map(sayTag), aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
         variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, worksUntil: s.expiresOn, empty: s.hasSecret ? undefined : true })),
@@ -551,6 +551,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
       name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
       environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, neededButNotSet: s.missing,
       keysOthersMaySee: s.needs.leaks?.map(tellLeak), notChecked: s.unseen.length ? sayUnseen(s.unseen) : undefined,
+      scriptsInItsPages: s.needs.tags?.map(sayTag),
       linksLeftOut: s.left.length ? s.left.map((x) => `${x.file} leads to ${x.to}, outside of this project`) : undefined,
       needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }

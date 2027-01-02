@@ -7,7 +7,7 @@ import type { Data } from '../shared/model.ts'
 
 const rec = (x: object) => ({ rev: 1, updatedAt: 1, hasSecret: true, ...x })
 const d = {
-  apps: [rec({ id: 'a1', kind: 'app', name: 'Tidewatch', slug: 'tidewatch', status: 'live', stack: ['Next.js'], repos: [{ url: 'https://github.com/example/tidewatch' }], localPath: '/code/tidewatch' }), rec({ id: 'a2', kind: 'app', name: 'Invoice Fox', slug: 'invoice-fox', status: 'live', repos: [] })],
+  apps: [rec({ id: 'a1', kind: 'app', name: 'Tidewatch', slug: 'tidewatch', status: 'live', stack: ['Next.js'], repos: [{ url: 'https://github.com/example/tidewatch' }], localPath: '/code/tidewatch', needs: { tags: [{ provider: 'microsoft-clarity', id: 'abc1def2gh', from: 'app/layout.tsx' }] } }), rec({ id: 'a2', kind: 'app', name: 'Invoice Fox', slug: 'invoice-fox', status: 'live', repos: [] })],
   environments: [rec({ id: 'e1', kind: 'environment', appId: 'a1', name: 'production', type: 'production', url: 'https://tidewatch.example', envFile: '.env.production' }), rec({ id: 'e2', kind: 'environment', appId: 'a1', name: 'local', type: 'local' }), rec({ id: 'e3', kind: 'environment', appId: 'a2', name: 'production', type: 'production' })],
   services: [rec({ id: 's1', kind: 'service', name: 'Stripe', provider: 'stripe', category: 'payments', appIds: ['a1', 'a2'], account: 'ana@example.com', dashboardUrl: 'https://dashboard.stripe.com' }), rec({ id: 's2', kind: 'service', name: 'Old server', provider: 'hetzner', category: 'hosting', appIds: [] })],
   secrets: [
@@ -37,6 +37,8 @@ test('a question is answered with the thing itself first, and says where it is',
   assert.equal(titles('ana@example.com')[0], 'Stripe')
   assert.deepEqual(titles('renew'), ['Renew the certificate'])
   assert.equal(titles('github').includes('My GitHub'), true)
+  const tag = find(all, 'abc1def2gh')[0]!
+  assert.deepEqual([tag.title, tag.where, tag.path], ['abc1def2gh', 'Microsoft Clarity, in app/layout.tsx of Tidewatch', '/code/tidewatch/app/layout.tsx'])
 })
 
 test('small typing mistakes are forgiven, when nothing fits exactly', () => {

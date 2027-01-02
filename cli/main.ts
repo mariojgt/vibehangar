@@ -8,7 +8,7 @@ import { partFor, readPasted } from '../shared/paste.ts'
 import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { find, findable, FOUND } from '../shared/find.ts'
-import { PROVIDER } from '../shared/providers.ts'
+import { PROVIDER, sayTag } from '../shared/providers.ts'
 import { appLive } from '../shared/live.ts'
 import { testKeys, type Tested } from '../shared/alive.ts'
 import type { App, Environment } from '../shared/model.ts'
@@ -359,6 +359,7 @@ async function main(argv: string[]): Promise<void> {
         say(`\n${s.name}  ${s.stack.join(', ')}`)
         say(`  Repository   ${s.repo ?? 'none'}`)
         if (s.providers.length) say(`  Services     ${s.providers.map((x) => PROVIDER.get(x)!.name).join(', ')}`)
+        if (s.needs.tags) say(`  In the pages ${s.needs.tags.map(sayTag).join('\n               ')}`)
         if (s.domains.length) say(`  Domains      ${s.domains.map((x) => x.name).join(', ')}`)
         for (const e of s.envs) say(`  ${e.file.padEnd(12)} ${e.pairs.map((x) => x.key).join(', ') || 'empty'}`)
         if (s.files.length) say(`  Key files    ${s.files.map((f) => f.path).join(', ')}`)
