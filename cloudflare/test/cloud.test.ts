@@ -233,7 +233,19 @@ test('anyone can check that the site serves this code, and a change to it is not
       if (path === '/terms') headers.set('content-security-policy', "script-src 'unsafe-inline'")
       return path === '/cli.mjs' ? Buffer.concat([body, Buffer.from('\n')]) : path === '/v/nobody/' ? Buffer.from(body.toString().replace('</head>', '<script src="/x.js"></script></head>')) : body
     }
-    assert.deepEqual((await checkSite(site)).problems.sort(), ['/cli.mjs is not the same', '/terms is sent with another Content-Security-Policy', '/v/nobody/ is not the same'])
+    assert.deepEqual((await checkSite(site)).problems.sort(), ['/cli.mjs is not the same', '/terms is sent with another content-security-policy', '/v/nobody/ is not the same'])
+    // The files can be right, and what is sent with them wrong.
+    const extra: Record<string, [string, string]> = {
+      '/login': ['refresh', '0; url=https://elsewhere.example/'], '/': ['set-cookie', 'a=b'], '/how-it-works': ['link', '</x.css>; rel=stylesheet'], '/privacy': ['strict-transport-security', 'max-age=0'],
+      '/terms': ['cache-control', 'public, max-age=31536000'], '/icon.svg': ['content-type', 'text/html'], '/.well-known/security.txt': ['alt-svc', 'h3="elsewhere.example:443"; ma=86400'],
+    }
+    change = (path, body, headers) => (extra[path] && headers.set(...extra[path]), path.startsWith('/v/') && path !== '/v/nobody/' ? Buffer.from('another page') : body)
+    const found = (await checkSite(site)).problems.sort()
+    assert.deepEqual(found.filter((x) => !x.startsWith('/v/')), [
+      '/ is sent with something extra: set-cookie', '/.well-known/security.txt is sent with something extra: alt-svc', '/how-it-works is sent with something extra: link', '/icon.svg is sent as another kind of file',
+      '/login is sent with something extra: refresh', '/privacy is sent with another strict-transport-security', '/terms is sent with another cache-control',
+    ])
+    assert.equal(found.filter((x) => /^\/v\/[a-z0-9-]+\/ is not the same$/.test(x)).length, 3, 'a page for real vaults only is noticed')
     change = (path, body) => (path === '/build.json' ? Buffer.from('{"version":"0.0.1","commit":"abc"}') : body)
     assert.match((await checkSite(site)).problems[0]!, /says it runs version 0\.0\.1 from commit abc/)
   } finally {
