@@ -26,7 +26,9 @@ const KEEP_FAILED = 500
 /** Who signed in, and every change to the locks. AI tools cause none of these, and cannot push them out by reading a lot. */
 const KEEP_LOCKS = 5000
 const DAILY_WORK = "(action LIKE 'record.%' OR action IN ('secret.read', 'file.read', 'live.refreshed', 'backup.downloaded'))"
-const LOG_PARTS: Record<string, number> = { "action = 'login.failed'": KEEP_FAILED, [DAILY_WORK]: KEEP_LOG, [`NOT ${DAILY_WORK} AND action <> 'login.failed'`]: KEEP_LOCKS }
+const LOG_PARTS: Record<string, number> = {
+  "action = 'login.failed'": KEEP_FAILED, "action = 'login.stopped'": KEEP_FAILED, [DAILY_WORK]: KEEP_LOG, [`NOT ${DAILY_WORK} AND action NOT IN ('login.failed', 'login.stopped')`]: KEEP_LOCKS,
+}
 /** Characters that the names of items in the log may take before old entries are made shorter. */
 const LOG_SIZE = 4e6
 /** Uploaded files whose record has not arrived yet. */
@@ -158,7 +160,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const all = db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0
     if (all) shorten()
     for (const [part, keep] of Object.entries(LOG_PARTS))
-      if (all || (keep === KEEP_FAILED && action === 'login.failed')) db.run(`DELETE FROM audit WHERE ${part} AND id <= (SELECT id FROM audit WHERE ${part} ORDER BY id DESC LIMIT 1 OFFSET ?)`, keep)
+      if (all || part === `action = '${action}'`) db.run(`DELETE FROM audit WHERE ${part} AND id <= (SELECT id FROM audit WHERE ${part} ORDER BY id DESC LIMIT 1 OFFSET ?)`, keep)
   }
 
   const { guard, failed, passed } = brake(db)
@@ -412,17 +414,25 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     const a = actorOf(req)
     if (a.scopes.backup && !/^GET \/(session|backup(\/.*)?)$/.test(route)) throw new HttpError(403, 'This token can only download backups.')
+    const reads = req.method === 'GET' || ['POST /logout', 'POST /secrets/read'].includes(route)
+    const keys = rekey.done()
+    /** Nothing else may change the vault while it gets new keys. What was sealed with the old ones would never open again. */
+    const closed = () => {
+      if (reads || req.path.startsWith('/api/rekey/')) return
+      if (rekey.active()) throw new HttpError(423, 'This vault is getting new keys right now. Try again in a few minutes.')
+      if (rekey.done() !== keys) throw new HttpError(409, 'This vault got new keys in the meantime. Sign in again, then try once more.')
+    }
     // A request can take its time to arrive. Whoever was let in at the start may have been shut out by the end.
     const body = req.body.bind(req)
     req.body = async (max) => {
       const all = await body(max)
       actorOf(req)
+      closed()
       return all
     }
-    const reads = req.method === 'GET' || ['POST /logout', 'POST /secrets/read'].includes(route)
     // A recovery key that somebody found must not quietly become a passkey or a token of theirs. With a new password, the owner notices.
     if (a.recovering && !reads && route !== 'POST /password') throw new HttpError(403, 'Choose a new password first.')
-    if (!reads && !req.path.startsWith('/api/rekey/') && rekey.active()) throw new HttpError(423, 'This vault is getting new keys right now. Try again in a few minutes.')
+    closed()
 
     if (route === 'GET /session') {
       const t = a.tokenId ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', a.tokenId) : undefined
@@ -646,6 +656,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
     if (req.path.startsWith('/api/second')) {
       const answer = await second.handle(route, req)
+      // Somebody who signed in with the password before could go on, and make a passkey that needs no code.
+      if (route === 'POST /second' && db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)) audit('You', 'sessions.ended')
       if (answer) return answer
     }
     if (route === 'GET /passkeys')
@@ -733,6 +745,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const file = /^PUT \/restore\/files\/([a-z0-9]{1,40})$/.exec(route)
     if (file) {
       const body = await req.body(MAX_FILE)
+      if (vault()) throw new HttpError(409, 'This Vibehangar is already set up.')
       checkRoom(body.length)
       putFile(file[1]!, body)
       return { ok: true }

@@ -78,23 +78,15 @@ test('the answer to a new account does not show whether somebody else has one', 
   for (const n of rooms) assert.ok(n >= 34 && n <= 38, rooms.join())
 })
 
-test('asking again and again does not show whether a code for somebody else used up the last email', async (t) => {
-  const { post, account, wait } = setup(t, 'open')
-  for (let i = 0; i < 30; i++) await account(`p${i}@example.com`, `198.51.100.${i}`)
-  wait(25 * 60 * MINUTE)
-  const ask = async (who: string, ip: string) => (await post('/code', { email: `${who}@example.com` }, ip)).status
-  for (let i = 0; i < 30; i++) await ask(`p${i}`, `198.51.100.${i}`)
-  wait(MINUTE)
-  // Now the emails for whoever already had one are about to run out. For some it ends one or two earlier, so count what was sent.
-  for (let i = 0, sent = 30; sent < 40; i++) if ((await ask(`p${i}`, `198.51.100.${i}`)) === 200) sent++
-  const first = new Set<number>()
-  for (let v = 0; v < 25; v++) {
-    const ip = `203.0.113.${v}`
-    await ask(`nobody${v}`, ip)
-    const answers: number[] = []
-    for (let i = 0; i < 4; i++) wait(31000), answers.push(await ask(`nobody${v}`, ip))
-    assert.equal(new Set(answers).size, 1, answers.join())
-    first.add(answers[0]!)
-  }
-  assert.deepEqual([...first].sort(), [200, 429], 'where it ends is not the same for everybody')
+test('when the emails of a day run out, nobody can tell from the answers who has an account', async (t) => {
+  const { mails, post, account, wait } = setup(t, 'open')
+  for (let i = 0; i < 60; i++) await account(`p${i}@example.com`, `198.51.100.${i}`), i % 20 === 19 && wait(25 * 60 * MINUTE)
+  const before = mails.length
+  // Only an address with an account uses up an email. So it must not show that there are none left.
+  for (let i = 0; i < 60; i++) for (const who of [`p${i}`, `nobody${i}`]) assert.equal((await post('/code', { email: `${who}@example.com` }, `203.0.113.${i}`)).status, 200)
+  const sent = mails.length - before
+  assert.ok(sent >= 45 && sent < 60, String(sent))
+  // Somebody new hears it, and why.
+  for (let i = 0; i < 40; i++) await post('/code', { email: `new${i}@example.com`, fresh: true }, `192.0.2.${i}`)
+  assert.equal((await post('/code', { email: 'late@example.com', fresh: true }, '192.0.2.99')).status, 429)
 })

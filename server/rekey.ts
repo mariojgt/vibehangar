@@ -33,6 +33,8 @@ export interface RekeyTools {
 }
 
 export function createRekey(db: Db, t: RekeyTools) {
+  /** How often this happened since the server started, for requests that began before. */
+  let times = 0
   const row = () => db.get<{ session: string; at: number }>('SELECT session, at FROM rekey WHERE id = 1')
   const clear = () =>
     db.tx(() => {
@@ -133,11 +135,12 @@ export function createRekey(db: Db, t: RekeyTools) {
         db.run('DELETE FROM rekey')
         db.run('DELETE FROM rekey_rows')
         t.audit('You', 'keys.changed')
+        times++
       })
       db.scrub()
       return { ok: true }
     }
     throw new HttpError(404, 'Not found.')
   }
-  return { active, handle }
+  return { active, handle, done: () => times }
 }
