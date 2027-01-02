@@ -1,10 +1,16 @@
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, join, sep } from 'node:path'
+import { CLIENTS } from '../shared/clients.ts'
 import { holdsValue } from '../shared/dotenv.ts'
+import type { AiSetup, Computer } from '../shared/model.ts'
 import { looksSensitive } from '../shared/providers.ts'
-import type { AiSetup } from '../shared/model.ts'
+import type { Vault } from '../shared/vault.ts'
+import { settingsFile } from './connect.ts'
+import { computerName } from './files.ts'
 import { ls, read, texts } from './needs.ts'
 
-/** Reads how AI tools are set up in a project. Only names leave this file: keys that stand in the settings are reported, never kept. */
+/** Reads how AI tools are set up, in a project or on this computer. Only names leave this file: keys that stand in the settings are reported, never kept. */
 
 const SETTINGS: { file: string; at: string }[] = [
   { file: '.mcp.json', at: 'mcpServers' }, { file: '.cursor/mcp.json', at: 'mcpServers' }, { file: '.vscode/mcp.json', at: 'servers' },
@@ -136,10 +142,14 @@ function keysIn(s: Record<string, unknown>): string[] {
   return found
 }
 
-export function findAi(dir: string): AiSetup | undefined {
+/** Gathers what is in several files. `at` turns a name into the place on disk, and only the name is kept. */
+function gather(at: (file: string) => string) {
   const servers = new Map<string, AiSetup['servers'][number]>()
   const exposed = new Map<string, AiSetup['exposed'][number]>()
+  const guides: string[] = []
+  const skills: AiSetup['skills'] = []
   const leak = (file: string, what: string) => void exposed.set(`${file} ${what}`, { file, what })
+  /** Looks for keys anywhere in a text. */
   const look = (file: string, text: string) => {
     for (const [re, what] of KNOWN) {
       const m = re.exec(text)
@@ -148,49 +158,104 @@ export function findAi(dir: string): AiSetup | undefined {
     }
   }
   const add = (file: string, found: unknown) => {
-    for (const [name, s] of Object.entries(isObject(found) ? found : {}).slice(0, 60)) {
+    for (const [name, s] of Object.entries(isObject(found) ? found : {}).slice(0, 100)) {
       if (!isObject(s) || name.length > 80 || holdsValue(name)) continue
-      const had = servers.get(name)
-      if (had) had.in.push(file)
-      else servers.set(name, { name, in: [file], runs: whatRuns(s) })
+      const runs = whatRuns(s)
+      const had = servers.get(`${name} ${runs}`)
+      if (!had) servers.set(`${name} ${runs}`, { name, in: [file], runs })
+      else if (!had.in.includes(file)) had.in.push(file)
       for (const k of keysIn(s)) leak(file, k)
     }
   }
-  for (const { file, at } of SETTINGS) {
-    const text = read(join(dir, file))
-    if (!text) continue
-    const j = looseJson(text)
-    add(file, isObject(j[at]) && at === 'mcp' && isObject(j[at].servers) ? j[at].servers : j[at])
-    for (const [key, value] of Object.entries(texts(j.env))) if (looksSensitive(key) && writtenOut(value)) leak(file, key)
-    look(file, text)
+  const variables = (file: string, env: unknown) => {
+    for (const [key, value] of Object.entries(texts(env))) if (looksSensitive(key) && writtenOut(value)) leak(file, key)
   }
-  const codex = read(join(dir, CODEX))
-  if (codex) {
-    add(CODEX, codexServers(codex))
-    look(CODEX, codex)
-  }
-
-  const guides: string[] = []
   const guide = (file: string) => {
-    const text = read(join(dir, file))
+    const text = read(at(file))
     if (text === undefined) return
     guides.push(file)
     look(file, text)
   }
-  GUIDES.forEach(guide)
-  for (const folder of GUIDE_FOLDERS) for (const f of ls(join(dir, folder)).slice(0, 60)) if (f.isFile() && /\.(md|mdc)$/.test(f.name)) guide(`${folder}/${f.name}`)
-
-  const skills: AiSetup['skills'] = []
-  for (const { folder, type } of SKILLS)
-    for (const f of ls(join(dir, folder)).slice(0, 100)) {
+  const skillsIn = (folder: string, type: AiSetup['skills'][number]['type']) => {
+    for (const f of ls(at(folder)).slice(0, 200)) {
       const file = type === 'skill' ? `${folder}/${f.name}/SKILL.md` : `${folder}/${f.name}`
-      if (type === 'skill' ? f.isFile() : !/\.md$/.test(f.name)) continue
-      const text = read(join(dir, file))
+      if (f.name.startsWith('.') || (type === 'skill' ? f.isFile() : !/\.md$/.test(f.name))) continue
+      const text = read(at(file))
       if (text === undefined) continue
       const name = type === 'skill' ? f.name : f.name.replace(/(\.prompt|\.agent)?\.md$/, '')
       if (!skills.some((s) => s.type === type && s.name === name)) skills.push({ type, name, file })
       look(file, text)
     }
-  const ai: AiSetup = { servers: [...servers.values()], guides, skills, exposed: [...exposed.values()] }
-  return ai.servers.length || guides.length || skills.length || exposed.size ? ai : undefined
+  }
+  return { add, look, variables, guide, skillsIn, done: (): AiSetup => ({ servers: [...servers.values()], guides, skills, exposed: [...exposed.values()] }) }
+}
+/** The servers in a settings file, which not every tool puts directly in the same place. */
+const serversAt = (j: Record<string, unknown>, path: string[]): unknown => {
+  const found = path.reduce<unknown>((x, k) => (isObject(x) ? x[k] : undefined), j)
+  return isObject(found) && path.at(-1) === 'mcp' && isObject(found.servers) ? found.servers : found
+}
+
+export function findAi(dir: string): AiSetup | undefined {
+  const at = (file: string) => join(dir, file)
+  const g = gather(at)
+  for (const { file, at: key } of SETTINGS) {
+    const text = read(at(file))
+    if (!text) continue
+    const j = looseJson(text)
+    g.add(file, serversAt(j, [key]))
+    g.variables(file, j.env)
+    g.look(file, text)
+  }
+  const codex = read(at(CODEX))
+  if (codex) {
+    g.add(CODEX, codexServers(codex))
+    g.look(CODEX, codex)
+  }
+  GUIDES.forEach(g.guide)
+  for (const folder of GUIDE_FOLDERS) for (const f of ls(at(folder)).slice(0, 60)) if (f.isFile() && /\.(md|mdc)$/.test(f.name)) g.guide(`${folder}/${f.name}`)
+  for (const { folder, type } of SKILLS) g.skillsIn(folder, type)
+  const ai = g.done()
+  return ai.servers.length || ai.guides.length || ai.skills.length || ai.exposed.length ? ai : undefined
+}
+
+const SYSTEM: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }
+
+/** The AI tools on this computer, with their servers, skills and instructions. Reads only their own settings, and only when asked to. */
+export function findComputer(): Computer {
+  const home = homedir()
+  const short = (file: string) => (file.startsWith(home + sep) ? `~/${file.slice(home.length + 1).replaceAll('\\', '/')}` : file)
+  const g = gather((file) => (file.startsWith('~/') ? join(home, file.slice(2)) : file))
+  const clients: Computer['clients'] = []
+  for (const c of CLIENTS) {
+    if (c.id === 'claude-code') {
+      const text = read(join(home, '.claude.json'))
+      if (!text && !existsSync(join(home, '.claude'))) continue
+      clients.push({ id: c.id, file: '~/.claude.json' })
+      const j = looseJson(text ?? '')
+      g.add('~/.claude.json', j.mcpServers)
+      // Servers that were added for one project only.
+      for (const p of Object.values(isObject(j.projects) ? j.projects : {})) if (isObject(p)) g.add('~/.claude.json', p.mcpServers)
+      g.variables('~/.claude/settings.json', looseJson(read(join(home, '.claude/settings.json')) ?? '').env)
+      continue
+    }
+    const file = settingsFile(c)
+    if (!file || !existsSync(dirname(file))) continue
+    const text = read(file)
+    // The folder alone is enough for a tool that has a folder to itself.
+    if (text === undefined && !/^\.|claude|zed|devin/i.test(basename(dirname(file)))) continue
+    clients.push({ id: c.id, file: text === undefined ? undefined : short(file) })
+    if (text) g.add(short(file), c.format === 'toml' ? codexServers(text) : serversAt(looseJson(text), c.at ?? []))
+  }
+  for (const f of ['~/.claude/CLAUDE.md', '~/.codex/AGENTS.md', '~/.gemini/GEMINI.md', '~/.config/opencode/AGENTS.md']) g.guide(f)
+  for (const { folder, type } of SKILLS) if (!folder.startsWith('.github')) g.skillsIn(`~/${folder}`, type)
+  g.skillsIn('~/.codex/prompts', 'command')
+  g.skillsIn('~/.config/opencode/agent', 'agent')
+  g.skillsIn('~/.config/opencode/command', 'command')
+  return { kind: 'computer', name: computerName(), os: SYSTEM[process.platform], at: Date.now(), clients, ai: g.done() }
+}
+
+export async function importComputer(vault: Vault, c: Computer): Promise<string> {
+  const had = vault.data.computers.find((x) => x.name === c.name)
+  await vault.commit([{ id: had?.id, put: c }])
+  return had ? 'updated' : 'added'
 }

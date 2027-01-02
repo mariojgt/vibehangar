@@ -12,8 +12,7 @@ import { showDay } from '../log.tsx'
 import { refreshNow, useBusy } from '../refresh.ts'
 import { act, go, useData } from '../store.ts'
 import { ago, Button, Card, ConfirmButton, cx, Empty, Ext, IconButton, Page, Segmented, Select, Tag } from '../ui.tsx'
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+import { plural } from '../../../shared/text.ts'
 
 export function AccountsPage() {
   const d = useData()

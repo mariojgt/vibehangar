@@ -9,6 +9,7 @@ import { addDays, showDay } from './log.tsx'
 import { refreshNow, useBusy } from './refresh.ts'
 import { go } from './store.ts'
 import { ago, Button, cx } from './ui.tsx'
+import { plural } from '../../shared/text.ts'
 
 /** Everything that shows releases, builds and errors read from connected accounts. */
 
@@ -34,8 +35,6 @@ export const AppState = ({ x }: { x: AppLive }) => {
   const text = release && (release === x.state || !x.check) ? RUN[release].deploy : x.check?.check ? RUN[x.check.check.state].check : 'No releases yet'
   return <span className={cx('inline-flex items-center gap-1.5 font-medium whitespace-nowrap', RUN[x.state].tone)}><RunMark state={x.state} size={17} />{text}</span>
 }
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /** One app on the status wall. */
 export function StateCard({ app, x }: { app: Rec<App>; x: AppLive }) {

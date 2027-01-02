@@ -20,6 +20,7 @@ import { connectable, connectTo, launch, stateOf } from './connect.ts'
 import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
 import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
+import { findComputer, importComputer } from './ai.ts'
 import { runBackup, setUpBackup } from './backup.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
@@ -35,6 +36,8 @@ const HELP = `Vibehangar ${VERSION}
   apps                            List apps with their monthly cost
   scan [folder]                   Show what is in your projects. Saves nothing.
   scan [folder] --save            Save it, encrypted. Add --files for signing keys too
+  computer                        Show the AI tools, MCP servers and skills on this computer
+  computer --save                 Save that list, encrypted
   check [app]                     What your apps still need, and whether this computer can run one
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
@@ -257,6 +260,19 @@ async function main(argv: string[]): Promise<void> {
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
       return say(`\n${projects.length} ${projects.length === 1 ? 'project' : 'projects'}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
+    }
+
+    case 'computer': {
+      const c = findComputer()
+      const by = (type: string) => c.ai.skills.filter((s) => s.type === type).map((s) => s.name).join(', ')
+      say(`${c.name}${c.os ? ` (${c.os})` : ''}\n`)
+      say(`  AI tools     ${c.clients.map((x) => CLIENTS.find((y) => y.id === x.id)?.name ?? x.id).join(', ') || 'none found'}`)
+      for (const s of c.ai.servers) say(`  MCP server   ${s.name}${s.runs ? `, ${s.runs}` : ''}\n               ${s.in.join(', ')}`)
+      for (const [type, name] of [['skill', 'Skills'], ['agent', 'Agents'], ['command', 'Commands']] as const) if (by(type)) say(`  ${name.padEnd(12)} ${by(type)}`)
+      if (c.ai.guides.length) say(`  Instructions ${c.ai.guides.join(', ')}`)
+      for (const x of c.ai.exposed) say(`  WARNING      ${x.file} has a key written out in it: ${x.what}`)
+      if (!o.save) return say('\nNothing was saved. Add --save to store this, encrypted. The values of keys are never read into it.')
+      return say(`\n${c.name} was ${await importComputer(await connect(), c)}.`)
     }
 
     case 'check': {

@@ -1,5 +1,5 @@
 import {
-  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
+  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
   type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Task,
 } from './model.ts'
 
@@ -71,6 +71,7 @@ const ENTITY: Record<Kind, Fix> = {
     repos: list(shape<{ url: string; label?: string }>({ url: [text, undefined], label: text })), links: list(shape<{ label: string; url: string }>({ label: [text, ''], url: [text, undefined] })),
     layout: byName(place), connections: list(shape<{ from: string; to: string; label?: string }>({ from: [text, undefined], to: [text, undefined], label: text })),
   }),
+  computer: shape<Computer>({ name: [text, NAMELESS], os: text, at: [number, 0], clients: [list(shape<Computer['clients'][number]>({ id: [text, undefined], file: text })), []], ai: [ai, { servers: [], guides: [], skills: [], exposed: [] }] }),
   environment: shape<Environment>({ appId: [text, ''], name: [text, NAMELESS], type: [oneOf(ENV_TYPES), 'other'], url: text, hostId: text, region: text, deploy: text, envFile: text, notes: text }),
   service: shape<Service>({
     name: [text, NAMELESS], provider: [text, 'custom'], category: [oneOf(CATEGORIES), 'other'], appIds: [list(text), []], purpose: text, account: text, dashboardUrl: text, plan: text, cost, renewsOn: text, setup: text, notes: text,

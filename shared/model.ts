@@ -266,7 +266,19 @@ export interface Live {
   alerts: LiveAlert[]
 }
 
-export type Entity = App | Environment | Service | Domain | Secret | FileEntry | Task | Settings | Connection | Live
+/** The AI tools of one computer, as their own settings say. A scan of that computer keeps it up to date. */
+export interface Computer {
+  kind: 'computer'
+  name: string
+  os?: string
+  /** When it was last scanned. */
+  at: number
+  /** AI tools that are on it, by their id in clients.ts, with the settings file that was read. */
+  clients: { id: string; file?: string }[]
+  ai: AiSetup
+}
+
+export type Entity = App | Computer | Environment | Service | Domain | Secret | FileEntry | Task | Settings | Connection | Live
 export type Kind = Entity['kind']
 export type Rec<T extends Entity = Entity> = T & { id: string; rev: number; updatedAt: number; hasSecret: boolean }
 
@@ -284,6 +296,7 @@ export interface Data {
   tasks: Rec<Task>[]
   connections: Rec<Connection>[]
   live: Rec<Live>[]
+  computers: Rec<Computer>[]
   settings: Settings
 }
 
@@ -291,7 +304,7 @@ const envRank: Record<EnvType, number> = { production: 0, staging: 1, local: 2, 
 
 export function toData(records: Iterable<Rec>): Data {
   const d: Data = {
-    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], connections: [], live: [], settings: DEFAULT_SETTINGS,
+    apps: [], environments: [], services: [], domains: [], secrets: [], files: [], tasks: [], connections: [], live: [], computers: [], settings: DEFAULT_SETTINGS,
   }
   for (const r of records) {
     if (r.kind === 'app') d.apps.push(r)
@@ -303,6 +316,7 @@ export function toData(records: Iterable<Rec>): Data {
     else if (r.kind === 'task') d.tasks.push(r)
     else if (r.kind === 'connection') d.connections.push(r)
     else if (r.kind === 'live') d.live.push(r)
+    else if (r.kind === 'computer') d.computers.push(r)
     else if (r.kind === 'settings') d.settings = { ...DEFAULT_SETTINGS, ...r }
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
@@ -311,6 +325,7 @@ export function toData(records: Iterable<Rec>): Data {
   d.domains.sort(byName)
   d.files.sort(byName)
   d.connections.sort(byName)
+  d.computers.sort(byName)
   d.environments.sort((a, b) => envRank[a.type] - envRank[b.type] || byName(a, b))
   d.secrets.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key))
   d.tasks.sort((a, b) => Number(a.done) - Number(b.done) || b.createdAt - a.createdAt)

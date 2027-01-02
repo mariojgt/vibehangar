@@ -1,6 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { ENV_TYPES, type App, type Data, type Environment, type Rec, type Secret } from './model.ts'
-import { PROVIDER, type Provider, providerOfServer, PROVIDERS } from './providers.ts'
+import { PROVIDER, type Provider, PROVIDERS } from './providers.ts'
+import { placeName, toolList } from './tools.ts'
 
 /** Answers "where is it?". The web app, the command line and the AI tools all ask here, so they all give the same answer. */
 
@@ -44,19 +45,13 @@ export function findable(d: Data): Found[] {
     add({ kind: 'app', id: a.id, title: a.name, where: list(a.description, url?.replace(/^https?:\/\//, ''), a.localPath) || 'App', apps: [a], url, path: a.localPath }, 'app project', a.slug, a.stack?.join(' '), a.notes, a.setup, a.status)
     for (const r of a.repos ?? []) add({ kind: 'repo', id: a.id, title: r.url.replace(/^https?:\/\/(www\.)?/, ''), where: list(r.label, `Code of ${a.name}`), apps: [a], url: r.url }, 'code repo repository git')
   }
-  // One line for a tool, with every app that has it.
-  const tools = new Map<string, { title: string; file: string; apps: Rec<App>[]; more: string; provider?: string }>()
-  for (const a of d.apps) {
-    const ai = a.needs?.ai
-    const tool = (key: string, title: string, file: string, more: string, provider?: string) => {
-      const had = tools.get(key)
-      if (had) had.apps.push(a)
-      else tools.set(key, { title, file, apps: [a], more, provider })
-    }
-    for (const s of ai?.servers ?? []) tool(`mcp ${s.name} ${s.runs}`, `${s.name} MCP server`, s.in[0] ?? '', `mcp server ai tool ${s.runs ?? ''}`, providerOfServer(s)?.id)
-    for (const s of ai?.skills ?? []) tool(`${s.type} ${s.name}`, `${s.name} ${s.type}`, s.file, 'ai tool skill agent command prompt')
+  for (const t of toolList(d)) {
+    const first = t.places[0]!
+    add({
+      kind: 'tool', id: t.id, title: `${t.name} ${t.kind === 'server' ? 'MCP server' : t.kind}`, where: `${first.app ? 'In' : 'On'} ${t.places.map(placeName).join(', ')}: ${first.files[0] ?? ''}`,
+      apps: t.places.flatMap((p) => p.app ?? []), provider: t.provider, path: first.app ? join(first.app.localPath, first.files[0] ?? '') : first.files[0],
+    }, 'ai tool mcp server skill agent command prompt', t.runs)
   }
-  for (const [key, t] of tools) add({ kind: 'tool', id: key, title: t.title, where: `In ${names(t.apps)}: ${t.file}`, apps: t.apps, provider: t.provider, path: join(t.apps[0]!.localPath, t.file) }, t.more)
   for (const s of d.services) {
     const apps = appsOf(s.appIds)
     add({ kind: 'service', id: s.id, title: s.name, where: list(s.account && `Login ${s.account}`, apps.length ? `used by ${names(apps)}` : 'not used by any app').replace(/^./, (c) => c.toUpperCase()), apps, provider: s.provider, url: s.dashboardUrl }, 'service login account tool', PROVIDER.get(s.provider)?.name, s.category, s.purpose, s.plan, s.notes, s.setup)

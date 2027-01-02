@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowUpRight, Bot, Boxes, CreditCard, FileKey, FileText, FolderGit2, Globe, KeyRound, LayoutDashboard, ListChecks, Lock, Menu, Plug, Rocket, Search, Settings, ShieldCheck, Sparkles, Waypoints, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AiSwitch } from './ai.tsx'
 import { closeEditor, create, edit, Editor } from './editor.tsx'
@@ -14,6 +14,7 @@ import { NeedsPage } from './pages/needs.tsx'
 import { ReleasesPage } from './pages/releases.tsx'
 import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
+import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
 import { act, go, lock, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
@@ -23,7 +24,7 @@ import { Legal, NewTerms } from './terms.tsx'
 import { Button, cx, Dialog, IconButton, Page } from './ui.tsx'
 
 const NAV: [path: string, label: string, icon: LucideIcon][] = [
-  ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['domains', 'Domains', Globe],
+  ['', 'Dashboard', LayoutDashboard], ['apps', 'Apps', Boxes], ['keys', 'Keys', KeyRound], ['needs', 'Needs', ListChecks], ['releases', 'Releases', Rocket], ['costs', 'Costs', CreditCard], ['security', 'Security', ShieldCheck], ['map', 'Map', Waypoints], ['services', 'Services', Wrench], ['tools', 'AI tools', Sparkles], ['domains', 'Domains', Globe],
 ]
 const NAV2: typeof NAV = [['accounts', 'Accounts', Plug], ['connect', 'Connect AI', Bot], ['activity', 'Activity', Activity], ['settings', 'Settings', Settings]]
 
@@ -116,6 +117,7 @@ function view(r: string[]): ReactNode {
     case 'needs': return <NeedsPage />
     case 'map': return <MapPage />
     case 'services': return r[1] ? <ServicePage id={r[1]} /> : <ServicesPage />
+    case 'tools': return <ToolsPage />
     case 'domains': return <DomainsPage />
     case 'costs': return <CostsPage />
     case 'releases': return <ReleasesPage />
@@ -151,7 +153,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
       return {
         id: `${f.kind}-${f.id}-${f.title}`, title: f.title, sub: f.where, kind: FOUND[f.kind], mono: f.kind === 'key', link: f.kind === 'service' || f.kind === 'domain' ? safeUrl(f.url) : undefined,
         icon: f.kind === 'app' ? <AppIcon app={app!} size={30} /> : f.provider ? <ProviderIcon id={f.provider} size={30} /> : <Glyph icon={KIND_ICON[f.kind]} />,
-        open: () => (f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : f.kind === 'service' ? go(`services/${f.id}`) : edit(f.id)),
+        open: () => (f.kind === 'tool' && !app ? go('tools') : f.kind === 'app' ? go(`apps/${app!.slug}`) : tab ? go(`apps/${app!.slug}/${tab}`) : f.kind === 'repo' ? void window.open(safeUrl(f.url), '_blank', 'noopener,noreferrer') : f.kind === 'account' ? go('accounts') : f.kind === 'service' ? go(`services/${f.id}`) : edit(f.id)),
       }
     }
     const pages = [...NAV, ...NAV2].filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))

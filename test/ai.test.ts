@@ -5,11 +5,12 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { looseJson } from '../cli/ai.ts'
 import { importScan, scanProject } from '../cli/scan.ts'
-import { createVault } from '../shared/auth.ts'
+import { createToken, createVault } from '../shared/auth.ts'
 import { find, findable } from '../shared/find.ts'
 import { providerOfServer } from '../shared/providers.ts'
 import { findIssues } from '../shared/report.ts'
-import { startServer } from './helpers.ts'
+import { toolList } from '../shared/tools.ts'
+import { cli, startServer } from './helpers.ts'
 
 function project(t: TestContext, files: Record<string, string>): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ai-')))
@@ -87,4 +88,43 @@ test('settings that are broken or odd do not stop a scan', (t) => {
     assert.doesNotThrow(() => scanProject(project(t, { 'package.json': '{}', '.mcp.json': text, '.codex/config.toml': text + '\n[mcp_servers.__proto__]\ncommand = "x"' })))
   assert.deepEqual(looseJson('{"a": "// not, a comment ,}", "b": [1, 2, ], }'), { a: '// not, a comment ,}', b: [1, 2] })
   assert.equal(({} as Record<string, unknown>).command, undefined)
+})
+
+test('a computer lists the tools, servers and skills of every AI tool on it', { skip: process.platform === 'win32' }, async (t) => {
+  const secret = made('', 40)
+  const home = project(t, {
+    '.claude.json': JSON.stringify({ oauthAccount: { token: secret }, mcpServers: { github: { type: 'http', url: 'https://api.githubcopilot.com/mcp', headers: { Authorization: `Bearer ${secret}` } } }, projects: { '/x/shop': { mcpServers: { shop: { command: 'npx', args: ['shop-mcp'] } }, history: [secret] } } }),
+    '.claude/skills/notes/SKILL.md': 'x', '.claude/CLAUDE.md': 'Be short.', '.codex/prompts/fix.md': 'Fix', '.claude/skills/.hidden/SKILL.md': 'x',
+    '.cursor/mcp.json': JSON.stringify({ mcpServers: { github: { url: 'https://api.githubcopilot.com/mcp' } } }),
+    '.codex/config.toml': '[mcp_servers.docs]\ncommand = "uvx"\nargs = ["docs-mcp"]\n',
+  })
+  const server = await startServer()
+  t.after(() => server.stop())
+  const { vault } = await createVault(server.url, 'test-code', 'pw')
+  const token = await createToken(vault, 'Terminal', { write: true, secrets: 'none' }, null)
+  const env = { HOME: home, VIBEHANGAR_COMPUTER: 'laptop', VIBEHANGAR_URL: server.url, VIBEHANGAR_TOKEN: token, CODEX_HOME: '', COPILOT_HOME: '' }
+  const look = await cli(['computer'], env)
+  assert.match(look.out, /AI tools     Claude Code, Codex.*, Cursor\n/, look.err)
+  assert.match(look.out, /Nothing was saved/)
+  assert.ok(!look.out.includes(secret.slice(0, 20)))
+  await vault.sync()
+  assert.equal(vault.data.computers.length, 0)
+
+  for (const word of ['added', 'updated']) assert.match((await cli(['computer', '--save'], env)).out, new RegExp(`laptop was ${word}`))
+  await vault.sync()
+  const [c, ...more] = vault.data.computers
+  assert.equal(more.length, 0)
+  assert.deepEqual(c!.ai.servers, [
+    { name: 'github', in: ['~/.claude.json', '~/.cursor/mcp.json'], runs: 'api.githubcopilot.com' }, { name: 'shop', in: ['~/.claude.json'], runs: 'shop-mcp' }, { name: 'docs', in: ['~/.codex/config.toml'], runs: 'docs-mcp' },
+  ])
+  assert.deepEqual(c!.ai.skills.map((s) => s.file), ['~/.claude/skills/notes/SKILL.md', '~/.codex/prompts/fix.md'])
+  assert.deepEqual(c!.ai.exposed, [{ file: '~/.claude.json', what: 'Authorization' }])
+  assert.ok(!JSON.stringify(c).includes(secret.slice(0, 20)))
+
+  // The same server in a project is the same tool, in one more place.
+  await importScan(vault, scanProject(project(t, { 'package.json': '{}', '.mcp.json': JSON.stringify({ mcpServers: { github: { url: 'https://api.githubcopilot.com/mcp' } } }) })))
+  const github = toolList(vault.data).find((x) => x.name === 'github')!
+  assert.deepEqual([github.provider, github.places.map((p) => p.files)], ['github', [['~/.claude.json', '~/.cursor/mcp.json'], ['.mcp.json']]])
+  assert.match(find(findable(vault.data), 'github mcp')[0]!.where, /^On laptop, .*: ~\/\.claude\.json$/)
+  assert.ok(findIssues(vault.data).some((i) => i.title === 'laptop: a key is written out in the settings of your AI tools'))
 })

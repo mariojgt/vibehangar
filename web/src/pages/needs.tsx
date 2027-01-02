@@ -10,8 +10,7 @@ import { create, edit } from '../editor.tsx'
 import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { act, go, toast, useData } from '../store.ts'
 import { ago, Button, Card, CodeBlock, CopyButton, cx, Dialog, Empty, Ext, Field, IconButton, Input, Page, PasswordInput, Select, Tag, Textarea } from '../ui.tsx'
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+import { plural } from '../../../shared/text.ts'
 
 /** One socket for each thing an app needs: filled when it is there, open when it is missing. */
 function Sockets({ needs, onOver, big }: { needs: Need[]; onOver?: (n: Need | null) => void; big?: boolean }) {

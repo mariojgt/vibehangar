@@ -24,6 +24,16 @@ export async function addDemoData(vault: Vault): Promise<void> {
   const ago = (days: number) => Date.now() - days * 86400000
   const on = (path: string, worked: number, computer = 'Ana-MacBook') => ({ computer, path, seen: ago(1), worked: ago(worked) })
 
+  changes.push({
+    id: newId(), put: {
+      kind: 'computer', name: 'Ana-MacBook', os: 'macOS', at: ago(1), clients: [{ id: 'claude-code', file: '~/.claude.json' }, { id: 'cursor', file: '~/.cursor/mcp.json' }, { id: 'codex', file: '~/.codex/config.toml' }],
+      ai: {
+        servers: [{ name: 'vibehangar', in: ['~/.claude.json', '~/.cursor/mcp.json', '~/.codex/config.toml'], runs: 'node' }, { name: 'supabase', in: ['~/.cursor/mcp.json'], runs: '@supabase/mcp-server-supabase' }, { name: 'figma', in: ['~/.claude.json'], runs: 'mcp.figma.com' }, { name: 'github', in: ['~/.claude.json', '~/.cursor/mcp.json'], runs: 'api.githubcopilot.com' }],
+        guides: ['~/.claude/CLAUDE.md'], exposed: [{ file: '~/.cursor/mcp.json', what: 'GITHUB_TOKEN' }],
+        skills: [{ type: 'skill', name: 'write-release-notes', file: '~/.claude/skills/write-release-notes/SKILL.md' }, { type: 'agent', name: 'reviewer', file: '~/.claude/agents/reviewer.md' }],
+      },
+    },
+  })
   const tidesAi = {
     servers: [{ name: 'supabase', in: ['.mcp.json', '.cursor/mcp.json'], runs: '@supabase/mcp-server-supabase' }, { name: 'sentry', in: ['.mcp.json'], runs: 'mcp.sentry.dev' }, { name: 'playwright', in: ['.mcp.json'], runs: '@playwright/mcp' }],
     guides: ['CLAUDE.md', 'AGENTS.md', '.cursor/rules/design.mdc'], skills: [{ type: 'skill' as const, name: 'release', file: '.claude/skills/release/SKILL.md' }, { type: 'command' as const, name: 'check-tides', file: '.claude/commands/check-tides.md' }],
