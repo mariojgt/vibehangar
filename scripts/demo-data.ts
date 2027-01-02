@@ -118,5 +118,6 @@ export async function addDemoData(vault: Vault): Promise<void> {
   await vars(foxProd, { APP_KEY: fake('app-key-'), DB_PASSWORD: fake('db-'), STRIPE_SECRET: fake('stripe-fox-'), RESEND_API_KEY: fake('resend-shared-'), ANTHROPIC_API_KEY: fake('anthropic-') })
   await vars(panelaLocal, { EXPO_PUBLIC_SUPABASE_URL: 'https://demo.supabase.example', ANTHROPIC_API_KEY: fake('anthropic-panela-') })
   await vault.uploadFile({ appId: ids.recipe, name: 'upload-key.jks', purpose: 'Play Store upload key', path: 'android/app/upload-key.jks' }, utf8('not a real keystore'))
+  await vault.uploadFile({ appId: ids.recipe, name: 'distribution.p12', purpose: 'Apple distribution certificate', path: 'ios/distribution.p12', expiresOn: day(24) }, utf8('not a real certificate'))
   await vault.uploadFile({ appId: ids.recipe, name: 'AuthKey_DEMO.p8', purpose: 'App Store Connect key' }, utf8('not a real key'))
 }

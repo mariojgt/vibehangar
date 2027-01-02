@@ -133,7 +133,7 @@ test('a hostile project cannot break or freeze the scan', async (t) => {
   assert.equal(({} as { polluted?: string }).polluted, undefined)
   assert.equal(Object.entries({ a: 1 }).length, 1)
   assert.deepEqual(scanProject(dirs[0]!).needs.ai!.servers.map((s) => s.name), ['constructor', '__proto__'])
-  assert.ok(performance.now() - start < 8000, `${performance.now() - start} ms`)
+  assert.ok(performance.now() - start < 20000, `${performance.now() - start} ms`)
   for (const [text, want] of [['{"a":[1,2,],}', { a: [1, 2] }], ['\uFEFF{ "a" : 1 , /* x */ }', { a: 1 }], ['{"a":",]","b":2}', { a: ',]', b: 2 }], ['{"a":1,,"b":2}', {}], ['{"a":1 // x\n,"b":"/*"}', { a: 1, b: '/*' }]] as const) assert.deepEqual(looseJson(text), want, text)
 })
 

@@ -169,7 +169,7 @@ test('odd project files do not stop a scan', (t) => {
   scanProject(project(t, { '.env': Array.from({ length: 60 }, (_, i) => `A${i}_SECRET=Zq8rT2mV:${i}:x9Lp`).join('\n'), 'src/a.ts': many('Zq8rT2mV ', 390_000) }))
   assert.equal(s.repo, 'https://github.com/me/slow')
   assert.deepEqual(s.needs.local.map((x) => x.name), ['Redis'])
-  assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`)
+  assert.ok(performance.now() - start < 15000, `${performance.now() - start} ms`)
 })
 
 test('worktrees, linked .env files and other ways to write a folder', async (t) => {

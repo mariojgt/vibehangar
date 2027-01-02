@@ -1,5 +1,6 @@
 import { Api, type AiAccess, type Revision, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
 import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
+import { endOfFile, endOfValue } from './ends.ts'
 import { mend } from './mend.ts'
 import { toData, type Data, type Entity, type Rec } from './model.ts'
 
@@ -213,6 +214,8 @@ export class Vault {
       if (c.secret !== undefined) {
         if (c.secret === null) op.secret = null
         else {
+          // What the value says about itself is right. A date that somebody typed stays when it says nothing.
+          if (data.kind === 'secret') data.expiresOn = endOfValue(c.secret) ?? data.expiresOn
           if (data.kind === 'secret') data.fp = c.secret.length >= 12 ? await fingerprint(this.secretKey, c.secret) : undefined
           op.secret = await this.box.seal(c.secret, `${lockFor(data.kind)}/${id}`)
         }
@@ -299,7 +302,7 @@ export class Vault {
   async uploadFile(entry: Omit<Extract<Entity, { kind: 'file' }>, 'kind' | 'size'>, content: Bytes): Promise<string> {
     const id = newId()
     await this.api.putBytes(`/files/${id}`, await this.box.sealBytes(content, `file/${id}`))
-    await this.commit([{ id, put: { kind: 'file', size: content.length, ...entry } }])
+    await this.commit([{ id, put: { kind: 'file', size: content.length, ...entry, expiresOn: endOfFile(content) ?? entry.expiresOn } }])
     return id
   }
   async downloadFile(id: string): Promise<Bytes> {

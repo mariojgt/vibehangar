@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronLeft, ChevronRight, CreditCard, Globe, Plug, SquareCheck, type LucideIcon } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, CreditCard, Globe, KeyRound, Plug, SquareCheck, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { TokenInfo } from '../../shared/api.ts'
 import { calendarFile, datesAhead, sayDate } from '../../shared/calendar.ts'
@@ -11,11 +11,11 @@ import { plural } from '../../shared/text.ts'
 import { Button, Card, cx, Dialog, download, IconButton } from './ui.tsx'
 
 export const DATE_TYPE: Record<DateEvent['type'], { icon: LucideIcon; tone: string }> = {
-  payment: { icon: CreditCard, tone: 'text-series' }, domain: { icon: Globe, tone: 'text-series2' }, task: { icon: SquareCheck, tone: 'text-ink2' }, access: { icon: Plug, tone: 'text-ink2' },
+  payment: { icon: CreditCard, tone: 'text-series' }, domain: { icon: Globe, tone: 'text-series2' }, key: { icon: KeyRound, tone: 'text-ink2' }, task: { icon: SquareCheck, tone: 'text-ink2' }, access: { icon: Plug, tone: 'text-ink2' },
 }
 export const openDate = (e: DateEvent) => (e.id ? edit(e.id) : go('connect'))
 
-/** A month with every payment, domain, task and token that has a date in it. */
+/** A month with every payment, domain, key, task and token that has a date in it. */
 export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
   const today = dayOf(Date.now())
   const [month, setMonth] = useState(today.slice(0, 7))
@@ -53,7 +53,7 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
       </ol>
       <ul className="mt-3 space-y-1 sm:hidden">{events.map((e, i) => <li key={i} className="flex items-center gap-2"><span className="w-14 shrink-0 text-[0.9rem] text-ink2">{showDay(e.date)}</span><span className="min-w-0 flex-1">{chip(e, i)}</span></li>)}</ul>
       <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[0.92rem] text-ink2">
-        {([['payment', 'Payments'], ['domain', 'Domains'], ['task', 'Tasks'], ['access', 'AI tokens']] as const).map(([t, text]) => { const { icon: Icon, tone } = DATE_TYPE[t]; return <span key={t} className="flex items-center gap-1.5"><Icon size={14} className={tone} />{text}</span> })}
+        {([['payment', 'Payments'], ['domain', 'Domains'], ['key', 'Keys'], ['task', 'Tasks'], ['access', 'AI tokens']] as const).map(([t, text]) => { const { icon: Icon, tone } = DATE_TYPE[t]; return <span key={t} className="flex items-center gap-1.5"><Icon size={14} className={tone} />{text}</span> })}
         <span className="ml-auto tabular-nums">{events.length ? <>{due > 0 && <strong className="font-semibold text-ink">{money(Math.round(due * 100) / 100, d.settings.currency)}</strong>}{due > 0 && ' on these dates'}</> : 'Nothing this month'}</span>
       </div>
       <InYourCalendar d={d} tokens={tokens} />
@@ -72,7 +72,7 @@ function InYourCalendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
       <Button look="quiet" small icon={CalendarPlus} className="mt-2 -ml-2" onClick={() => setOpen(true)}>Get reminders in your own calendar</Button>
       <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title="Your own calendar">
         <div className="space-y-4">
-          <p>This gives you a file with {plural(events.length, 'date')} of the next 12 months: domains, yearly payments, tasks and tokens that end. Open it with Google Calendar, Apple Calendar or Outlook, and they remind you.</p>
+          <p>This gives you a file with {plural(events.length, 'date')} of the next 12 months: domains, yearly payments, keys and tokens that end, and tasks. Open it with Google Calendar, Apple Calendar or Outlook, and they remind you.</p>
           <p className="text-ink2">It holds names, dates and prices, and no keys. Whoever runs your calendar can read them. When something changes here, download it again. Most calendars then replace the entries instead of adding them twice.</p>
           <div className="flex justify-end gap-2"><Button look="quiet" onClick={() => setOpen(false)}>Cancel</Button><Button look="primary" icon={CalendarPlus} onClick={save}>Download the file</Button></div>
         </div>

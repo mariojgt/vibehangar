@@ -209,3 +209,47 @@ test('a service is found by a part of its name, and the list closes before the f
   assert.deepEqual(ui.problems.slice(before), [])
   await p.context().close()
 })
+
+test('a key and a signing file can have a last day, and it shows before it is there', async () => {
+  const before = ui.problems.length
+  const p = await ui.page()
+  const { url, vault } = await demo(ui)
+  const soon = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10)
+  await unlock(p, url)
+  await open(p, '/apps/tidewatch/variables')
+  await p.getByRole('button', { name: 'Edit SENTRY_DSN' }).click()
+  const form = p.getByRole('dialog', { name: 'Edit variable' })
+  await form.getByLabel('Last day it works').fill(soon)
+  await form.getByRole('button', { name: 'Save' }).click()
+  await p.getByText('Works for 9 more days').waitFor()
+
+  // A value that says so itself needs no typing.
+  await p.getByRole('button', { name: 'Edit SENTRY_DSN' }).click()
+  const token = [{ alg: 'none' }, { exp: Date.parse('2031-05-06') / 1000 }].map((x) => Buffer.from(JSON.stringify(x)).toString('base64url')).join('.') + '.c2ln'
+  await form.getByLabel('Value').fill('something else')
+  assert.equal(await form.getByLabel('Last day it works').inputValue(), '', 'the date belonged to the old value')
+  await form.getByLabel('Value').fill(token)
+  await form.getByText('Read from the value.').waitFor()
+  assert.equal(await form.getByLabel('Last day it works').inputValue(), '2031-05-06')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await form.waitFor({ state: 'hidden' })
+  await vault.sync()
+  assert.ok(vault.data.secrets.some((s) => s.key === 'SENTRY_DSN' && s.expiresOn === '2031-05-06'))
+
+  const file = vault.data.files[0]!
+  const app = vault.data.apps.find((a) => a.id === file.appId)!
+  await open(p, `/apps/${app.slug}/files`)
+  await p.getByRole('button', { name: `Edit ${file.name}` }).click()
+  const edit = p.getByRole('dialog', { name: file.name })
+  await edit.getByLabel('What it is for').fill('Uploads to the store')
+  await edit.getByLabel('Last day it works').fill(soon)
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await p.getByText('Uploads to the store').waitFor()
+  await p.getByText('Works for 9 more days').waitFor()
+  await open(p, '/')
+  await p.getByRole('button', { name: /^Show all \d+$/ }).click()
+  await p.getByRole('button', { name: new RegExp(`${file.name} of ${app.name} stops working in 9 days`) }).first().click()
+  await p.getByRole('button', { name: `Edit ${file.name}` }).waitFor()
+  assert.deepEqual(ui.problems.slice(before), [])
+  await p.context().close()
+})

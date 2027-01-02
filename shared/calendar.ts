@@ -4,7 +4,7 @@ import { datesBetween, dayOf, money, type DateEvent } from './report.ts'
 /** What happens on a date, in a few words. */
 export function sayDate(e: DateEvent): string {
   if (e.type === 'payment') return `${e.title}${e.cost?.amount ? ` charges ${money(e.cost.amount, e.cost.currency)}` : ' renews'}`
-  return e.type === 'domain' ? `${e.title} ${e.urgent ? 'expires' : 'renews'}` : e.type === 'task' ? `${e.title} is due` : `Token ${e.title} stops working`
+  return e.type === 'domain' ? `${e.title} ${e.urgent ? 'expires' : 'renews'}` : e.type === 'task' ? `${e.title} is due` : e.type === 'key' ? `${e.title} stops working` : `Token ${e.title} stops working`
 }
 
 const later = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
@@ -18,7 +18,7 @@ export function datesAhead(d: Data, tokens: { name: string; expiresAt: number | 
 /** A domain that nobody renews is gone for good, so it is in the calendar this many days earlier too. Some calendars leave out reminders. */
 const EARLY = 14
 /** Reminders at nine in the morning, so many days before. */
-const REMIND: Record<DateEvent['type'], number[]> = { payment: [7], domain: [1], task: [0], access: [7] }
+const REMIND: Record<DateEvent['type'], number[]> = { payment: [7], domain: [1], key: [14, 3], task: [0], access: [7] }
 
 /** A calendar file, as RFC 5545 describes it. Every calendar app opens one. Only names, dates and prices are in it. */
 export function calendarFile(events: DateEvent[], now = Date.now()): string {

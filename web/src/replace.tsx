@@ -6,7 +6,7 @@ import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf, type Elsewhere, 
 import { plural } from '../../shared/text.ts'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { act, useData } from './store.ts'
-import { Button, CodeBlock, CopyButton, Dialog, Ext, Field, IconButton, Segmented, Textarea, useBusy } from './ui.tsx'
+import { Button, CodeBlock, CopyButton, Dialog, Ext, Field, IconButton, LastDay, Segmented, Textarea, useBusy } from './ui.tsx'
 
 let target: string | null = null
 const subs = new Set<() => void>()
@@ -44,6 +44,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
   const key = places[0]!.secret
   const issuer = issuerOf(d, key)
   const [value, setValue] = useState('')
+  const [end, setEnd] = useState('')
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set())
   const [done, setDone] = useState<{ value: string; places: KeyPlace[]; left: Elsewhere[]; inside: KeyPlace[] } | null>(null)
   const [busy, run] = useBusy()
@@ -53,7 +54,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
     // Worked out first: once the value is new, nothing has the old one any more.
     const left = elsewhere(d, chosen)
     let inside: KeyPlace[] = []
-    if (await act(async (v) => void (inside = await replaceValue(v, chosen.map((p) => p.secret), value.trim())))) {
+    if (await act(async (v) => void (inside = await replaceValue(v, chosen.map((p) => p.secret), value.trim(), end || undefined)))) {
       setDone({ value: value.trim(), places: chosen, left, inside })
       onTyped(false)
     }
@@ -68,6 +69,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
       </Step>
       <Step n={2} title="Paste it here">
         <Field label="New value"><Textarea value={value} onChange={(e) => (setValue(e.target.value), onTyped(!!e.target.value))} required rows={3} autoComplete="off" className="font-mono text-[0.88rem] break-all" /></Field>
+        <LastDay className="mt-4" value={end} onChange={setEnd} from={value} />
       </Step>
       <Step n={3} title={places.length > 1 ? `Save it in ${chosen.length === places.length ? `all ${places.length}` : `${chosen.length} of ${places.length}`} places` : 'Save it'}>
         {places.length > 1 && <p className="mb-2 text-ink2">All of these have the same value now.</p>}

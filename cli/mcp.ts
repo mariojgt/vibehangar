@@ -153,14 +153,14 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
-        variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, empty: s.hasSecret ? undefined : true })),
+        variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, worksUntil: s.expiresOn, empty: s.hasSecret ? undefined : true })),
       })),
       services: d.services.filter((s) => s.appIds.includes(a.id)).map((s) => ({
         id: s.id, name: s.name, provider: PROVIDER.get(s.provider)?.name ?? s.provider, category: s.category, purpose: s.purpose, account: s.account, plan: s.plan,
         dashboard: s.dashboardUrl, cost: s.cost, renewsOn: s.renewsOn, setup: s.setup, notes: s.notes, alsoUsedBy: appNames(v, s.appIds.filter((x) => x !== a.id)),
       })),
       domains: d.domains.filter((x) => x.appIds.includes(a.id)).map(({ appIds: _a, environmentId, hasSecret: _h, rev: _r, updatedAt: _u, kind: _k, ...x }) => ({ ...x, environment: d.environments.find((e) => e.id === environmentId)?.name })),
-      files: d.files.filter((f) => f.appId === a.id).map((f) => ({ id: f.id, name: f.name, purpose: f.purpose, path: f.path, bytes: f.size })),
+      files: d.files.filter((f) => f.appId === a.id).map((f) => ({ id: f.id, name: f.name, purpose: f.purpose, path: f.path, bytes: f.size, worksUntil: f.expiresOn })),
       tasks: d.tasks.filter((t) => t.appId === a.id).map((t) => ({ id: t.id, title: t.title, done: t.done, priority: t.priority, due: t.due, notes: t.notes })),
     }
   }
