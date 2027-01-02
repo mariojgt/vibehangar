@@ -335,7 +335,7 @@ function VariablesTab({ app, d }: TabProps) {
     }
   }
   const hide = (id?: string) => setShown((m) => (id ? new Map([...m].filter(([k]) => k !== id)) : new Map()))
-  const withValue = async (s: Rec<Secret>) => void copy((await getVault().readSecrets([s.id])).get(s.id) ?? '', `${s.key} copied`)
+  const withValue = (s: Rec<Secret>) => act(async (v) => copy((await v.readSecrets([s.id])).get(s.id) ?? '', `${s.key} copied`))
   const all = vars.length > 0 && vars.every((s) => shown.has(s.id))
 
   return (

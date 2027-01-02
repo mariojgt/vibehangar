@@ -317,6 +317,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     // One moment for all of it, so that what was deleted or unlinked together can come back together.
     const now = Date.now()
     const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[], refreshed: [] as string[] }
+    const revs: Record<string, number> = {}
     db.tx(() => {
       for (const o of ops) {
         const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', o.id)
@@ -333,12 +334,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         } else {
           const secret = o.secret === undefined ? (cur && !cur.deleted ? cur.secret : null) : o.secret
           putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name, now)
+          revs[o.id] = rev
           did[live ? 'refreshed' : cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
         }
       }
       for (const [k, ids] of Object.entries(did)) if (ids.length) audit(a.name, k === 'refreshed' ? 'live.refreshed' : `record.${k}`, ids)
     })
-    return { ok: true }
+    return { ok: true, revs }
   }
 
   // ------------------------------------------------------------------ routes

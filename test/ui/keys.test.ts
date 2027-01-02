@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
 import { CLIENTS } from '../../shared/clients.ts'
+import { replaceValue } from '../../shared/replace.ts'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
 let ui: Ui
@@ -103,6 +104,46 @@ test('a key is replaced everywhere at once, and the page says what is left to do
   await p.getByRole('dialog', { name: 'Replace STRIPE_SECRET' }).getByText('Keep the old one until the last step').waitFor()
   await p.keyboard.press('Escape')
   assert.deepEqual(ui.problems, [])
+})
+
+test('a key that another device replaces while the window is open is not overwritten without a word', async () => {
+  const before = ui.problems.length
+  const key = vault.data.secrets.find((s) => s.key === 'RESEND_API_KEY')!
+  await open(p, '/apps')
+  await open(p, '/keys')
+  await p.getByLabel('Find a key, file or login').fill('resend_api')
+  await p.getByRole('button', { name: 'Replace RESEND_API_KEY of Tidewatch' }).click()
+  const box = p.getByRole('dialog', { name: 'Replace RESEND_API_KEY' })
+  const save = box.getByRole('button', { name: 'Save new value' })
+  await box.getByLabel('New value').fill('a-value-from-this-page')
+  await vault.sync()
+  await replaceValue(vault, vault.data.secrets.filter((s) => s.key === key.key), 'a-value-from-elsewhere')
+  // The page looks for changes every few seconds, and at once when somebody comes back to it.
+  await p.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+  await box.getByText('RESEND_API_KEY got another value while this window was open').waitFor()
+  assert.ok(await save.isDisabled())
+  await box.getByRole('button', { name: 'Replace it anyway' }).click()
+
+  // The answer to the save arrives, and what comes after it does not.
+  await p.route('**/api/batch', async (r) => {
+    const response = await r.fetch()
+    await p.route('**/api/records**', (x) => x.abort())
+    await r.fulfill({ response })
+  })
+  await save.click()
+  await box.getByText('Switch the old key off').waitFor()
+  await p.unroute('**/api/batch')
+  await p.unroute('**/api/records**')
+  await vault.sync()
+  assert.equal((await vault.readSecrets([key.id])).get(key.id), 'a-value-from-this-page')
+  await box.getByRole('button', { name: 'Done' }).click()
+
+  await p.route('**/api/secrets/read', (r) => r.fulfill({ status: 503, json: { error: 'The server is busy. Try again.' } }))
+  await open(p, '/apps/tidewatch/variables')
+  await p.getByRole('button', { name: 'Copy value of SENTRY_DSN' }).click()
+  await p.getByText('The server is busy. Try again.').waitFor()
+  await p.unroute('**/api/secrets/read')
+  ui.problems.splice(before)
 })
 
 test('every AI tool has its own instructions', async () => {

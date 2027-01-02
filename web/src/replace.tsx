@@ -2,7 +2,7 @@ import { ExternalLink, FileText, RefreshCw, Trash2 } from 'lucide-react'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
 import type { Data } from '../../shared/model.ts'
-import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf, type Elsewhere, type KeyPlace } from '../../shared/replace.ts'
+import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf, version, type Elsewhere, type KeyPlace } from '../../shared/replace.ts'
 import { plural } from '../../shared/text.ts'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { act, useData } from './store.ts'
@@ -45,11 +45,15 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
   const issuer = issuerOf(d, key)
   const [value, setValue] = useState('')
   const [end, setEnd] = useState('')
+  // What was saved when this window opened. Somebody may replace the key on another device while it is open.
+  const look = () => new Map(d.secrets.map((s) => [s.id, version(s)]))
+  const [opened, setOpened] = useState(look)
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set())
   const [done, setDone] = useState<{ value: string; places: KeyPlace[]; left: Elsewhere[]; inside: KeyPlace[] } | null>(null)
   const [busy, run] = useBusy()
   const values = valuesOf(d, key)
   const chosen = places.filter((p) => !skip.has(p.secret.id))
+  const moved = places.some((p) => (opened.get(p.secret.id) ?? version(p.secret)) !== version(p.secret))
   const save = () => run(async () => {
     // Worked out first: once the value is new, nothing has the old one any more.
     const left = elsewhere(d, chosen)
@@ -71,6 +75,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
         <Field label="New value"><Textarea value={value} onChange={(e) => (setValue(e.target.value), onTyped(!!e.target.value))} required rows={3} autoComplete="off" className="font-mono text-[0.88rem] break-all" /></Field>
         <LastDay className="mt-4" value={end} onChange={setEnd} from={value} />
       </Step>
+      {moved && <div role="alert" className="rounded-xl bg-warn-soft p-4 text-warn"><p className="font-semibold">{key.key} got another value while this window was open</p><p className="mt-0.5 mb-3">Somebody, or one of your AI tools, may have replaced it already. Look at the activity log before you save over it.</p><Button small onClick={() => setOpened(look())}>Replace it anyway</Button></div>}
       <Step n={3} title={places.length > 1 ? `Save it in ${chosen.length === places.length ? `all ${places.length}` : `${chosen.length} of ${places.length}`} places` : 'Save it'}>
         {places.length > 1 && <p className="mb-2 text-ink2">All of these have the same value now.</p>}
         <ul className="space-y-1">{places.map((p) => (
@@ -83,7 +88,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
         ))}</ul>
         <p className="mt-2 text-[0.92rem] text-ink2">The old value stays under "Earlier versions" of each variable.</p>
       </Step>
-      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy} disabled={!chosen.length}>Save new value</Button></div>
+      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy} disabled={!chosen.length || moved}>Save new value</Button></div>
     </form>
   )
 }

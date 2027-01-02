@@ -251,13 +251,17 @@ function FillKeys({ app, d, keys, onClose }: { app: Rec<App>; d: Data; keys: str
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(40)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('')
   const save = async () => {
     setBusy(true)
+    let kept: string[] = []
     const ok = await act(async (v) => {
       const type = target.slice(4) as 'production' | 'local'
       const id = target.startsWith('new:') ? await v.create({ kind: 'environment', appId: app.id, name: type, type, envFile: type === 'local' ? '.env' : undefined }) : target
-      await setVariables(v, v.get<Environment>(id)!, pairs, { newId })
-    }, `${plural(pairs.length, 'key')} encrypted and saved`)
+      // They were missing when this was opened. One that is there now came from another device, and stays.
+      kept = (await setVariables(v, v.get<Environment>(id)!, pairs, { newId, keep: () => true })).kept
+    })
     setBusy(false)
-    if (ok) onClose()
+    if (!ok) return
+    toast(kept.length ? `${kept.join(', ')} ${kept.length === 1 ? 'was' : 'were'} saved somewhere else in the meantime and ${kept.length === 1 ? 'stays' : 'stay'} as ${kept.length === 1 ? 'it is' : 'they are'}.` : `${plural(pairs.length, 'key')} encrypted and saved`, kept.length > 0)
+    onClose()
   }
   return (
     <Dialog kind="modal" className="wide" open typed={() => pairs.length > 0} onClose={onClose} title={`Missing keys of ${app.name}`} footer={<><p className="flex-1 text-ink2 max-sm:hidden">Leave empty what you do not have yet.</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" busy={busy} disabled={!pairs.length} onClick={() => void save()}>{pairs.length ? `Save ${plural(pairs.length, 'key')}` : 'Save keys'}</Button></>}>

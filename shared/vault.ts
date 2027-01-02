@@ -4,9 +4,13 @@ import { endOfFile, endOfValue } from './ends.ts'
 import { mend } from './mend.ts'
 import { toData, type Data, type Entity, type Rec } from './model.ts'
 
+/**
+ * `rev` is the version of the item that the change was made from. Left out, it is taken from `put` when that is a changed
+ * copy of the item, and otherwise from the newest copy here. The server refuses a change of a version that is gone.
+ */
 export type Change =
-  | { put: Entity; id?: string; secret?: string | null; live?: true }
-  | { remove: string; live?: true }
+  | { put: Entity; id?: string; rev?: number; secret?: string | null; live?: true }
+  | { remove: string; rev?: number; live?: true }
 
 const PAGE = 500
 
@@ -201,16 +205,19 @@ export class Vault {
     if (!changes.length) return []
     const ids: string[] = []
     const ops: WireOp[] = []
-    for (const c of changes) {
+    const sent = new Map<string, Entity>()
+    // Opening and locking values takes a moment, in which a newer copy may arrive.
+    const from = changes.map((c) => ('remove' in c ? c.rev : c.id ? (c.rev ?? ('id' in c.put && c.put.id === c.id ? (c.put as Rec).rev : this.records.get(c.id)?.rev)) : 0))
+    for (const [i, c] of changes.entries()) {
       if ('remove' in c) {
         ids.push(c.remove)
-        ops.push({ op: 'delete', id: c.remove, baseRev: this.records.get(c.remove)?.rev ?? this.unreadable.get(c.remove) ?? 0, ...(c.live && { live: true as const }) })
+        ops.push({ op: 'delete', id: c.remove, baseRev: c.rev ?? this.records.get(c.remove)?.rev ?? this.unreadable.get(c.remove) ?? 0, ...(c.live && { live: true as const }) })
         continue
       }
       const id = c.id ?? newId()
       ids.push(id)
       const data = bare(c.put)
-      const op: WireOp = { op: 'put', id, baseRev: this.records.get(id)?.rev ?? 0, meta: '', ...(c.live && { live: true as const }) }
+      const op: WireOp = { op: 'put', id, baseRev: from[i] ?? 0, meta: '', ...(c.live && { live: true as const }) }
       if (c.secret !== undefined) {
         if (c.secret === null) op.secret = null
         else {
@@ -222,11 +229,22 @@ export class Vault {
       }
       op.meta = await this.sealMeta(id, data)
       ops.push(op)
+      sent.set(id, data)
     }
-    await this.api.json('POST', '/batch', { ops })
-    // A sync already in flight may have started before this write, so let it finish first.
-    if (this.syncing) await this.syncing
-    await this.sync()
+    const { revs } = await this.api.json<{ revs?: Record<string, number> }>('POST', '/batch', { ops })
+    // From here on it is saved. When reading it back fails, what was sent is used until the next sync.
+    try {
+      // A sync already in flight may have started before this write, so let it finish first.
+      if (this.syncing) await this.syncing
+      await this.sync()
+    } catch {
+      for (const [i, c] of changes.entries()) {
+        const { id, baseRev } = ops[i]!
+        if ('remove' in c) this.records.delete(id)
+        else this.records.set(id, { ...sent.get(id)!, id, rev: revs?.[id] ?? baseRev + 1, updatedAt: Date.now(), hasSecret: c.secret === undefined ? !!this.records.get(id)?.hasSecret : c.secret !== null } as Rec)
+      }
+      this.cached = null
+    }
     return ids
   }
 

@@ -69,7 +69,10 @@ export interface SetEnvResult {
  * `replace` also removes variables that are not in `pairs`. `keep` can protect a saved value from a different one.
  */
 export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: EnvPair[], opts: { replace?: boolean; keep?: (p: EnvPair, saved: Rec<Secret>) => boolean; newId: () => string }): Promise<SetEnvResult> {
+  // What another device saved a moment ago counts too, or the same name would be there twice.
+  await vault.sync()
   const d = vault.data
+  if (!vault.get(env.id)) throw new Error(`${env.name} was deleted in the meantime.`)
   const existing = new Map(variables(d, env.id).map((s) => [s.key, s]))
   const known = pairs.filter((p) => existing.has(p.key)).map((p) => existing.get(p.key)!.id)
   const values = known.length ? await vault.readSecrets(known) : new Map<string, string>()
@@ -96,6 +99,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
     const valueChanged = !cur || values.get(cur.id) !== p.value
     changes.push({
       id: cur?.id,
+      rev: cur?.rev,
       put: {
         kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? (cur?.note && !holdsValue(cur.note) ? cur.note : undefined),
         order: cur?.order ?? order++, fp: cur?.fp, changedAt: valueChanged ? Date.now() : cur.changedAt, expiresOn: valueChanged ? undefined : cur.expiresOn ?? end,
@@ -108,7 +112,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
     const keep = new Set(pairs.map((p) => p.key))
     for (const s of existing.values())
       if (!keep.has(s.key)) {
-        changes.push({ remove: s.id })
+        changes.push({ remove: s.id, rev: s.rev })
         res.removed.push(s.key)
       }
   }
@@ -128,6 +132,7 @@ export async function renderDotenv(vault: Vault, app: App, env: Rec<Environment>
 
 /** Deletes an app with everything that only belongs to it. Shared services and domains are unlinked. */
 export async function deleteApp(vault: Vault, appId: string): Promise<void> {
+  await vault.sync()
   const d = vault.data
   const changes: Change[] = [{ remove: appId }]
   for (const r of [...d.environments, ...d.secrets, ...d.files, ...d.tasks]) if (r.appId === appId) changes.push({ remove: r.id })
@@ -137,6 +142,7 @@ export async function deleteApp(vault: Vault, appId: string): Promise<void> {
 }
 
 export async function deleteEnvironment(vault: Vault, id: string): Promise<void> {
+  await vault.sync()
   const d = vault.data
   const changes: Change[] = [{ remove: id }, ...variables(d, id).map((s) => ({ remove: s.id }))]
   for (const x of d.domains) if (x.environmentId === id) changes.push({ id: x.id, put: { ...x, environmentId: undefined } })
@@ -144,6 +150,7 @@ export async function deleteEnvironment(vault: Vault, id: string): Promise<void>
 }
 
 export async function deleteService(vault: Vault, id: string): Promise<void> {
+  await vault.sync()
   const d = vault.data
   const changes: Change[] = [{ remove: id }]
   for (const s of d.secrets) if (s.serviceId === id) changes.push({ id: s.id, put: { ...s, serviceId: undefined } })
