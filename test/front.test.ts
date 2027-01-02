@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type RequestListener } from 'node:http'
+import { createServer, request, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { createFront } from '../server/front.ts'
+import { createFront, patience } from '../server/front.ts'
 import { createToken, createVault, unlock } from '../shared/auth.ts'
 import { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
@@ -77,4 +77,27 @@ test('a vault is only reached with encryption, and a server that is away is name
   const r = await fetch(`${url}/api/status`)
   assert.equal(r.status, 502)
   assert.match(((await r.json()) as { error: string }).error, /127\.0\.0\.1:9 does not answer/)
+})
+
+test('it only answers to names of this computer, so no website can use it by letting its own name point here', async (t) => {
+  let asked = 0
+  const other = await listen(t, (_, r) => void (asked++, r.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')))
+  const f = createFront({ vault: `${other}/v/u-nobody-knows`, webDir: '/none', publicUrl: 'https://vault.ana.example/' })
+  const port = Number(new URL(await listen(t, (q, s) => void f.handler(q, s))).port)
+  const ask = (Host: string, path = '/') => new Promise<[number, string]>((done, no) => request({ host: '127.0.0.1', port, path, headers: { Host } }, (r) => (r.resume(), done([r.statusCode!, String(r.headers.location)]))).on('error', no).end())
+  for (const name of ['localhost', `localhost:${port}`, '127.0.0.1:7420', '192.168.1.20', '[::1]:7420', 'nas:7420', 'ana-mac.local', 'vault.ana.example']) assert.deepEqual(await ask(name), [302, '/v/u-nobody-knows/'], name)
+  for (const name of ['evil.example', `evil.example:${port}`, 'localhost.evil.example', '127.0.0.1.evil.example', 'ana.example', 'x y']) for (const path of ['/', '/v/u-nobody-knows/api/status']) assert.deepEqual(await ask(name, path), [421, 'undefined'], name)
+  assert.equal(asked, 0)
+  assert.equal((await ask('evil.example', '/api/health'))[0], 200)
+})
+
+test('a page for another server is not taken for the one that the browser has, and large files get more time', async (t) => {
+  const [a, b] = [await front(t, 'https://one.example/'), await front(t, 'https://two.example/')]
+  const tag = (await fetch(`${a.url}/`)).headers.get('etag')!
+  const again = (url: string) => fetch(`${url}/`, { headers: { 'If-None-Match': tag } })
+  assert.equal((await again(a.url)).status, 304)
+  const r = await again(b.url)
+  assert.equal(r.status, 200)
+  assert.match(await r.text(), /content="https:\/\/two\.example"/)
+  assert.ok(patience(0) === 120000 && patience(32 * 1024 * 1024 + 1) > 400000)
 })

@@ -18,7 +18,7 @@ const common = { dataDir: env.DATA_DIR || join(root, 'data'), webDir: join(root,
 /** HOSTED=1 keeps many separate vaults on this server. Without it there is exactly one. With VAULT there is none: this is then your own copy of the web app for a vault somewhere else. */
 function start() {
   if (env.VAULT) {
-    const app = createFront({ ...common, vault: env.VAULT })
+    const app = createFront({ ...common, vault: env.VAULT, publicUrl: env.PUBLIC_URL })
     return { ...app, hello: () => `The web app comes from this computer. Your vault stays at ${app.at}\n\n  ${url}${app.home}/\n` }
   }
   if (env.HOSTED !== '1') {

@@ -2,7 +2,7 @@ import { Api } from '../../shared/api.ts'
 import { addPasskey, passwordProof, unlockWithPasskey } from '../../shared/auth.ts'
 import { fromB64, randomBytes, utf8, type Bytes } from '../../shared/crypto.ts'
 import type { Vault } from '../../shared/vault.ts'
-import { BASE } from './store.ts'
+import { BASE, HERE } from './store.ts'
 
 /**
  * Opening the vault with a fingerprint, a face or a security key. The device makes a secret for this website out of the
@@ -12,12 +12,12 @@ import { BASE } from './store.ts'
 /** Browsers do not allow passkeys on an address that is only numbers. */
 export const canUsePasskeys = (): boolean => 'PublicKeyCredential' in window && !/^[\d.]+$|:/.test(location.hostname)
 
-const HERE = `passkey ${BASE || '/'}`
+const MINE = `passkey ${HERE || '/'}`
 /** The passkey of this browser, so that it does not have to ask which one. */
 export const passkeyHere = {
-  get: () => localStorage.getItem(HERE),
-  set: (id: string) => localStorage.setItem(HERE, id),
-  clear: () => localStorage.removeItem(HERE),
+  get: () => localStorage.getItem(MINE),
+  set: (id: string) => localStorage.setItem(MINE, id),
+  clear: () => localStorage.removeItem(MINE),
 }
 
 const url64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')

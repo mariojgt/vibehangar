@@ -38,5 +38,8 @@ test('the web app from a copy of the code opens a vault on another server, and s
   await p.getByText(`curl -fsSL ${here}/cli.mjs`).first().waitFor()
   assert.match(await (await fetch(`${here}/cli.mjs`)).text(), /^#!/)
   assert.deepEqual([...from], [here], 'the browser talks to this computer only')
+  // Another server can be behind the same address tomorrow.
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('seen:')))
+  assert.deepEqual((await p.evaluate(() => Object.keys(localStorage))).filter((k) => /^(seen|known|passkey|account)/.test(k)), [`seen:${s.url}`])
   assert.deepEqual(ui.problems, [])
 })
