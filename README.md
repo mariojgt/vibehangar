@@ -103,7 +103,7 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 
 | | What you see | Costs | Token |
 |---|---|---|---|
-| GitHub | Builds, pull requests, Dependabot alerts | Actions, Packages and other metered products | Read only |
+| GitHub | Builds, pull requests, Dependabot alerts, names of Actions secrets | Actions, Packages and other metered products | Read only |
 | Vercel | Releases, addresses, domains, names of variables | Each project, on paid teams | Vercel has no read-only tokens |
 | Netlify | Releases, addresses, plan, names of variables | Netlify does not share them | Netlify has no read-only tokens |
 | AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |

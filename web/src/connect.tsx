@@ -10,16 +10,16 @@ import { Button, CodeBlock, Dialog, Ext, Field, Input, PasswordInput } from './u
 
 const GITHUB = (org: string) => `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
   name: 'Vibehangar', description: 'Reads builds, security alerts and costs', expires_in: '90', ...(org && { target_name: org }),
-  contents: 'read', actions: 'read', statuses: 'read', issues: 'read', pull_requests: 'read', vulnerability_alerts: 'read', ...(org ? { organization_administration: 'read' } : { plan: 'read' }),
+  contents: 'read', actions: 'read', statuses: 'read', issues: 'read', pull_requests: 'read', vulnerability_alerts: 'read', secrets: 'read', ...(org ? { organization_administration: 'read' } : { plan: 'read' }),
 })}`
 const POLICY = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'ce:GetCostAndUsage', Resource: '*' }] }, null, 2)
 
 interface Guide { gives: string; link: (scope: string) => string; open: string; steps: ReactNode[]; note: string; scope: string; scopeHint: string }
 export const GUIDE: Record<LinkProvider, Guide> = {
   github: {
-    gives: 'Builds, pull requests, security alerts and what Actions and Packages cost', link: GITHUB, open: 'Create the token on GitHub',
+    gives: 'Builds, pull requests, security alerts, the names of Actions secrets and what Actions and Packages cost', link: GITHUB, open: 'Create the token on GitHub',
     steps: ['The page opens with the right permissions filled in, all of them read only.', <>Under <strong className="font-medium text-ink">Repository access</strong>, choose "All repositories" or the ones you want to see.</>, 'Create the token and paste it here.'],
-    note: 'This token can read your code and your alerts. It cannot change anything.', scope: 'Organization', scopeHint: 'Leave empty for your own account. Fill it in before you open the link.',
+    note: 'This token can read your code, your alerts and the names of your Actions secrets. GitHub shows their values to nobody. It cannot change anything.', scope: 'Organization', scopeHint: 'Leave empty for your own account. Fill it in before you open the link.',
   },
   vercel: {
     gives: 'Releases, addresses, domains, the names of your variables and real charges for each project', link: () => 'https://vercel.com/account/settings/tokens', open: 'Create the token on Vercel',

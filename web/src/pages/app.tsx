@@ -22,7 +22,7 @@ import { AppState } from '../live.tsx'
 import { showDay } from '../log.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
-import { HostCards } from '../host-keys.tsx'
+import { ActionsCards, HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
 import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
@@ -325,7 +325,7 @@ function VariablesTab({ app, d }: TabProps) {
   useEffect(() => setShown(new Map()), [env?.id, d])
 
   if (!env)
-    return <div className="space-y-4"><AppLeaks app={app} d={d} /><HostCards app={app} d={d} /><Card><Empty title="Add an environment first" action={<><Button look="primary" icon={Plus} onClick={() => create('environment', { appId: app.id, name: 'production', type: 'production' })}>Add production</Button><Button onClick={() => create('environment', { appId: app.id, name: 'local', type: 'local', envFile: '.env' })}>Add local</Button></>}>Variables belong to an environment, such as local or production.</Empty></Card></div>
+    return <div className="space-y-4"><AppLeaks app={app} d={d} /><HostCards app={app} d={d} /><Card><Empty title="Add an environment first" action={<><Button look="primary" icon={Plus} onClick={() => create('environment', { appId: app.id, name: 'production', type: 'production' })}>Add production</Button><Button onClick={() => create('environment', { appId: app.id, name: 'local', type: 'local', envFile: '.env' })}>Add local</Button></>}>Variables belong to an environment, such as local or production.</Empty></Card><ActionsCards app={app} d={d} /></div>
 
   const reveal = async (list: readonly Rec<Secret>[]) => {
     try {
@@ -389,6 +389,7 @@ function VariablesTab({ app, d }: TabProps) {
           ) : <Empty title={`No variables in ${env.name}`} action={<Button icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste</Button>}>Paste a whole .env file and each key is linked to its service. Or let your AI tool import it.</Empty>}
         </Card>
       )}
+      <ActionsCards app={app} d={d} />
       <VariableDialog key={editing === 'new' ? `new-${env.id}` : (editing?.id ?? 'none')} target={editing} env={env} d={d} app={app} onClose={() => setEditing(null)} />
       <PasteDialog open={pasting} env={env} d={d} onClose={() => setPasting(false)} />
     </div>

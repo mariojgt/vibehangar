@@ -93,6 +93,27 @@ async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: 
   await Promise.all(Array.from({ length: 6 }, next))
 }
 
+/** The names of what GitHub Actions can use in each repository that is an app. Most tokens may read all of them or none. */
+async function readActionsSecrets(c: Ctx, out: LiveResult, headers: Record<string, string>): Promise<void> {
+  const list = out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40)
+  let read = 0
+  const next = async (): Promise<void> => {
+    for (let p = list.shift(); p; p = list.shift()) {
+      const { id } = p
+      try {
+        const r = await json<{ secrets: { name: string }[] }>(c, `https://api.github.com/repos/${id}/actions/secrets?per_page=100`, { headers })
+        p.secrets = r.secrets.map((x) => x.name).filter((x) => /^\w{1,200}$/.test(x)).sort()
+        read++
+      } catch (e) {
+        if (e instanceof Refused && e.status === 401) throw e
+      }
+    }
+  }
+  const asked = list.length
+  await Promise.all(Array.from({ length: 6 }, next))
+  if (asked && !read) out.notes.push('The names of Actions secrets could not be read. Give the token "Secrets: Read". GitHub shows their values to nobody, so this is safe.')
+}
+
 /** Adds up charges per month, by what was used and by project. */
 class Ledger {
   private months = new Map<string, { items: Map<string, number>; projects: Map<string, number> }>()
@@ -223,6 +244,8 @@ async function github(c: Ctx, token: string): Promise<LiveResult> {
       p.check = { state, at: time(run.created_at) ?? c.now, title: cut(run.display_title), branch, url: run.html_url }
     })))
   }
+
+  await readActionsSecrets(c, out, headers)
 
   const year = new Date(c.now).getUTCFullYear()
   const usage = await optional(out, organization ? 'Costs could not be read. Give the token the organization permission "Administration: Read".' : 'Costs could not be read. Give the token the account permission "Plan: Read".', () =>

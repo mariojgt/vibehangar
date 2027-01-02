@@ -1,6 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
+import { liveRows } from './live.ts'
 import { ENV_TYPES, type App, type Data, type Environment, type Rec, type Secret } from './model.ts'
-import { PROVIDER, type Provider, PROVIDERS } from './providers.ts'
+import { PROVIDER, type Provider, providerForKey, PROVIDERS } from './providers.ts'
 import { placeName, toolList } from './tools.ts'
 
 /** Answers "where is it?". The web app, the command line and the AI tools all ask here, so they all give the same answer. */
@@ -10,7 +11,7 @@ export const FOUND: Record<FoundKind, string> = { app: 'App', service: 'Service'
 
 export interface Found {
   kind: FoundKind
-  /** Of the record behind it. A key is one line for all environments of an app, and has the id of the first. */
+  /** Of the record behind it. A key is one line for all environments of an app, and has the id of the first. One that only a host has goes by its app. */
   id: string
   title: string
   /** In one line: where it is kept, and what it belongs to. */
@@ -77,6 +78,23 @@ export function findable(d: Data): Found[] {
     const s = all[0]!.s
     const from = all.map((x) => x.s.serviceId && service.get(x.s.serviceId)).find(Boolean)
     add({ kind: 'key', id: s.id, title: s.key, where: `In ${a.name}: ${all.map((x) => x.e.name).join(', ')}`, apps: [a], provider: (from && from.provider) || undefined, path: join(a.localPath, all[0]!.e.envFile ?? '.env'), environments: all.map((x) => x.e.name) }, 'key variable secret', from ? from.name : '', from ? PROVIDER.get(from.provider)?.name : '', ...all.map((x) => x.s.note))
+  }
+  // A key that only a host has is the hardest to find again.
+  const away = new Map<string, { a: Rec<App>; name: string; at: Set<string> }>()
+  for (const r of liveRows(d)) {
+    const a = r.app
+    if (!a) continue
+    for (const [at, names] of [[CONNECTOR_NAME[r.provider], r.keys?.map((k) => k.name)], ['GitHub Actions', r.secrets]] as const)
+      for (const name of names ?? []) {
+        const id = `${a.id}/${name}`
+        if (keys.has(id)) continue
+        if (!away.has(id)) away.set(id, { a, name, at: new Set() })
+        away.get(id)!.at.add(`${at} (${r.name})`)
+      }
+  }
+  for (const { a, name, at } of away.values()) {
+    const p = providerForKey(name)
+    add({ kind: 'key', id: a.id, title: name, where: `Only on ${[...at].join(' and ')}, for ${a.name}. Not saved here`, apps: [a], provider: p?.id }, 'key variable secret', p?.name)
   }
   for (const f of d.files) {
     const a = app.get(f.appId)

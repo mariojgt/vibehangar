@@ -2,16 +2,37 @@ import { Check, CircleCheck, Download } from 'lucide-react'
 import { useState } from 'react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
-import { copyFromHost, hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
+import { actionsPage, actionsSecrets, copyFromHost, hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
 import type { App, Data, Rec } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import { ProviderIcon } from './icons.tsx'
 import { act, toast } from './store.ts'
 import { ago, Breaks, Button, Card, Ext, useBusy } from './ui.tsx'
 
+const readAt = (d: Data, id: string) => d.live.find((l) => l.connectionId === id)?.at
 /** What Vercel or Netlify has for production, next to what is saved here. */
 export function HostCards({ app, d }: { app: Rec<App>; d: Data }) {
-  return hostKeys(d, app).map((h) => <HostCard key={h.rows[0]!.connection.id} h={h} app={app} at={d.live.find((l) => l.connectionId === h.rows[0]!.connection.id)?.at} />)
+  return hostKeys(d, app).map((h) => <HostCard key={h.rows[0]!.connection.id} h={h} app={app} at={readAt(d, h.rows[0]!.connection.id)} />)
+}
+/** What GitHub Actions uses. */
+export function ActionsCards({ app, d }: { app: Rec<App>; d: Data }) {
+  return actionsSecrets(d, app).map((x) => <ActionsCard key={x.row.key} {...x} app={app} at={readAt(d, x.row.connection.id)} />)
+}
+function ActionsCard({ row, same, extra, app, at }: ReturnType<typeof actionsSecrets>[number] & { app: Rec<App>; at?: number }) {
+  const many = extra.length > 1
+  return (
+    <Card flush>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+        <ProviderIcon id="github" size={28} />
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="font-semibold">{extra.length ? 'GitHub Actions uses keys that are not in this vault' : `GitHub Actions uses ${plural(row.secrets!.length, 'key')}`}</p>
+          <p className="text-[0.92rem] [overflow-wrap:anywhere] text-ink2">{[row.id, same.length && `${same.join(', ')} ${same.length === 1 ? 'is' : 'are'} saved here too`, at && `names read ${ago(at)}`].filter(Boolean).join(', ')}</p>
+        </div>
+        <Ext href={actionsPage(row)} className="text-[0.95rem] font-medium">Open on GitHub</Ext>
+      </div>
+      {extra.length > 0 && <Gap title="Only on GitHub" names={extra} app={app}>GitHub shows {many ? 'their values' : 'its value'} to nobody, not even to you. Paste {many ? 'them' : 'it'} in here if you still have {many ? 'them' : 'it'}. If not, make {many ? 'new ones' : 'a new one'} when you next need {many ? 'them' : 'it'}.</Gap>}
+    </Card>
+  )
 }
 function HostCard({ h, app, at }: { h: HostKeys; app: Rec<App>; at?: number }) {
   const name = CONNECTOR_NAME[h.provider]

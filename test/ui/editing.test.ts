@@ -183,6 +183,16 @@ test('what the host has and this vault does not is shown until it is marked as f
   await p.getByText('from the host').waitFor()
   await p.getByRole('button', { name: 'This is fine: Not on Vercel' }).click()
   await p.getByText('Vercel has the same keys').waitFor()
+
+  // GitHub shows nobody what its builds use, so this can only say what is missing here.
+  const builds = p.getByRole('region', { name: 'Only on GitHub' })
+  assert.match(await builds.innerText(), /EXPO_TOKEN\s+STORE_UPLOAD_KEY/)
+  await p.getByText('RESEND_API_KEY is saved here too').waitFor()
+  await p.keyboard.press('ControlOrMeta+k')
+  await p.getByLabel(/^Find a key/).fill('store upload')
+  await p.getByText('Only on GitHub Actions (tidewatch), for Tidewatch. Not saved here').waitFor()
+  await p.keyboard.press('Escape')
+  await p.getByRole('dialog').waitFor({ state: 'detached' })
 })
 
 test('search answers a question and opens a service with the keyboard', async () => {

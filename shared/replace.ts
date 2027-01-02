@@ -1,5 +1,5 @@
 import { byType } from './find.ts'
-import { liveRows, settingsPage } from './live.ts'
+import { actionsPage, liveRows, settingsPage } from './live.ts'
 import { variablesOf } from './lookup.ts'
 import type { App, Data, Environment, LinkProvider, Rec, Secret } from './model.ts'
 import { keyPage, PROVIDER, providerForKey, type Provider } from './providers.ts'
@@ -48,6 +48,7 @@ const word = (s: string) => (/^[\w./~-]+$/.test(s) && !s.startsWith('-') ? s : `
 /** A place outside the vault that still has the old value. */
 export type Elsewhere =
   | { kind: 'host'; provider: LinkProvider; name: string; app: Rec<App>; keys: string[]; url?: string }
+  | { kind: 'actions'; name: string; app: Rec<App>; keys: string[]; url?: string }
   | { kind: 'server'; provider: string; name: string; app: Rec<App>; env: Rec<Environment>; keys: string[]; url?: string }
   | { kind: 'file'; app: Rec<App>; env: Rec<Environment>; path: string; computer?: string; command: string }
 
@@ -56,6 +57,9 @@ export function elsewhere(d: Data, places: KeyPlace[]): Elsewhere[] {
   const names = (list: KeyPlace[]) => [...new Set(list.map((p) => p.secret.key))]
   const told = new Set<string>()
   for (const row of liveRows(d)) {
+    const uses = (names?: string[]) => places.filter((p) => p.app.id === row.app?.id && names?.some((k) => k.toUpperCase() === p.secret.key.toUpperCase()))
+    const builds = uses(row.secrets)
+    if (builds.length) out.push({ kind: 'actions', name: row.name, app: row.app!, keys: names(builds), url: actionsPage(row) })
     const mine = places.filter((p) => p.app.id === row.app?.id && row.keys?.some((k) => k.name === p.secret.key))
     if (!mine.length) continue
     told.add(`${row.app!.id}/${row.connection.serviceId}`)

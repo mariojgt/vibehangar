@@ -6,10 +6,12 @@ import { createToken, createVault } from '../shared/auth.ts'
 import { signAws } from '../shared/aws.ts'
 import { monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
-import { actuals, addConnection, appLive, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import { actionsSecrets, actuals, addConnection, appLive, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
 import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
+import { find, findable } from '../shared/find.ts'
+import { elsewhere, placesOf } from '../shared/replace.ts'
 import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
 import { cli, startServer } from './helpers.ts'
 
@@ -34,6 +36,7 @@ const repo = (name: string, extra = {}) => ({
 })
 const github = (nodes: unknown[], extra: Record<string, unknown> = {}) => ({
   'https://api.github.com/user': { login: 'ana', plan: { name: 'pro' } },
+  'https://api.github.com/repos/ana/shop/actions/secrets': { total_count: 2, secrets: [{ name: 'MAIL_KEY', created_at: '2027-01-01T00:00:00Z' }, { name: 'DEPLOY_SSH_KEY' }, { name: 'no name' }] },
   'https://api.github.com/graphql': { data: { repositoryOwner: { __typename: 'User', repositories: { pageInfo: { hasNextPage: false, endCursor: '' }, nodes } } } },
   'https://api.github.com/users/ana/settings/billing/usage?year=2026': { usageItems: [] },
   'https://api.github.com/users/ana/settings/billing/usage?year=2027': { usageItems: [
@@ -67,6 +70,35 @@ test('GitHub: repositories, builds, alerts and costs by repository', async () =>
   assert.deepEqual(r.costs.map((c) => [c.month, c.total]), [['2027-02', 4.25], ['2027-03', 0.5]])
   assert.deepEqual(r.costs[0]!.projects, [{ id: 'ana/shop', amount: 3 }, { id: 'ana/blog', amount: 1.25 }])
   assert.ok(seen.every((s) => s.auth === 'Bearer tok' && s.url.startsWith('https://api.github.com/')))
+  assert.deepEqual(r.projects.map((p) => p.secrets), [['DEPLOY_SSH_KEY', 'MAIL_KEY'], undefined], 'one that cannot be read is not the same as none')
+})
+
+test('GitHub: keys that only its builds have are found, and are on the list when a key is replaced', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const shop = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/ana/shop' }] } as App)
+    const env = vault.get<Rec<Environment>>(await vault.create({ kind: 'environment', appId: shop, name: 'production', type: 'production' } as Environment))!
+    await setVariables(vault, env, [{ key: 'MAIL_KEY', value: 'a-mail-key-value' }], { newId })
+    const gh = await addConnection(vault, newId, { provider: 'github', secret: 'gh-token-value-1' })
+    const seen: Seen[] = []
+    await refresh(vault, gh, { now: NOW, fetch: fake(github([repo('shop'), repo('blog')]), seen) })
+    assert.deepEqual(seen.flatMap((x) => /repos\/(.+)\/actions\/secrets/.exec(x.url)?.[1] ?? []), ['ana/shop'], 'only repositories of apps are asked')
+    const app = () => vault.get<Rec<App>>(shop)!
+    assert.deepEqual(actionsSecrets(vault.data, app()).map((x) => [x.same, x.extra]), [[['MAIL_KEY'], ['DEPLOY_SSH_KEY']]])
+    assert.deepEqual(hostKeys(vault.data, app()), [], 'builds are not where the app runs')
+    const found = find(findable(vault.data), 'deploy ssh')[0]!
+    assert.deepEqual([found.title, found.where], ['DEPLOY_SSH_KEY', 'Only on GitHub Actions (shop), for Shop. Not saved here'])
+    assert.equal(findIssues(vault.data, NOW).find((i) => i.title.includes('GitHub Actions'))?.title, 'Shop: 1 key is only on GitHub Actions')
+    const left = elsewhere(vault.data, placesOf(vault.data, vault.data.secrets[0]!.id))
+    assert.deepEqual(left.map((x) => [x.kind, 'url' in x && x.url]), [['actions', 'https://github.com/ana/shop/settings/secrets/actions']])
+    await vault.patch<App>(shop, { notNeeded: [hostMark('DEPLOY_SSH_KEY')] })
+    assert.deepEqual(actionsSecrets(vault.data, app())[0]!.extra, [])
+    const no = await readAccount('github', 't', { now: NOW, fetch: fake({ ...github([repo('shop')]), 'https://api.github.com/repos/ana/shop/actions/secrets': refuse(403) }) })
+    assert.match(no.notes.join(), /"Secrets: Read"/)
+  } finally {
+    await s.stop()
+  }
 })
 
 test('GitHub: a serious alert is found behind hundreds of small ones, and what is left out is said', async () => {
