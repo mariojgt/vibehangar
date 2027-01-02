@@ -1,4 +1,5 @@
 import { Check, CircleCheck, Download } from 'lucide-react'
+import { useState } from 'react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
 import { copyFromHost, hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
@@ -15,11 +16,15 @@ export function HostCards({ app, d }: { app: Rec<App>; d: Data }) {
 function HostCard({ h, app, at }: { h: HostKeys; app: Rec<App>; at?: number }) {
   const name = CONNECTOR_NAME[h.provider]
   const [busy, run] = useBusy()
+  const [mixed, setMixed] = useState<{ name: string; projects: string[] }[]>([])
   const { missing, extra, hidden, same } = h
   const save = () => run(async () => {
-    let saved: string[] = []
-    const ok = await act(async (v) => void (saved = await copyFromHost(v, newId, app, h)))
-    if (ok) toast(saved.length ? `${plural(saved.length, 'key')} saved` : `${name} did not show any of the values.`, !saved.length)
+    let r: Awaited<ReturnType<typeof copyFromHost>> | undefined
+    await act(async (v) => void (r = await copyFromHost(v, newId, app, h)))
+    if (!r) return
+    const { saved, differ } = r
+    setMixed(differ)
+    toast(saved.length ? `${plural(saved.length, 'key')} saved` : differ.length ? 'Nothing was saved.' : `${name} did not show any of the values.`, !saved.length)
   })
   const many = extra.length > 1
   return (
@@ -38,6 +43,7 @@ function HostCard({ h, app, at }: { h: HostKeys; app: Rec<App>; at?: number }) {
         <Gap title={`Only on ${name}`} names={extra} app={app} action={hidden.length < extra.length && <Button small icon={Download} busy={busy} onClick={() => void save()}>{many ? 'Save them here' : 'Save it here'}</Button>}>
           {many ? 'Their values are' : 'Its value is'} not saved here{h.env ? ` for ${h.env.name}` : ''}. Should that project ever be deleted, {many ? 'they are' : 'it is'} gone.
           {hidden.length > 0 && ` ${name} shows the value of ${hidden.length === extra.length ? (many ? 'these' : 'this one') : hidden.join(', ')} to nobody. Paste it in here if you still have it, or make a new one.`}
+          {mixed.filter((m) => extra.includes(m.name)).map((m) => <span key={m.name} role="alert" className="mt-1.5 block text-ink">{m.name} was not saved, because {m.projects.join(' and ')} have different values for it. Add an environment for each of them, and paste the values there.</span>)}
         </Gap>
       )}
     </Card>
