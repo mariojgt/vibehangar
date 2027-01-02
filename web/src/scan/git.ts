@@ -1,5 +1,5 @@
 import type * as Computer from '../../../cli/git.ts'
-import { bytesOf, dirname, exists, join, textOf } from './disk.ts'
+import { bytesOf, dirname, exists, isFolder, join, textOf } from './disk.ts'
 
 /**
  * What the scanner asks git, answered by reading git's own files, since a page cannot start a program. It takes the
@@ -11,8 +11,11 @@ import { bytesOf, dirname, exists, join, textOf } from './disk.ts'
 /** No system has longer paths. With a limit, no made-up index can fill the memory. */
 const LONGEST = 4096
 
-/** The names in git's index. Nothing when it is written in a way this does not know. */
-export function indexPaths(b: Uint8Array<ArrayBuffer>): Set<string> | undefined {
+/** The names in git's index, of those that `wanted` lets through. `long` is for a repository with sha256. Nothing when it is written in a way this does not know. */
+export function indexPaths(b: Uint8Array<ArrayBuffer>, { wanted = () => true, long = false }: { wanted?: (name: string) => boolean; long?: boolean } = {}): Set<string> | undefined {
+  // Before the name are ten numbers, the name of the content, and the flags.
+  const id = long ? 32 : 20
+  const head = 40 + id + 2
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
   if (b.length < 12 || view.getUint32(0) !== 0x44495243) return undefined
   const version = view.getUint32(4)
@@ -23,9 +26,9 @@ export function indexPaths(b: Uint8Array<ArrayBuffer>): Set<string> | undefined 
   let at = 12
   for (let left = view.getUint32(8); left > 0; left--) {
     const start = at
-    if (at + 62 > b.length) return undefined
+    if (at + head > b.length) return undefined
     // The flags say when two more bytes of them follow.
-    at += view.getUint16(at + 60) & 0x4000 ? 64 : 62
+    at += view.getUint16(at + head - 2) & 0x4000 ? head + 2 : head
     let keep = 0
     if (version === 4) {
       // Names are saved as what is different from the one before.
@@ -42,9 +45,15 @@ export function indexPaths(b: Uint8Array<ArrayBuffer>): Set<string> | undefined 
     const name = new Uint8Array(keep + end - at)
     name.set(before.subarray(0, keep))
     name.set(b.subarray(at, end), keep)
-    out.add(read.decode(name))
+    const text = read.decode(name)
+    if (wanted(text)) out.add(text)
     before = name
     at = version === 4 ? end + 1 : start + ((end - start + 8) & ~7)
+  }
+  // After them come other parts. One with a small letter is needed to understand the rest: a second file with more names, or folders in place of names.
+  while (at + 8 + id <= b.length) {
+    if (b[at]! < 65 || b[at]! > 90) return undefined
+    at += 8 + view.getUint32(at + 4)
   }
   return out
 }
@@ -152,23 +161,28 @@ export function isIgnored(path: string, rules: (folder: string) => Rule[][]): bo
 
 // ---- what the scanner asks
 
-export const SEES_HISTORY = false
-
 const INDEX = 100_000_000
 /** The folder of the repository, and where a project is in it. */
 function repoOf(dir: string): { top: string; git: string; inside: string } | undefined {
   for (let top = dir; ; top = dirname(top)) {
-    // In a worktree or submodule .git is a file, and the repository is somewhere else.
-    if (exists(join(top, '.git/index'))) return { top, git: join(top, '.git'), inside: top === dir ? '' : `${dir.slice(top.length).replace(/^\//, '')}/` }
+    if (exists(join(top, '.git'))) return { top, git: join(top, '.git'), inside: top === dir ? '' : `${dir.slice(top.length).replace(/^\//, '')}/` }
     if (top === '/') return undefined
   }
 }
 
-export function trackedIn(dir: string, paths: string[]): Set<string> | undefined {
+export function trackedIn(dir: string, paths: string[]): ReturnType<typeof Computer.trackedIn> {
   const repo = repoOf(dir)
-  const bytes = repo && bytesOf(join(repo.git, 'index'), INDEX)
-  const all = bytes && indexPaths(bytes)
-  return all && new Set(paths.filter((p) => all.has(repo!.inside + p) || all.has((repo!.inside + p).normalize())))
+  if (!repo) return undefined
+  // In a worktree or a submodule .git is a file, and the repository is somewhere else.
+  if (!isFolder(repo.git)) return 'unknown'
+  // Before the first file is added there is no index.
+  if (!exists(join(repo.git, 'index'))) return exists(join(repo.git, 'HEAD')) ? new Set() : undefined
+  const long = /^[ \t]*objectformat[ \t]*=[ \t]*sha256/im.test(textOf(join(repo.git, 'config'), 1_000_000) ?? '')
+  const asked = new Map(paths.flatMap((p) => [[repo.inside + p, p], [(repo.inside + p).normalize(), p]]))
+  const bytes = bytesOf(join(repo.git, 'index'), INDEX)
+  // While it is loading nothing is known, and the scan starts again.
+  const all = bytes && indexPaths(bytes, { wanted: (name) => asked.has(name), long })
+  return all ? new Set([...all].map((x) => asked.get(x)!)) : 'unknown'
 }
 export function ignoredIn(dir: string, paths: string[]): Set<string> {
   const repo = repoOf(dir)
@@ -184,9 +198,10 @@ export function ignoredIn(dir: string, paths: string[]): Set<string> {
   }
   return new Set(paths.filter((p) => isIgnored(repo.inside + p, rules)))
 }
-export const versionsOf = (): ReturnType<typeof Computer.versionsOf> => []
+/** A page cannot look into the past. */
+export const versionsOf = (): ReturnType<typeof Computer.versionsOf> => undefined
 export const versions = (): ReturnType<typeof Computer.versions> => new Map()
 export const blobId = (): undefined => undefined
 
 type Same = Omit<typeof Computer, 'git'>
-void ({ SEES_HISTORY, trackedIn, ignoredIn, versionsOf, versions, blobId } satisfies { [K in keyof Same]: Same[K] })
+void ({ trackedIn, ignoredIn, versionsOf, versions, blobId } satisfies { [K in keyof Same]: Same[K] })

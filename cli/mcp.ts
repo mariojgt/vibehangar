@@ -25,7 +25,7 @@ import { syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
 import { scanProject } from './scan.ts'
-import { LEAK_TEXT, leaksOf, sayLeak } from '../shared/leaks.ts'
+import { LEAK_TEXT, leaksOf, sayLeak, sayUnseen } from '../shared/leaks.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 import { olderText } from '../shared/text.ts'
 
@@ -506,7 +506,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const report = {
       name: s.name, folder: s.dir, repository: s.repo, stack: s.stack, services: s.providers.map((p) => PROVIDER.get(p)!.name), domains: s.domains.map((x) => x.name),
       environments: s.envs.map((e) => ({ file: e.file, name: e.name, keys: e.pairs.map((p) => p.key) })), keyFiles: s.files, neededButNotSet: s.missing,
-      keysOthersMaySee: s.needs.leaks?.map(tellLeak),
+      keysOthersMaySee: s.needs.leaks?.map(tellLeak), notChecked: s.unseen.length ? sayUnseen(s.unseen) : undefined,
       linksLeftOut: s.left.length ? s.left.map((x) => `${x.file} leads to ${x.to}, outside of this project`) : undefined,
       needs: { tools: s.needs.tools, runsNextToIt: s.needs.local, commands: s.needs.commands, phones: s.needs.phones },
     }

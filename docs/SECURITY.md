@@ -91,7 +91,7 @@ A token for daily backups can download the encrypted backup and nothing else. It
 - written out in the code, in settings and in documents: every key from your `.env` files, and about thirty well-known kinds of keys by what they look like
 - in variables whose name makes a build copy them into the page or the app, such as `NEXT_PUBLIC_OPENAI_API_KEY` or `VITE_STRIPE_SECRET_KEY`
 
-The comparison happens on your computer, in the program you started or in the page where you chose a folder. The page cannot look into older versions; only the command line and AI tools do. What is saved are names and places, such as `STRIPE_SECRET_KEY in src/pay.ts:12`, never a key, and that is encrypted like everything else. Keys that are made to be public, such as a Stripe publishable key, do not count.
+The comparison happens on your computer, in the program you started or in the page where you chose a folder. The page cannot look into older versions; only the command line and AI tools do. When Git does not answer, or is set up in a way that the page cannot read, the result says what was not checked, and what was found there before stays on the list. What is saved are names and places, such as `STRIPE_SECRET_KEY in src/pay.ts:12`, never a key, and that is encrypted like everything else. Keys that are made to be public, such as a Stripe publishable key, do not count.
 
 It does not find everything. Files larger than 400 KB, tests and packages are not read, a key that was written in the code and is gone from there is not looked for in the history, and a key of an unknown kind is only found when it is in a `.env` file of the project.
 

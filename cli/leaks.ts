@@ -64,9 +64,10 @@ interface Project {
   isEnvFile: (name: string) => boolean
 }
 
-/** Places where somebody else may see a key of the project. Names and places, never a value. */
-export function findLeaks(dir: string, o: Project): Leak[] {
+/** Places where somebody else may see a key of the project. Names and places, never a value. `unseen` are the ones that could not be looked at. */
+export function findLeaks(dir: string, o: Project): { leaks: Leak[]; unseen: Leak['where'][] } {
   const out: Leak[] = []
+  const done = (list = out, ...unseen: Leak['where'][]) => ({ leaks: sorted(list), unseen })
   const { mine } = o.keys
   const say = (where: Leak['where'], file: string, what: string[]) => void (what.length && out.push({ where, file, what: [...new Set(what)] }))
   const real = (pairs: EnvPair[]) => pairs.filter((p) => mine.get(p.value)).map((p) => p.key)
@@ -81,36 +82,41 @@ export function findLeaks(dir: string, o: Project): Leak[] {
   ].filter((x) => x.what.length)
   const code = o.keys.found.filter((x) => !o.named.has(x.file))
   const all = [...secret.map((x) => x.path), ...code.map((x) => x.file)]
-  if (!all.length) return sorted(out)
+  if (!all.length) return done()
   const tracked = trackedIn(dir, all)
-  if (!tracked) return sorted([...out, ...code])
+  if (!tracked) return done([...out, ...code])
+  if (tracked === 'unknown') return done([...out, ...code], 'repo', 'history', 'next')
   const ignored = ignoredIn(dir, all.filter((x) => !tracked.has(x)))
   for (const x of secret) {
     if (tracked.has(x.path)) say('repo', x.path, x.what)
     else if (!ignored.has(x.path)) say('next', x.path, x.what)
   }
   out.push(...code.filter((x) => !ignored.has(x.file)))
-  if (secret.length) for (const [file, what] of inHistory(dir, o, secret.map((x) => x.path))) say('history', file, what.filter((w) => !out.some((x) => x.where === 'repo' && x.what.includes(w))))
-  return sorted(out)
+  const old = secret.length ? inHistory(dir, o, secret.map((x) => x.path)) : new Map<string, string[]>()
+  if (!old) return done(out, 'history')
+  for (const [file, what] of old) say('history', file, what.filter((w) => !out.some((x) => x.where === 'repo' && x.what.includes(w))))
+  return done()
 }
 const sorted = (list: Leak[]): Leak[] => list.sort((a, b) => LEAK_ORDER.indexOf(a.where) - LEAK_ORDER.indexOf(b.where)).slice(0, 100)
 
-/** Keys that are in an older version of a settings file, or a key file that was there once, when they are the ones in use now. */
-function inHistory(dir: string, o: Project, now: string[]): Map<string, string[]> {
+/** Keys that are in an older version of a settings file, or a key file that was there once, when they are the ones in use now. Nothing when git does not say. */
+function inHistory(dir: string, o: Project, now: string[]): Map<string, string[]> | undefined {
   const out = new Map<string, string[]>()
   const { mine } = o.keys
-  const files = new Map(o.files.filter((f) => now.includes(f.path)).flatMap((f) => {
-    const id = blobId(join(dir, f.path))
-    return id ? [[id, f.purpose]] : []
-  }))
-  const like = ['**/.env*', ...new Set(files.size ? o.files.map((f) => `**/*${/\.\w+$/.exec(f.path)?.[0] ?? basename(f.path)}`) : [])]
+  const mineNow = o.files.filter((f) => now.includes(f.path))
+  const like = ['**/.env*', ...new Set(mineNow.length ? o.files.map((f) => `**/*${/\.\w+$/.exec(f.path)?.[0] ?? basename(f.path)}`) : [])]
+  const all = versionsOf(dir, like)
+  if (!all) return undefined
+  const files = new Map(mineNow.map((f) => [blobId(join(dir, f.path), all[0]?.id.length === 64), f.purpose]))
   const old = new Map<string, string>()
-  for (const { id, path } of versionsOf(dir, like)) {
+  for (const { id, path } of all) {
     const purpose = files.get(id)
     if (purpose) out.set(path, [purpose])
     else if (mine.size && o.isEnvFile(basename(path)) && old.size < MAX_OLD) old.set(id, path)
   }
-  for (const [id, text] of versions(dir, [...old.keys()])) {
+  const texts = versions(dir, [...old.keys()])
+  if (!texts) return undefined
+  for (const [id, text] of texts) {
     const path = old.get(id)!
     const names = parseDotenv(text).flatMap((p) => mine.get(p.value) ?? [])
     if (names.length) out.set(path, [...new Set([...(out.get(path) ?? []), ...names])])

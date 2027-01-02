@@ -6,7 +6,6 @@ import { repoUrl, type EnvType, type Leak, type Needs } from '../shared/model.ts
 import { providerForKey, providerForPackage } from '../shared/providers.ts'
 import { findAi } from './ai.ts'
 import { basename, dirname, exists, home, join, readEnd, realPath, relative, resolve, sep, stat, within } from './disk.ts'
-import { SEES_HISTORY } from './git.ts'
 import { findLeaks, keyFinder } from './leaks.ts'
 import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS, texts } from './needs.ts'
 
@@ -210,9 +209,9 @@ export function envsOf(dir: string): { envs: { file: string; pairs: EnvPair[] }[
 export function scanProject(dir: string): Scan {
   const folders = homeOf(dir)
   const git = { repo: remoteOf(dir), worked: lastCommit(dir) }
-  return { ...inside(folders, () => readProject(dir, folders)), ...git, historyUnseen: !SEES_HISTORY }
+  return { ...inside(folders, () => readProject(dir, folders)), ...git }
 }
-function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worked' | 'historyUnseen'> {
+function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worked'> {
   const pkg = json(join(dir, 'package.json'))
   const composer = json(join(dir, 'composer.json'))
   const packages = new Set<string>()
@@ -256,10 +255,12 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   }
 
   const keys = keyFinder(envs, example)
-  const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files, see: keys.see }), ai: findAi(dir) }
+  let cut = false
+  const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files, see: keys.see, cut: () => (cut = true) }), ai: findAi(dir) }
   keys.found.push(...written)
-  const leaks = findLeaks(dir, { envs, files, keys, named: new Set(needs.ai?.exposed.map((x) => x.file)), isEnvFile })
+  const { leaks, unseen } = findLeaks(dir, { envs, files, keys, named: new Set(needs.ai?.exposed.map((x) => x.file)), isEnvFile })
   if (leaks.length) needs.leaks = leaks
+  if (cut) unseen.push('code')
   const providers = new Set<string>()
   for (const k of [...envs.flatMap((e) => e.pairs.map((p) => p.key)), ...example.keys(), ...needs.keys.map((x) => x.key)]) {
     const p = providerForKey(k)
@@ -295,6 +296,6 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
   return {
     dir, name: basename(dir), description: (description && withoutKeys(description, mine)) || undefined, left, stack: findFrameworks(packages, (f) => exists(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg, mine), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
-    missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
+    missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs, unseen,
   }
 }

@@ -15,6 +15,7 @@ import { open, startUi, type Ui } from './browser.ts'
 
 // Built from parts, so that nobody takes them for real ones.
 const LIVE = ['sk', 'live', 'made0up0for0this0test0only'].join('_')
+const APP = ['base64', 'made0up0for0this0test0only'].join(':')
 const MAPS = ['AI', 'za', 'Sy0made0up0for0this0test0only0123456'].join('')
 
 let ui: Ui
@@ -45,7 +46,9 @@ before(async () => {
     'shop/.mcp.json': '{"mcpServers":{"docs":{"command":"npx","args":["-y","docs-server"]}}}',
     'shop/.claude/skills/ship/SKILL.md': '---\nname: ship\n---\n',
     'group/api/composer.json': '{"require":{"laravel/framework":"^13"}}',
-    'group/api/.env': '\uFEFFAPP_KEY=base64:abc\nMAIL_HOST=smtp.postmarkapp.com\n',
+    'group/api/.env': `\uFEFFAPP_KEY=${APP}\nMAIL_HOST=smtp.postmarkapp.com\n`,
+    // As in a worktree whose repository was not copied along.
+    'group/api/.git': 'gitdir: ../../nowhere/.git/worktrees/api\n',
     'other/api/go.mod': 'module example.com/api\n\nrequire github.com/gin-gonic/gin v1.10.0\n',
     'notes/readme.txt': 'nothing here',
   })
@@ -98,6 +101,8 @@ test('a scan in the page saves the same as one on the command line', async () =>
   await row(p, 'shop').getByText('5 variables in 2 files').waitFor()
   await row(p, 'shop').getByText('3 places where others may see a key').waitFor()
   assert.ok(!(await p.content()).includes(LIVE), 'values are never shown')
+  await p.getByRole('alert').filter({ hasText: 'Git could not be read in 1 project' }).getByText('Keys in the repository of group/api may be missing here.').waitFor()
+  await p.getByText('A page cannot look into older versions of your files').waitFor()
   await vault.sync()
   assert.equal(vault.data.apps.length, 0, 'nothing is saved before somebody says so')
   await p.getByLabel('Name of this computer').fill('Test-Mac')

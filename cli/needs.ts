@@ -127,12 +127,14 @@ const TEXT = new Set(['.json', '.yml', '.yaml', '.toml', '.xml', '.plist', '.htm
 const TEXT_NAMES = /^(\.npmrc|\.netrc|\.pypirc|Dockerfile[\w.-]*|Procfile|Makefile)$/
 /** How much of that is read, so that a project with very much data does not take long. */
 const MAX_TEXT = 40_000_000
+/** The same for code. In a page all of it is in memory. */
+const MAX_CODE = 100_000_000
 
-/** Calls `see` with every text on the way. */
-function usesIn(dir: string, see?: (file: string, text: string) => void): Map<string, Use> {
+/** Calls `see` with every text on the way, and `cut` when there are more than it reads. */
+function usesIn(dir: string, see?: (file: string, text: string) => void, cut?: () => void): Map<string, Use> {
   const uses = new Map<string, Use>()
   let left = MAX_FILES
-  let more = MAX_TEXT
+  const more = { text: MAX_TEXT, code: MAX_CODE }
   const visit = (at: string, depth: number) => {
     for (const e of ls(at)) {
       if (e.isDirectory()) {
@@ -140,10 +142,17 @@ function usesIn(dir: string, see?: (file: string, text: string) => void): Map<st
       } else if (e.isFile() && !/\.(test|spec|min|d)\.\w+$|lock\.\w+$/.test(e.name)) {
         const code = CODE.has(extname(e.name))
         if (!code && !(see && (TEXT.has(extname(e.name)) || TEXT_NAMES.test(e.name)))) continue
-        if (code && left-- <= 0) continue
+        if (code && left-- <= 0) {
+          cut?.()
+          continue
+        }
         const path = join(at, e.name)
         const size = stat(path)?.size
-        if (size === undefined || size > 400_000 || (!code && (more -= size) < 0)) continue
+        if (size === undefined || size > 400_000) continue
+        if ((more[code ? 'code' : 'text'] -= size) < 0) {
+          cut?.()
+          continue
+        }
         const text = read(path)
         if (text) see?.(relative(dir, path).split(sep).join('/'), text)
         if (!code) continue
@@ -232,7 +241,7 @@ function findPhones(dir: string, paths: string[]): Phones {
 }
 
 /** `seen` maps the file names a scan came across to the shallowest place each was found. */
-export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: string[]; example: Map<string, string>; pairs: EnvPair[]; files: Needs['files']; see?: (file: string, text: string) => void }): Needs {
+export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: string[]; example: Map<string, string>; pairs: EnvPair[]; files: Needs['files']; see?: (file: string, text: string) => void; cut?: () => void }): Needs {
   const { seen } = o
   const text = (name: string) => (seen.has(name) ? read(join(dir, seen.get(name)!)) : undefined)
   const pkgAt = seen.get('package.json')
@@ -267,7 +276,7 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
 
   const laravel = !!texts(composer.require)['laravel/framework']
   const set = new Set(o.pairs.map((p) => p.key))
-  const uses = usesIn(dir, o.see)
+  const uses = usesIn(dir, o.see, o.cut)
   const keys = new Map<string, Needs['keys'][number]>()
   const optional = new Set<string>()
   for (const [key, sample] of o.example) {

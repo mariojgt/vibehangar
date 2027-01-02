@@ -151,6 +151,9 @@ function Results({ result, again }: { result: Result; again: () => void }) {
   const keyFiles = todo.reduce((n, s) => n + s.files.length, 0)
   const leaks = scans.reduce((n, s) => n + (s.needs.leaks?.length ?? 0), 0)
 
+  const odd = scans.filter((s) => s.unseen.includes('repo'))
+  const past = scans.some((s) => s.unseen.includes('history'))
+
   const save = async () => {
     const { contentIn, exists } = await scanner()
     const used = new Set([...saved.values()].map((x) => x.appId))
@@ -172,6 +175,7 @@ function Results({ result, again }: { result: Result; again: () => void }) {
     <>
       {result.noHidden && <Note title="This browser leaves out files that begin with a dot">So .env files were not read. Use Chrome or Edge for this, or the <a href="#/connect/cli" className="font-medium underline underline-offset-3">command line</a>.</Note>}
       {result.failed.length > 0 && <Note title={`${plural(result.failed.length, 'project')} could not be read`}>{result.failed.join(', ')}</Note>}
+      {odd.length > 0 && <Note title={`Git could not be read in ${plural(odd.length, 'project')}`}>Keys in the repository of {odd.map((s) => s.name).join(', ')} may be missing here. The <a href="#/connect/cli" className="font-medium underline underline-offset-3">command line</a> finds them.</Note>}
       {saved.size > 0 && !todo.length && !saving ? (
         <Card><Empty title={`${plural(saved.size, 'app')} saved`} action={<><Button look="primary" onClick={() => go('apps')}>See your apps</Button>{leaks > 0 && <Button onClick={() => go('security')}>Keys that others may see</Button>}<Button onClick={() => go('needs')}>What is still missing</Button><Button onClick={again}>Scan another folder</Button></>}>Scan again whenever something has changed. What you typed in yourself stays.</Empty></Card>
       ) : (
@@ -190,6 +194,7 @@ function Results({ result, again }: { result: Result; again: () => void }) {
       )}
       <Card title={plural(scans.length, 'project')} action={<Button look="quiet" small disabled={!!saving} onClick={() => setChosen(chosen.size === scans.length ? new Set() : new Set(scans.map((s) => s.dir)))}>{chosen.size === scans.length ? 'Choose none' : 'Choose all'}</Button>} flush>
         <ul aria-label="Projects">{scans.map((s) => <Row key={s.dir} s={s} app={apps.get(s.dir)} log={saved.get(s.dir)?.log} on={chosen.has(s.dir)} busy={!!saving} onFlip={() => flip(s.dir)} />)}</ul>
+        {past && <p className="border-t border-line px-5 py-3.5 text-[0.92rem] text-ink2">A page cannot look into older versions of your files, where a key may still be. <code className="font-mono text-ink">vibehangar scan</code> does.</p>}
       </Card>
     </>
   )
