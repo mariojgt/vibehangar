@@ -32,10 +32,18 @@ const RESERVED = new Set(['admin', 'api', 'app', 'assets', 'login', 'new', 'root
 const EMAIL = /^[^\s@<>"(),:;\\[\]]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,250})\.[a-z0-9-]{2,63}$/
 const CODE_MINUTES = 10
 const CODE_TRIES = 5
-/** New accounts stop at this part of the emails of a day, so that the rest is left for people who already have one. */
-const FOR_SIGNUPS = 0.6
-/** Counts all emails, without saying whose they were. */
-const EVERYONE = '*'
+/** Codes for one address from one visitor, in an hour and in a day. */
+const [PAIR_HOUR, PAIR_DAY] = [5, 8]
+/** Codes that one visitor may ask for in a day, for any address. So nobody can use up the emails of everybody. */
+const VISITOR_DAY = 15
+/** Codes for one address in a day, whoever asks. Much higher than for one visitor, so a stranger alone cannot keep its owner out. */
+const ADDRESS_DAY = 25
+/** New accounts and sign-ins each have their own part of the emails of a day. Neither uses up the other, or shows how many of the other there were. */
+const FOR_SIGNUPS = 0.4
+/** Whoever already got a code today stops here, so that some are left for those who did not. */
+const FOR_REPEATS = 0.75
+/** These count the emails of everybody, without saying whose they were. */
+const [SIGN_INS, SIGN_UPS] = ['*', '*new']
 /** The address of an account's vault. Nobody can guess it, so a stolen password alone does not say where to use it. */
 const secretName = () => `u-${Array.from(randomBytes(20), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b & 31]).join('')}`
 export const isName = (name: string) => NAME.test(name)
@@ -71,7 +79,7 @@ export function createRegistry(db: Db, o: RegistryOptions) {
   /** Scrambled addresses of visitors and of people who asked for a code. The privacy policy says how long they stay. */
   function forgetVisitors(now = Date.now()): void {
     for (const t of ['attempts', 'made']) db.run(`DELETE FROM ${t} WHERE at < ?`, now - HOUR)
-    db.run('DELETE FROM mails WHERE at < ? AND (who <> ? OR at < ?)', now - HOUR, EVERYONE, now - DAY)
+    db.run('DELETE FROM mails WHERE at < ?', now - DAY)
     db.run('DELETE FROM codes WHERE expires_at < ?', now)
   }
 
@@ -151,20 +159,25 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     const now = Date.now()
     forgetVisitors(now)
     // Someone who asks for codes for the address of another person soon reaches their own limit, and that person still gets theirs.
-    const [address, visitor] = [sha(email), caller(req.ip)]
+    // One customer of some providers has 65,000 of the networks that count as one elsewhere, so here the larger part counts.
+    const [address, visitor] = [sha(email), caller(req.ip, 3)]
     const pair = sha(`${address} ${visitor}`)
-    const sent = (by: string) => db.get<{ n: number; last: number | null }>('SELECT COUNT(*) AS n, MAX(at) AS last FROM mails WHERE who = ?', by)!
+    const sent = (by: string, since = now - DAY) => db.get<{ n: number; last: number | null }>('SELECT COUNT(*) AS n, MAX(at) AS last FROM mails WHERE who = ? AND at > ?', by, since)!
     const mine = sent(pair)
-    if (mine.n >= 5 || sent(visitor).n >= 20 || sent(address).n >= 20) throw new HttpError(429, 'Too many codes. Try again in an hour.')
+    if (sent(pair, now - HOUR).n >= PAIR_HOUR) throw new HttpError(429, 'Too many codes. Try again in an hour.')
+    if (mine.n >= PAIR_DAY || sent(visitor).n >= VISITOR_DAY || sent(address).n >= ADDRESS_DAY) throw new HttpError(429, 'Too many codes for today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
     if (mine.last && mine.last > now - 30000) throw new HttpError(429, 'A code is on its way. Wait half a minute before you ask for another one.')
-    if (sent(EVERYONE).n >= (o.mailsPerDay ?? Infinity) * (fresh ? FOR_SIGNUPS : 1)) throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
+    const everyone = fresh ? SIGN_UPS : SIGN_INS
+    const room = (o.mailsPerDay ?? 1e9) * (fresh ? FOR_SIGNUPS : 1 - FOR_SIGNUPS) * (!fresh && sent(address).n ? FOR_REPEATS : 1)
+    // The end is not always at the same number. Otherwise someone could see whether the code for another address used up the last one.
+    if (sent(everyone).n >= room - randomInt(Math.ceil(room / 10))) throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
     for (const by of [pair, address, visitor]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
 
     // The page that asked keeps this, and has to show it together with the code. So nobody else can use up the tries or replace the code.
     const ticket = randomBytes(16).toString('base64url')
     if (!fresh && !db.get('SELECT 1 FROM accounts WHERE email = ?', email)) return { ok: true, ticket }
     const who = sha(`${email} ${ticket}`)
-    db.run('INSERT INTO mails (who, at) VALUES (?, ?)', EVERYONE, now)
+    db.run('INSERT INTO mails (who, at) VALUES (?, ?)', everyone, now)
     const code = String(randomInt(1000000)).padStart(6, '0')
     db.run('INSERT OR REPLACE INTO codes (who, hash, fresh, invite, tries, expires_at) VALUES (?, ?, ?, ?, 0, ?)', who, sha(`${email} ${code}`), fresh ? 1 : 0, invited, now + CODE_MINUTES * 60000)
     const work = o.mail!(codeMail(email, code, CODE_MINUTES)).then(() => true, (e: unknown) => (console.error('An email was not sent:', e), false))
@@ -172,7 +185,8 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (!fresh) o.later?.(work)
     else if (!(await work)) {
       db.run('DELETE FROM codes WHERE who = ?', who)
-      for (const by of [pair, address, visitor, EVERYONE]) db.run('DELETE FROM mails WHERE rowid IN (SELECT rowid FROM mails WHERE who = ? AND at = ? LIMIT 1)', by, now)
+      // It still counts for the visitor, or they could go on without end.
+      for (const by of [pair, everyone]) db.run('DELETE FROM mails WHERE rowid IN (SELECT rowid FROM mails WHERE who = ? AND at = ? LIMIT 1)', by, now)
       throw new HttpError(502, 'The email could not be sent. Try again later.')
     }
     return { ok: true, ticket }

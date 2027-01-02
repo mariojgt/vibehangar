@@ -154,11 +154,11 @@ test('a stranger cannot keep someone from signing in', async () => {
     await s.sql('DELETE FROM attempts')
     assert.ok((await s.use('ana@example.com', code, own.ticket)).path)
     const rows = await s.sql('SELECT who, COUNT(*) AS n FROM mails GROUP BY who ORDER BY n')
-    assert.deepEqual(rows.map((r) => r.n), [3, 3, 3, 3], 'the pair, the address, the visitor and everyone')
-    await s.sql(`UPDATE mails SET who = 'stranger' WHERE who NOT IN ('*', '${sha('ana@example.com')}')`)
+    assert.deepEqual(rows.map((r) => r.n), [1, 2, 3, 3, 3], 'sign-ups, sign-ins, the pair, the address and the visitor')
+    await s.sql(`UPDATE mails SET who = 'stranger' WHERE who NOT IN ('*', '*new', '${sha('ana@example.com')}')`)
     for (let i = 0; i < 4; i++) await s.sql(`INSERT INTO mails (who, at) SELECT who, at FROM mails WHERE who = '${sha('ana@example.com')}' LIMIT 3`)
     await s.send('ana@example.com')
-    for (let i = 0; i < 2; i++) await s.sql(`INSERT INTO mails (who, at) SELECT who, at FROM mails WHERE who = '${sha('ana@example.com')}' LIMIT 3`)
+    for (let i = 0; i < 3; i++) await s.sql(`INSERT INTO mails (who, at) SELECT who, at FROM mails WHERE who = '${sha('ana@example.com')}' LIMIT 3`)
     await s.wait()
     await assert.rejects(s.send('ana@example.com'), fails(429, /Too many codes/), 'an address gets no flood of emails either')
   } finally {
@@ -166,23 +166,28 @@ test('a stranger cannot keep someone from signing in', async () => {
   }
 })
 
-test('the emails of a day are not used up by new accounts', async () => {
-  const s = await start({ signups: 'open', mailsPerDay: 5 })
+test('the emails of a day are not used up by new accounts, or by someone who keeps asking', async () => {
+  const s = await start({ signups: 'open', mailsPerDay: 10 })
   try {
-    for (const who of ['ana', 'ben', 'cleo']) await s.send(`${who}@example.com`, { fresh: true })
-    await assert.rejects(s.send('dan@example.com', { fresh: true }), fails(429, /No more emails can be sent today/))
-    await s.use('ana@example.com', await s.mail.code('ana@example.com'))
+    for (const who of ['ana', 'ben', 'cleo', 'dan']) await s.send(`${who}@example.com`, { fresh: true })
+    await assert.rejects(s.send('eve@example.com', { fresh: true }), fails(429, /No more emails can be sent today/))
+    for (const who of ['ana', 'ben', 'cleo', 'dan']) await s.use(`${who}@example.com`, await s.mail.code(`${who}@example.com`))
     // An address without an account costs nothing.
-    for (let i = 0; i < 6; i++) await s.send(`nobody${i}@example.com`)
-    for (let i = 0; i < 2; i++) await s.wait(), await s.send('ana@example.com')
+    for (let i = 0; i < 3; i++) await s.send(`nobody${i}@example.com`)
+    for (const who of ['ana', 'ben', 'ana', 'ben', 'ana']) await s.wait(), await s.send(`${who}@example.com`)
     await s.wait()
-    for (const who of ['ana', 'nobody']) await assert.rejects(s.send(`${who}@example.com`), fails(429, /No more emails/))
-    // Yesterday's do not count, while who asked is forgotten after an hour.
-    await s.sql('UPDATE mails SET at = at - 7200000')
     await assert.rejects(s.send('ana@example.com'), fails(429, /No more emails/))
-    assert.deepEqual((await s.sql('SELECT DISTINCT who FROM mails')).map((r) => r.who), ['*'])
+    // Some are left for people who did not ask yet today.
+    await s.sql(`UPDATE mails SET who = 'x' WHERE who IN ('${sha('cleo@example.com')}', '${sha('dan@example.com')}')`)
+    await s.sql(`DELETE FROM mails WHERE who NOT LIKE '*%' AND (SELECT COUNT(*) FROM mails m WHERE m.who = mails.who) > 10`)
+    await s.send('cleo@example.com')
+    for (const who of ['dan', 'new-here']) await assert.rejects(s.send(`${who}@example.com`), fails(429, /No more emails/))
+    await s.sql('UPDATE mails SET at = at - 7200000')
+    await assert.rejects(s.send('dan@example.com'), fails(429, /No more emails/))
+    // Nothing is kept for longer than a day.
     await s.sql('UPDATE mails SET at = at - 86400000')
     await s.send('ana@example.com')
+    assert.equal((await s.sql('SELECT COUNT(*) AS n FROM mails'))[0]!.n, 4)
   } finally {
     await s.stop()
   }
