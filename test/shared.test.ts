@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { parseEnv } from 'node:util'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
-import { formatDotenv, holdsValue, parseDotenv } from '../shared/dotenv.ts'
+import { formatDotenv, holdsValue, parseDotenv, updateDotenv, wasCut } from '../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../shared/editors.ts'
 import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
@@ -85,6 +85,22 @@ test('a shell that loads a .env file gets the values, and runs nothing in them',
 test('Node reads the same from a .env file, apart from escaped characters', () => {
   const pairs = ODD.filter((x) => !(x.includes("'") && /["$`\\]/.test(x)) && !/\\$/.test(x)).map((value, i) => ({ key: `K${i}`, value }))
   assert.deepEqual({ ...parseEnv(formatDotenv(pairs)) }, Object.fromEntries(pairs.map((p) => [p.key, p.value])))
+})
+
+test('any mix of quotes, hashes and backslashes comes back as it was', () => {
+  let seed = 7
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  const parts = ['"', "'", '\\', '#', '$', '`', ' ', '{', '}', ':', ',', '=', 'a', 'B', '1', '\n', '\t', '\\"#', '"#']
+  const pairs = Array.from({ length: 20000 }, (_, i) => ({ key: `K${i}`, value: Array.from({ length: random(9) }, () => parts[random(parts.length)]).join('') }))
+  const back = parseDotenv(formatDotenv(pairs))
+  assert.equal(back.length, pairs.length)
+  assert.deepEqual(back.filter((p, i) => p.value !== pairs[i]!.value), [])
+  // Written by hand, with the quotes escaped, as JSON usually is.
+  const json = JSON.stringify({ name: 'Shop', color: '#fff', sizes: ['a', '#b'] })
+  const text = `THEME="${json.replaceAll('"', '\\"')}"  # mine\nPASS="ab\\"#cd99"\nNEXT=1\n`
+  assert.deepEqual(parseDotenv(text).map((p) => p.value), [json, 'ab"#cd99', '1'])
+  assert.deepEqual(parseDotenv(updateDotenv(text, [{ key: 'THEME', value: '{}' }]).text).map((p) => p.value), ['{}', 'ab"#cd99', '1'])
+  assert.ok(wasCut('ab\\', 'ab"#cd99') && !wasCut('ab\\', 'other') && !wasCut('C:\\app\\', 'C:\\app\\') && !wasCut('ab', 'ab"#cd99'))
 })
 
 test('.env files with odd quotes lose no variable', () => {
@@ -282,8 +298,8 @@ test('an easy master password is refused, a few random words are not', () => {
 
 test('a comment that holds a value never becomes a readable note', () => {
   const mixed = 'a1B2c3D4'.repeat(3)
-  for (const x of ['KEY=abc', 'export KEY = abc', 'old: STRIPE_KEY: abc', `use postgres://me:${'pw'}@host/db`, `old one ${mixed}`, `https://hooks.example.com/services/${mixed}`, `token "${mixed}"`]) assert.ok(holdsValue(x), x)
-  for (const x of ['Payments', 'Note: ask Ana for this', 'From https://dashboard.stripe.com/test/apikeys', 'Get it at https://example.com/docs/getting-started-with-version-2', 'The default = 5 is fine', 'KEY=', 'Internationalization settings', '']) assert.ok(!holdsValue(x), x)
+  for (const x of ['KEY=abc', 'export KEY = abc', 'old: STRIPE_KEY: abc', `use postgres://me:${'pw'}@host/db`, `old one ${mixed}`, `https://hooks.example.com/services/${mixed}`, `token "${mixed}"`, `before March: ${'PASSWORD'}=Winter!`, `staging ${'db_password'}=hunter2`, 'password: hunter2', 'the old token was abc']) assert.ok(holdsValue(x), x)
+  for (const x of ['Payments', 'Note: ask Ana for this', 'From https://dashboard.stripe.com/test/apikeys', 'Get it at https://example.com/docs/getting-started-with-version-2', 'The default = 5 is fine', 'Token: get it at the dashboard', 'Opens https://x.example/?a=b', 'The key for payments', 'This was the main token of Ana', 'KEY=', 'Internationalization settings', '']) assert.ok(!holdsValue(x), x)
   const hard = 'A_'.repeat(900)
   const t = performance.now()
   for (let i = 0; i < 50; i++) holdsValue(hard)
