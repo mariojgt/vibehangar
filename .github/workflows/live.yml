@@ -1,0 +1,30 @@
+name: Live site
+on:
+  schedule:
+    - cron: '40 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds the code that the live site says it runs, and compares every file with what the site really sends.
+  same-code:
+    if: github.repository == 'mariojgt/vibehangar'
+    runs-on: ubuntu-latest
+    env: { SITE: 'https://vibehangar.com', WRANGLER_SEND_METRICS: 'false' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Go to the commit that the site says it runs, which has to be one from the main branch
+        run: |
+          commit=$(curl -sSf --max-time 20 "$SITE/build.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).commit))")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "The site does not say which commit it runs."; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main || { echo "$commit is not on the main branch."; exit 1; }
+          echo "The site runs $(git log -1 --format='%h from %cs: %s' "$commit"), $(git rev-list --count "$commit..origin/main") commits behind main."
+          git checkout -q --detach "$commit"
+      - run: npm ci --ignore-scripts
+      - run: npm run build --prefix cloudflare
+      - run: node scripts/check-site.ts "$SITE"
