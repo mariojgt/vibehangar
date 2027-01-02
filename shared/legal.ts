@@ -9,7 +9,9 @@ export const TERMS_VERSION = '2027-01-02'
 const PRIVACY_VERSION = '2027-01-02'
 
 const REPO = 'https://github.com/mariojgt/vibehangar'
-const EMAIL = 'thedevreal@thedevrealm.com'
+const EMAIL = 'thedevrealm@thedevrealm.com'
+/** Who runs vibehangar.com, as on https://thedevrealm.com. */
+const WHO = '[The Dev Realm](https://thedevrealm.com), the studio of Mario Tarosso in Bournemouth, United Kingdom'
 const CONTACT = `Write to [${EMAIL}](mailto:${EMAIL}). Never send a password, a recovery key or an API key. For a security problem you can also send a [private report](${REPO}/security/advisories/new) on GitHub.`
 
 export interface LegalDoc {
@@ -26,7 +28,7 @@ export const TERMS: LegalDoc = {
   lead: 'Your keys are encrypted before they are saved. Only you, and the AI tools you give access, can open them. That also makes you responsible for them: you use Vibehangar at your own risk.',
   sections: [
     ['Who these terms are between', [
-      `These terms are between you and whoever runs the server you use. For vibehangar.com that is the maintainer of the [Vibehangar project](${REPO}), called “we” here. On your own server nobody else is involved, and the [MIT license](${REPO}/blob/main/LICENSE) covers the code.`,
+      `These terms are between you and whoever runs the server you use. For vibehangar.com that is ${WHO}, called “we” here. On your own server nobody else is involved, and the [MIT license](${REPO}/blob/main/LICENSE) covers the code.`,
       'You accept these terms when you create an account or a vault. If you do that for a company, you need its permission. To use vibehangar.com you must be at least 16, and old enough to agree to a contract where you live.',
     ]],
     ['What is encrypted', [
@@ -74,7 +76,7 @@ export const PRIVACY: LegalDoc = {
   lead: 'We know very little about you, and that is on purpose. Your vault is encrypted on your device before we get it. There are no cookies, no analytics, no ads and no trackers.',
   sections: [
     ['Who is responsible', [
-      `This page is about vibehangar.com. It is run by the maintainer of the [Vibehangar project](${REPO}), called “we” here.`,
+      `This page is about vibehangar.com. It is run by ${WHO}, called “we” here.`,
       'If you run Vibehangar on your own server, nothing is sent to us. If you use a server that someone else runs, that person is responsible for your data.',
     ]],
     ['What we store, and why', [[
