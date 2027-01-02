@@ -216,7 +216,7 @@ export function Toasts() {
     if (toasts.length) el.showPopover()
   }, [toasts])
   return (
-    <div aria-live="polite" popover="manual" ref={ref} className="pointer-events-none fixed inset-auto bottom-5 left-1/2 m-0 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2 overflow-visible bg-transparent p-0">
+    <div aria-live="polite" popover="manual" ref={ref} className="pointer-events-none fixed inset-auto bottom-20 left-1/2 md:bottom-5 m-0 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2 overflow-visible bg-transparent p-0">
       {toasts.map((t) => (
         <div key={t.id} className={cx('rise pointer-events-auto rounded-xl px-4 py-2.5 font-medium shadow-pop', t.error ? 'bg-danger text-surface' : 'bg-ink text-surface')}>
           <span className="block">{t.text}</span>

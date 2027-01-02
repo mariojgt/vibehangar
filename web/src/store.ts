@@ -66,7 +66,7 @@ export function enter(login: string, path: string): void {
   ADDRESS = (ELSEWHERE ?? location.origin) + BASE
   account.set(login, path)
   // What this browser kept for the vault when its address was the username.
-  for (const kept of ['seen:', 'known:', 'passkey ', BROWSER]) {
+  for (const kept of ['seen:', 'known:', 'steps:', 'passkey ', BROWSER]) {
     const value = localStorage.getItem(kept + old)
     if (value !== null && localStorage.getItem(kept + HERE) === null) localStorage.setItem(kept + HERE, value)
     localStorage.removeItem(kept + old)
@@ -300,6 +300,24 @@ export const editor = {
     return x && Object.hasOwn(EDITORS, x) ? (x as Editor) : null
   },
   set: (x: Editor) => (localStorage.setItem('editor', x), emit()),
+}
+
+/** The apps that were opened last. Only this page knows them, and nothing about it stays in the browser. */
+let last: string[] = []
+export const opened = {
+  get: (): string[] => last,
+  add(id: string) {
+    if (last[0] === id) return
+    last = [id, ...last.filter((x) => x !== id)].slice(0, 12)
+    emit()
+  },
+}
+
+/** Somebody does not want to see the first steps any more. */
+const STEPS = () => `steps:${HERE}`
+export const stepsHidden = {
+  get: (): boolean => localStorage.getItem(STEPS()) !== null,
+  set: () => localStorage.setItem(STEPS(), 'hidden'),
 }
 
 // ---- a program on this computer that wants to be let in

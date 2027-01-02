@@ -46,8 +46,15 @@ test('Stripe says what an app earns, and a key that can move money is refused be
   await mine.getByText('$25.00').first().waitFor()
   await mine.getByText('$23.97', { exact: true }).waitFor()
   await mine.getByText('1 dispute to answer').waitFor()
-  await p.getByRole('region', { name: 'What comes in' }).getByText('1 paying').first().waitFor()
+  // The new account is one line among what each app earns, costs and leaves, and the lines add up to what stands at the top.
+  const apps = p.getByRole('region', { name: 'In and out, app by app' })
+  await apps.getByRole('listitem').filter({ hasText: 'Panela' }).getByText('1 paying').waitFor()
+  const amounts = (await apps.getByRole('listitem').filter({ hasText: 'left' }).or(apps.getByRole('listitem').filter({ hasText: 'missing' })).all()).slice(0)
+  const rows = await Promise.all(amounts.map(async (li) => ['comes in', 'goes out', /left|missing/].map(async (what) => Number((await li.locator('> span', { has: p.getByText(what) }).last().innerText()).replace(/[^\d.-]/g, ''))).reduce(async (all, n) => [...(await all), await n], Promise.resolve<number[]>([]))))
+  const total = rows.pop()!
+  for (const i of [0, 1, 2]) assert.equal(Math.round(rows.reduce((n, r) => n + r[i]! * 100, 0)), Math.round(total[i]! * 100))
+  assert.equal(Math.round(total[0]! * 100 - total[1]! * 100), Math.round(total[2]! * 100))
   await open(p, '/apps/panela')
-  await p.getByRole('link', { name: /\$25 comes in/ }).waitFor()
+  await p.getByRole('link', { name: /Comes in \$25 Goes out .* Missing/ }).waitFor()
   await p.close()
 })

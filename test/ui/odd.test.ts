@@ -22,8 +22,9 @@ test('an app that got more money back than it costs does not break the dashboard
   const app = vault.data.apps.find((a) => a.slug === 'pingboard')!
   await vault.create({ kind: 'service', name: 'Refunds', provider: 'aws', category: 'hosting', appIds: [app.id], cost: { amount: -900, currency: 'USD', interval: 'usage' } } as Service)
   await unlock(p, url)
-  await p.getByRole('region', { name: 'Where the money goes' }).getByRole('button', { name: /^Supabase/ }).waitFor()
+  await p.getByRole('button', { name: /^Supabase.*\$25\.00/ }).waitFor()
   await open(p, '/costs')
+  await p.getByRole('region', { name: 'Where the money goes' }).getByRole('button', { name: /^Supabase/ }).waitFor()
   await p.getByText('Refunds').first().waitFor()
   await open(p, '/apps/pingboard')
   await p.getByRole('heading', { name: /Pingboard/ }).waitFor()
@@ -32,7 +33,7 @@ test('an app that got more money back than it costs does not break the dashboard
 
 test('the chart survives when what the pointer is on goes away', async () => {
   const id = await vault.create({ kind: 'service', name: 'Gone soon', provider: 'render', category: 'hosting', appIds: [vault.data.apps[0]!.id], cost: { amount: 400, currency: 'USD', interval: 'month' } } as Service)
-  await open(p, '/')
+  await open(p, '/costs')
   await look()
   const flow = p.getByRole('region', { name: 'Where the money goes' })
   await flow.getByRole('button', { name: /^Gone soon/ }).hover()

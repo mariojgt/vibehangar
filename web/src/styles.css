@@ -155,6 +155,9 @@ dialog[open]::backdrop { opacity: 1; }
 .rail { --c-bg: #0c0d0f; --c-surface: #1d2023; --c-line: rgb(255 255 255 / 0.09); background: #0c0d0f; color: var(--c-ink); }
 .dots { background-image: radial-gradient(rgb(255 255 255 / 0.1) 1px, transparent 1px); background-size: 22px 22px; }
 
+/* The dashed line in the middle of a runway, as the line between two parts of a board. */
+.runway::before { content: ''; position: absolute; inset: 0 2rem auto; height: 2px; background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.2) 0 26px, transparent 26px 46px); }
+
 /* Takes any brand or app color in --b and keeps its hue, at a lightness that shows on this surface. */
 .brand { --brand: oklch(from var(--b) clamp(0.46, l, 0.64) c h); }
 [data-theme='dark'] .brand { --brand: oklch(from var(--b) clamp(0.72, l, 0.84) c h); }
