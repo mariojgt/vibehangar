@@ -1,5 +1,10 @@
 import { Box, fromB64, hkdf, randomBytes, toB64, utf8, type Bytes } from './crypto.ts'
 
+/** The live version. The program signs in there when nobody says where the vault is. */
+export const LIVE = 'https://vibehangar.com'
+/** What connects a computer to a site. Somebody's own server hands out the program that fits it, and works without the internet. */
+export const setUpCommand = (site: string, fromServer: string): string => (site === LIVE ? 'npx vibehangar@latest login' : fromServer)
+
 /**
  * Lets a program on this computer in from the browser, so that nobody has to copy a token.
  *

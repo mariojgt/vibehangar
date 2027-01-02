@@ -163,6 +163,12 @@ Each Docker image carries a signed note that says which commit it was built from
 gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/vibehangar
 ```
 
+The program for your computer comes from your server, or from npm as [`vibehangar`](https://www.npmjs.com/package/vibehangar). Both have the same file. The one on npm is built and published by GitHub, with a signed note of the commit it was built from, and no password or token for npm is kept anywhere. Take that one if you do not want to depend on the server for the program that opens your vault. To check it:
+
+```
+npm install vibehangar && npm audit signatures
+```
+
 The program on your computer never replaces itself. When the server has a newer one it says so, at most once a day, and `vibehangar update` gets it from there. It starts the new one before it takes the place of the old one.
 
 The live site can be checked too. `https://vibehangar.com/build.json` says which commit it runs. Every day GitHub builds that commit and compares each file, and everything that is sent along with it, with what the site really sends. It also fails when the site is more than 30 days behind. The result is public under [Actions](https://github.com/mariojgt/vibehangar/actions/workflows/live.yml). To check it from your own computer:

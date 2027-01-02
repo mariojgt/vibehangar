@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ask, askingHash, checkCode, readAsking, seal } from '../shared/handoff.ts'
+import { ask, askingHash, checkCode, readAsking, seal, setUpCommand } from '../shared/handoff.ts'
 
 test('only the program that asked can open the token, and only as the answer to that question', async () => {
   const mine = await ask(50123, "Ana's Mac")
@@ -35,4 +35,9 @@ test('the address says who asks and where to answer, and nothing else gets throu
   assert.equal(as('50123', '%E0%A4')?.name, 'This computer')
   assert.equal(as('50123', 'x'.repeat(200))?.name.length, 60)
   assert.equal(readAsking('#/apps/shop'), null)
+})
+
+test('the live site sets a computer up through npm, and every other server with its own program', () => {
+  assert.equal(setUpCommand('https://vibehangar.com', 'own'), 'npx vibehangar@latest login')
+  for (const other of ['http://localhost:7420', 'https://vibehangar.com.evil.example', 'http://vibehangar.com', 'https://my.example/apps']) assert.equal(setUpCommand(other, 'own'), 'own')
 })

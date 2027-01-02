@@ -4,6 +4,20 @@ Every app you build in one place: repositories, environments, `.env` keys, servi
 
 This is the program for your computer. It is the command line, and the MCP server through which AI tools such as Claude Code, Cursor, Codex and Copilot use your vault. Everything is decrypted here, on your computer.
 
+## Start
+
+```sh
+npx vibehangar@latest login
+```
+
+Your browser opens [vibehangar.com](https://vibehangar.com), where you sign in and choose which AI tools on your computer may use your vault. If you run [your own server](https://github.com/mariojgt/vibehangar#install), put its address behind `login`. It needs Node 22 or newer.
+
+After that the program is in `~/.vibehangar/cli.mjs`, where your AI tools start it. To have the short command `vibehangar` as well:
+
+```sh
+npm install -g vibehangar
+```
+
 ## What it can do
 
 ```sh

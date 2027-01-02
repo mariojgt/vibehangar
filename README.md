@@ -151,6 +151,12 @@ curl -fsSL http://localhost:7420/cli.mjs -o ~/.vibehangar/cli.mjs
 node ~/.vibehangar/cli.mjs login http://localhost:7420
 ```
 
+The program is also [on npm](https://www.npmjs.com/package/vibehangar). This does the same, and works in every terminal on Windows too. Leave the address out if your vault is on vibehangar.com:
+
+```sh
+npx vibehangar@latest login http://localhost:7420
+```
+
 `login` opens your browser. Sign in there, check that the page shows the same code as your terminal, choose which AI tools on this computer to connect and what they may do, and choose **Connect**. On a computer without a browser, such as a server, create a token under **Connect AI** and use `login <address> --token`.
 
 It adds Vibehangar to the settings of these tools, keeps everything else, and leaves a copy of the old file next to it. For a tool you install later, use `connect cursor`, or `connect --all` for everything it finds. `connect` shows the list. `node ~/.vibehangar/cli.mjs update` gets the newest program from your server.
@@ -208,6 +214,8 @@ node ~/.vibehangar/cli.mjs live                              # releases, builds,
 node ~/.vibehangar/cli.mjs sync                              # read connected accounts again
 ```
 
+With `npm install -g vibehangar` you can write `vibehangar` in place of `node ~/.vibehangar/cli.mjs`.
+
 It refuses to write secrets where git would commit them.
 
 ## Back it up
@@ -262,6 +270,6 @@ cd cloudflare && npm install && npm test && npm run test:ui   # all of it again 
 
 ## More
 
-[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Hosting](docs/HOSTING.md) · [Cloudflare](docs/CLOUDFLARE.md) · `npm run dev` for development
+[Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Hosting](docs/HOSTING.md) · [Cloudflare](docs/CLOUDFLARE.md) · [npm](docs/NPM.md) · `npm run dev` for development
 
 MIT license. Provider logos come from [Simple Icons](https://simpleicons.org) and belong to their owners.
