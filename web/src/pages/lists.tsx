@@ -1,14 +1,14 @@
-import { ArrowUpRight, Plus } from 'lucide-react'
+import { ArrowUpRight, GitCommitHorizontal, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
 import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
-import { appMonthly, costReport, daysUntil, money } from '../../../shared/report.ts'
+import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { go, useData } from '../store.ts'
-import { Button, Card, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
+import { Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
 
 const STATUS: Record<AppStatus, { label: string; tone: 'plain' | 'good' | 'warn' }> = {
   idea: { label: 'Idea', tone: 'plain' }, building: { label: 'Building', tone: 'warn' }, live: { label: 'Live', tone: 'good' }, paused: { label: 'Paused', tone: 'plain' }, archived: { label: 'Archived', tone: 'plain' },
@@ -28,11 +28,17 @@ const AppIcons = ({ ids, d, except }: { ids: string[]; d: Data; except?: string 
   )
 }
 
+const SORTS = { name: 'By name', worked: 'Last worked on', cost: 'Highest cost' }
+type Sort = keyof typeof SORTS
+
 export function AppsPage() {
   const d = useData()
   const [filter, setFilter] = useState<AppStatus | 'all'>('all')
+  const [sort, setSort] = useState<Sort>(() => (Object.hasOwn(SORTS, localStorage.getItem('sort-apps') ?? '') ? (localStorage.getItem('sort-apps') as Sort) : 'name'))
   const report = costReport(d)
   const list = d.apps.filter((a) => (filter === 'all' ? a.status !== 'archived' : a.status === filter))
+  if (sort === 'worked') list.sort((a, b) => (lastWorked(b) ?? 0) - (lastWorked(a) ?? 0))
+  if (sort === 'cost') list.sort((a, b) => appMonthly(report, b.id) - appMonthly(report, a.id))
   const add = () => create('app', {}, (id) => go(`apps/${id}`))
   return (
     <Page title="Apps" actions={<Button look="primary" icon={Plus} onClick={add}>Add app</Button>}>
@@ -40,7 +46,10 @@ export function AppsPage() {
         <Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('connect')}>Connect an AI tool</Button><Button onClick={add}>Add one by hand</Button></>}>Connect an AI tool and ask it to scan your projects folder, or add an app yourself.</Empty></Card>
       ) : (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented label="Status" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All', count: d.apps.filter((a) => a.status !== 'archived').length }, ...APP_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, count: d.apps.filter((a) => a.status === s).length })).filter((o) => o.count)]} />
+          {d.apps.length > 1 && <div className="w-44"><Select aria-label="Sort" value={sort} onChange={(e) => (setSort(e.target.value as Sort), localStorage.setItem('sort-apps', e.target.value))}>{Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</Select></div>}
+          </div>
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.map((a) => {
             const services = d.services.filter((s) => s.appIds.includes(a.id))
             const site = d.domains.find((x) => x.appIds.includes(a.id))?.name ?? d.environments.find((e) => e.appId === a.id && e.type === 'production')?.url?.replace(/^https?:\/\//, '')
@@ -50,7 +59,7 @@ export function AppsPage() {
                 <a href={`#/apps/${a.slug}`} className="tint flex h-full flex-col rounded-2xl p-5 shadow-card transition-shadow hover:shadow-card-hover">
                   <span className="flex items-center gap-3.5">
                     <AppIcon app={a} size={48} />
-                    <span className="min-w-0 flex-1"><span className="block truncate font-display text-[1.4rem] leading-tight font-semibold tracking-[-0.02em]">{a.name}</span><span className="block truncate text-[0.92rem] text-ink2">{site ?? 'No address yet'}</span></span>
+                    <span className="min-w-0 flex-1"><span className="line-clamp-2 font-display text-[1.25rem] leading-tight font-semibold tracking-[-0.02em]">{a.name}</span><span className="block truncate text-[0.92rem] text-ink2">{site ?? 'No address yet'}</span></span>
                     <span className="self-start"><StatusTag status={a.status} /></span>
                   </span>
                   <span className="mt-3.5 line-clamp-2 text-ink2">{a.description || 'No description yet'}</span>
@@ -58,12 +67,13 @@ export function AppsPage() {
                   <span className="mt-auto flex items-center gap-4">
                     <span className="relative flex flex-1 items-center gap-2.5" title={services.map((s) => s.name).join(', ')}>
                       {services.length > 0 && <span className="absolute inset-x-0 top-1/2 h-[2.5px] -translate-y-1/2 rounded-full bg-(--brand)" />}
-                      {services.slice(0, 5).map((s) => <span key={s.id} className="relative"><ProviderIcon id={s.provider} size={28} /></span>)}
-                      {services.length > 5 && <span className="relative grid h-7 place-items-center rounded-lg bg-surface px-1.5 text-[0.85rem] font-medium text-ink2 shadow-card">+{services.length - 5}</span>}
+                      {services.slice(0, 4).map((s) => <span key={s.id} className="relative"><ProviderIcon id={s.provider} size={28} /></span>)}
+                      {services.length > 4 && <span className="relative grid h-7 place-items-center rounded-lg bg-surface px-1.5 text-[0.85rem] font-medium text-ink2 shadow-card">+{services.length - 4}</span>}
                       {!services.length && <span className="text-[0.92rem] text-ink3">No services yet</span>}
                     </span>
                     <span className="text-right font-medium tabular-nums">{monthly ? <>{money(Math.round(monthly * 100) / 100, report.currency)}<span className="font-normal text-ink2">/mo</span></> : <span className="font-normal text-ink3">No costs</span>}</span>
                   </span>
+                  {lastWorked(a) && <span className="mt-3.5 flex items-center gap-2 border-t border-ink/8 pt-3 text-[0.9rem] text-ink2"><GitCommitHorizontal size={15} />Last commit {since(lastWorked(a)!)}</span>}
                 </a>
               </li>
             )

@@ -7,8 +7,8 @@ import { versionFits } from '../cli/machine.ts'
 import { checkApp, importScan, projectsIn, scanProject } from '../cli/scan.ts'
 import { toData, type App, type Entity, type Needs, type Rec } from '../shared/model.ts'
 import { allNeeds, appNeeds, keysToGet } from '../shared/needs.ts'
-import { createVault } from '../shared/auth.ts'
-import { checklist, findIssues } from '../shared/report.ts'
+import { createToken, createVault } from '../shared/auth.ts'
+import { checklist, findIssues, forgotten, lastWorked, since } from '../shared/report.ts'
 import { cli, startServer } from './helpers.ts'
 
 /** Writes files into a new folder and removes it when the test ends. */
@@ -176,4 +176,62 @@ test('worktrees, linked .env files and other ways to write a folder', async (t) 
   assert.deepEqual(s.envs.map((e) => [e.file, e.pairs.length]), [['.env', 1]])
   const at = (localPath: string) => projectsIn(toData([{ id: 'a', rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name: 'Tree', slug: 'tree', status: 'live', localPath } as Rec<App>]), tree)[0]!.app?.id
   assert.deepEqual([at(tree), at(`${tree}/`), at('/somewhere/else')], ['a', 'a', undefined])
+})
+
+test('an app knows its folder on every computer, and when someone last worked on it', async (t) => {
+  const server = await startServer()
+  t.after(() => server.stop())
+  const { vault } = await createVault(server.url, 'test-code', 'pw')
+  const config = '[remote "origin"]\n\turl = https://github.com/me/shop.git\n'
+  const day = (n: number) => Math.floor(Date.now() / 1000) - n * 86400
+  const step = (days: number, what: string) => `${'0'.repeat(40)} ${'1'.repeat(40)} Ana <ana@example.com> ${day(days)} +0100\t${what}\n`
+  const at = async (computer: string, dir: string) => {
+    process.env.VIBEHANGAR_COMPUTER = computer
+    try {
+      await importScan(vault, scanProject(dir))
+      return projectsIn(vault.data, dir)[0]?.app
+    } finally {
+      delete process.env.VIBEHANGAR_COMPUTER
+    }
+  }
+  const laptop = project(t, { 'package.json': '{}', '.git/config': config, '.git/logs/HEAD': step(200, 'clone: from x') + step(100, 'commit: first') + step(30, 'commit (amend): second') + step(1, 'checkout: moving from main to other') })
+  const tower = project(t, { 'package.json': '{}', '.git/config': config, '.git/logs/HEAD': step(5, 'commit: newer') + 'not a line of git\n' })
+  await at('laptop', laptop)
+  const app = await at('tower', tower)
+  assert.equal(vault.data.apps.length, 1, 'the same repository is the same app')
+  assert.deepEqual(app!.copies!.map((c) => [c.computer, c.path, since(c.worked!)]), [['laptop', laptop, '4 weeks ago'], ['tower', tower, '5 days ago']])
+  assert.equal(since(lastWorked(app!)!), '5 days ago')
+
+  // The command line answers for the computer it runs on.
+  const env = (computer: string) => ({ VIBEHANGAR_URL: server.url, VIBEHANGAR_TOKEN: token, VIBEHANGAR_COMPUTER: computer })
+  const token = await createToken(vault, 'Terminal', { write: false, secrets: 'none' }, null)
+  assert.equal((await cli(['where', 'app', '--path'], env('laptop'))).out.trim(), laptop)
+  assert.equal((await cli(['where', 'app', '--path'], env('tower'))).out.trim(), tower)
+  const all = (await cli(['where'], env('tower'))).out
+  for (const x of [`Folder       ${tower}`, `laptop       ${laptop}`, 'Code         https://github.com/me/shop', 'Last commit  5 days ago']) assert.ok(all.includes(x), all)
+  assert.match((await cli(['where', 'nothing'], env('tower'))).err, /No app called "nothing"/)
+
+  // The same folder name on another computer, with another project in it.
+  const before = vault.data.apps.length
+  rmSync(join(tower, '.git'), { recursive: true })
+  mkdirSync(join(tower, '.git'))
+  writeFileSync(join(tower, '.git/config'), config.replace('shop', 'else'))
+  await at('a-third-one', tower)
+  assert.equal(vault.data.apps.length, before + 1)
+
+  // Moved on the same computer: the old folder is gone, so the new one takes its place.
+  const moved = project(t, { 'package.json': '{}', '.git/config': config })
+  rmSync(laptop, { recursive: true })
+  const now = await at('laptop', moved)
+  assert.deepEqual(now!.copies!.filter((c) => c.computer === 'laptop').map((c) => [c.path, since(c.worked!)]), [[moved, '4 weeks ago']])
+})
+
+test('apps that cost money but are no longer worked on are pointed out', () => {
+  const rec = (x: object) => ({ rev: 1, updatedAt: 0, hasSecret: false, ...x }) as Rec<App>
+  const ago = (n: number) => Date.now() - n * 86400000
+  const app = (id: string, status: string, days: number) => rec({ id, kind: 'app', name: id, slug: id, status, copies: [{ computer: 'x', path: '/x', seen: 1, worked: ago(days) }] })
+  const pays = (id: string, amount: number) => rec({ id: `s-${id}`, kind: 'service', name: 'Host', provider: 'x', category: 'hosting', appIds: [id], cost: { amount, currency: 'USD', interval: 'month' } })
+  const d = toData([app('old', 'building', 120), app('fresh', 'building', 30), app('finished', 'live', 200), app('ancient', 'live', 500), app('gone', 'archived', 900), app('free', 'paused', 400), ...['old', 'fresh', 'finished', 'ancient', 'gone'].map((id, i) => pays(id, 5 + i))] as Rec<Entity>[])
+  assert.deepEqual(forgotten(d).map((x) => [x.app.id, x.monthly]), [['ancient', 8], ['old', 5]])
+  assert.ok(findIssues(d).some((i) => i.title === 'ancient costs $8 a month, last worked on 16 months ago'))
 })

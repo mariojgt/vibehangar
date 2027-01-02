@@ -10,10 +10,10 @@ import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } f
 import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER } from '../shared/providers.ts'
 import { appLive } from '../shared/live.ts'
-import { appMonthly, costReport, money } from '../shared/report.ts'
+import { appMonthly, costReport, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { envFileOf, expand, inFolder, startsCode, writeSecretFile } from './files.ts'
+import { computerName, envFileOf, expand, folderOf, inFolder, startsCode, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
 import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
@@ -39,6 +39,8 @@ const HELP = `Vibehangar ${VERSION}
   env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
   run <app> <environment> -- cmd  Run a command with the variables set, without a .env file
   find <words>                    Where something is: a key, login, file, domain or app
+  where [app]                     Where each app is: folder on every computer, code, address, host.
+                                  --path prints only the folder, e.g. cd "$(vibehangar where shop --path)"
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
   live                            Releases, builds, alerts and errors of each app
   mcp                             Start the MCP server. AI tools do this themselves
@@ -76,7 +78,7 @@ async function main(argv: string[]): Promise<void> {
     allowPositionals: true,
     options: {
       http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
-      save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
+      save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, path: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
       output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
@@ -166,6 +168,35 @@ async function main(argv: string[]): Promise<void> {
       return
     }
 
+    case 'where': {
+      const { data } = await connect()
+      const ref = p.slice(1).join(' ')
+      const one = ref ? (findApp(data, ref) ?? find(findable(data), ref, 20).flatMap((f) => (f.kind === 'app' ? f.apps : []))[0]) : undefined
+      if (ref && !one) throw new Error(`No app called "${ref}".`)
+      if (o.path) {
+        const folder = one && folderOf(one)
+        if (!folder || !existsSync(folder)) throw new Error(one ? `${one.name} is not on this computer.` : 'Say which app, e.g. where shop --path')
+        return say(folder)
+      }
+      const list = one ? [one] : data.apps.filter((a) => a.status !== 'archived').sort((a, b) => (lastWorked(b) ?? 0) - (lastWorked(a) ?? 0))
+      if (!list.length) return say('No apps yet. Run scan to find them.')
+      for (const a of list) {
+        const row = (name: string, text?: string | false) => text && say(`  ${name.padEnd(12)} ${text}`)
+        const prod = data.environments.find((e) => e.appId === a.id && e.type === 'production')
+        const folder = folderOf(a)
+        const last = lastWorked(a)
+        say(`${a.name} (${a.status})`)
+        if (folder) row('Folder', existsSync(folder) ? folder : `${folder}, which is not on this computer`)
+        for (const c of a.copies ?? []) if (c.computer !== computerName()) row(c.computer.length > 12 ? `${c.computer}\n${' '.repeat(14)}` : c.computer, c.path)
+        for (const r of a.repos ?? []) row('Code', r.url)
+        row('Address', prod?.url)
+        row('Runs on', data.services.find((s) => s.id === prod?.hostId)?.name)
+        row('Last commit', last ? since(last) : undefined)
+        say()
+      }
+      return
+    }
+
     case 'sync': {
       const lines = await syncAccounts(await connect(), { account: p[1], now: o.now })
       for (const l of lines) say(l)
@@ -236,7 +267,7 @@ async function main(argv: string[]): Promise<void> {
         return say(`Wrote ${target}`)
       }
       if (p[1] === 'push') {
-        const source = o.file ? expand(o.file) : app.localPath ? inFolder(app.localPath, env.envFile ?? '.env') : undefined
+        const source = o.file ? expand(o.file) : folderOf(app) ? inFolder(folderOf(app)!, env.envFile ?? '.env') : undefined
         if (!source || !existsSync(source)) throw new Error('No .env file found. Say which one with -f <file>.')
         const pairs = parseDotenv(readFileSync(source, 'utf8'))
         // With --replace an empty file would delete everything.

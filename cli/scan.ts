@@ -3,13 +3,13 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
-import type { App, Data, EnvType, Needs, PhoneOs, Phones, Rec } from '../shared/model.ts'
+import type { App, Copy, Data, EnvType, Needs, PhoneOs, Phones, Rec } from '../shared/model.ts'
 import { repoUrl } from '../shared/model.ts'
 import { linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { PROVIDER, providerForKey, providerForPackage } from '../shared/providers.ts'
 import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
-import { expand, readSmallFile } from './files.ts'
+import { computerName, expand, folderOf, readEnd, readSmallFile } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findNeeds, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
 
@@ -27,6 +27,8 @@ export interface Scan {
   name: string
   description?: string
   repo?: string
+  /** Time of the last commit. */
+  worked?: number
   stack: string[]
   setup?: string
   envs: ScanEnv[]
@@ -126,17 +128,30 @@ function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefin
   return steps.length ? `\`\`\`\n${steps.join('\n')}\n\`\`\`` : undefined
 }
 
-function remoteOf(dir: string): string | undefined {
-  let git = join(dir, '.git')
+/** Where git keeps its data about this folder, and what all worktrees share. */
+function gitOf(dir: string): { own: string; shared: string } {
+  const git = join(dir, '.git')
   // In a worktree or a submodule .git is a file that says where the real one is.
   const at = statSync(git, { throwIfNoEntry: false })?.isFile() ? /^gitdir:[ \t]*(.+)$/m.exec(read(git) ?? '')?.[1]?.trim() : undefined
-  if (at) {
-    git = resolve(dir, at)
-    const common = read(join(git, 'commondir'))?.trim()
-    if (common) git = resolve(git, common)
+  if (!at) return { own: git, shared: git }
+  const own = resolve(dir, at)
+  const common = read(join(own, 'commondir'))?.trim()
+  return { own, shared: common ? resolve(own, common) : own }
+}
+
+/** The time of the last commit that was made in this copy. Git writes every step down, newest last. */
+function lastCommit(dir: string): number | undefined {
+  const lines = (readEnd(join(gitOf(dir).own, 'logs/HEAD'), 200_000) ?? '').split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^[0-9a-f]{40,64} [0-9a-f]{40,64} .*> (\d{9,11}) [+-]\d{4}\tcommit/.exec(lines[i]!)
+    if (m && Number(m[1]) * 1000 <= Date.now()) return Number(m[1]) * 1000
   }
+  return undefined
+}
+
+function remoteOf(dir: string): string | undefined {
   let here = false
-  for (const line of (read(join(git, 'config')) ?? '').split('\n')) {
+  for (const line of (read(join(gitOf(dir).shared, 'config')) ?? '').split('\n')) {
     if (/^[ \t]*\[/.test(line)) here = line.trim().startsWith('[remote "origin"]')
     const url = here && /^[ \t]*url[ \t]*=[ \t]*(\S+)/.exec(line)?.[1]
     if (url) return repoUrl(url)
@@ -210,7 +225,7 @@ export function scanProject(dir: string): Scan {
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
 
   return {
-    dir, name: basename(dir), description, repo: remoteOf(dir), stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description, repo: remoteOf(dir), worked: lastCommit(dir), stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }
@@ -225,6 +240,13 @@ function knownPhones(saved: Phones = {}, found: Phones): Phones {
 /** A folder can be typed in with ~ or with a slash at the end. */
 const sameFolder = (saved: string | undefined, dir: string) => !!saved && expand(saved) === dir
 
+/** The app that is saved with this folder. Another computer can have a different project in the same place, so then the repository has to agree. */
+function byFolder(d: Data, dir: string, repo?: string): Rec<App> | undefined {
+  const here = computerName()
+  const known = (a: App) => !a.copies?.length || a.copies.some((c) => c.computer === here) || !repo || !a.repos?.length || a.repos.some((r) => r.url === repo)
+  return d.apps.find((a) => a.copies?.some((c) => c.computer === here && sameFolder(c.path, dir))) ?? d.apps.find((a) => sameFolder(a.localPath, dir) && known(a))
+}
+
 /**
  * The app that a folder belongs to. Its name alone says little, since many folders are called "app" or "api": it only
  * counts for an app that was typed in by hand, without a folder, and not when the repositories are different.
@@ -232,7 +254,7 @@ const sameFolder = (saved: string | undefined, dir: string) => !!saved && expand
 function appFor(d: Data, s: Scan): Rec<App> | undefined {
   const byRepo = s.repo ? d.apps.filter((a) => a.repos?.some((r) => r.url === s.repo)) : []
   const name = s.name.toLowerCase()
-  return d.apps.find((a) => sameFolder(a.localPath, s.dir)) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
+  return byFolder(d, s.dir, s.repo) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
 }
 
 /**
@@ -247,15 +269,19 @@ export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean 
   const secrets = vault.scopes.secrets !== 'none'
   const appId = existing?.id ?? newId()
   const changes: Change[] = []
+  // A second copy of the same repository on one computer does not take over from the first.
+  const here = existing?.copies?.find((c) => c.computer === computerName())
+  const first = existing?.copies?.length ? here?.path : existing?.localPath
+  const path = first && existsSync(first) ? first : s.dir
+  const copies: Copy[] = [...(existing?.copies ?? []).filter((c) => c !== here), { computer: computerName(), path, seen: Date.now(), worked: Math.max(here?.worked ?? 0, s.worked ?? 0) || undefined }]
   const app: App = existing
     ? {
-        // A second copy of the same repository does not take over from the first.
-        ...existing, localPath: existing.localPath && existsSync(existing.localPath) ? existing.localPath : s.dir, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
+        ...existing, localPath: path, copies, needs: s.needs, phones: knownPhones(existing.phones, s.needs.phones), description: existing.description || s.description, setup: existing.setup || s.setup,
         stack: existing.stack?.length ? existing.stack : s.stack, repos: existing.repos?.length || !s.repo ? existing.repos : [{ url: s.repo }],
       }
     : {
         kind: 'app', name: s.name, slug: uniqueSlug(d, s.name), status: s.envs.some((e) => e.type === 'production') || s.domains.length ? 'live' : 'building',
-        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: s.dir, setup: s.setup, needs: s.needs, phones: s.needs.phones,
+        description: s.description, stack: s.stack, repos: s.repo ? [{ url: s.repo }] : [], localPath: s.dir, copies, setup: s.setup, needs: s.needs, phones: s.needs.phones,
       }
   changes.push({ id: appId, put: app })
   const pending = new Map<string, string>()
@@ -307,12 +333,13 @@ export interface AppCheck extends AppNeeds {
 }
 /** What an app still needs, and whether this computer can run it. Saves nothing. */
 export async function checkApp(d: Data, app: Rec<App>): Promise<AppCheck> {
-  const here = !!app.localPath && existsSync(app.localPath)
-  const r = appNeeds(d, app, here ? scanProject(app.localPath!).needs : app.needs)
+  const folder = folderOf(app)
+  const here = !!folder && existsSync(folder)
+  const r = appNeeds(d, app, here ? scanProject(folder).needs : app.needs)
   const files = here ? d.environments.filter((e) => e.appId === app.id && e.type === 'local' && d.secrets.some((s) => s.environmentId === e.id)) : []
   return {
     ...r, here, tools: await checkTools(r.scan?.tools ?? []),
-    envFiles: files.map((e) => ({ file: e.envFile ?? '.env', environment: e.name, exists: existsSync(join(app.localPath!, e.envFile ?? '.env')) })),
+    envFiles: files.map((e) => ({ file: e.envFile ?? '.env', environment: e.name, exists: existsSync(join(folder!, e.envFile ?? '.env')) })),
   }
 }
 
@@ -320,6 +347,6 @@ export async function checkApp(d: Data, app: Rec<App>): Promise<AppCheck> {
 export function projectsIn(d: Data, root: string): { dir: string; name: string; repo?: string; app?: Rec<App> }[] {
   return findProjects(root).map((dir) => {
     const repo = remoteOf(dir)
-    return { dir, name: basename(dir), repo, app: d.apps.find((a) => sameFolder(a.localPath, dir)) ?? (repo ? d.apps.find((a) => a.repos?.some((r) => r.url === repo)) : undefined) }
+    return { dir, name: basename(dir), repo, app: byFolder(d, dir, repo) ?? (repo ? d.apps.find((a) => a.repos?.some((r) => r.url === repo)) : undefined) }
   })
 }

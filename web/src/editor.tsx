@@ -131,7 +131,8 @@ function finish(d: Editable, before: Editable, data: Data, id?: string): Editabl
     const links = d.links?.filter((l) => l.url.trim())
     if (links?.some((l) => !safeUrl(l.url))) return 'One of the links is not a valid web address.'
     const phones = Object.fromEntries(Object.entries(d.phones ?? {}).map(([os, p]) => [os, Object.fromEntries(Object.entries(p).filter(([, v]) => v))]).filter(([, p]) => Object.keys(p!).length)) as Phones
-    return { ...d, name, slug: id && before.kind === 'app' && before.name === name ? d.slug : uniqueSlug(data, name, id), links, phones: Object.keys(phones).length ? phones : undefined, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
+    const copies = d.copies?.map((c) => ({ ...c, path: c.path.trim() })).filter((c) => c.path)
+    return { ...d, ...(d.copies && { copies, localPath: copies!.toSorted((a, b) => b.seen - a.seen)[0]?.path }), name, slug: id && before.kind === 'app' && before.name === name ? d.slug : uniqueSlug(data, name, id), links, phones: Object.keys(phones).length ? phones : undefined, repos: d.repos?.filter((r) => r.url.trim()).map((r) => ({ ...r, url: repoUrl(r.url) })) }
   }
   if (d.kind === 'environment') {
     if (data.environments.some((e) => e.appId === d.appId && e.id !== id && e.name.toLowerCase() === name.toLowerCase())) return 'This app already has an environment with that name.'
@@ -177,7 +178,10 @@ function AppFields({ d, patch }: P<App>) {
       <Field label="What it does"><Input value={d.description ?? ''} onChange={(e) => patch({ description: e.target.value })} /></Field>
       <Section title="Where it lives">
         <Rows label="Repositories" add="Add repository" items={d.repos ?? []} blank={{ url: '' }} onChange={(repos) => patch({ repos })} render={(r, up) => <Input aria-label="Repository address" value={r.url} onChange={(e) => up({ url: e.target.value })} placeholder="https://github.com/you/app" />} />
-        <Field label="Folder on this computer" hint="AI tools use this to recognise the project."><Input value={d.localPath ?? ''} onChange={(e) => patch({ localPath: e.target.value.trim() || undefined })} className="font-mono text-[0.9rem]" placeholder="/Users/you/code/app" /></Field>
+        {d.copies?.map((c) => (
+          <Field key={c.computer} label={`Folder on ${c.computer}`} hint="Empty it when the project is no longer on that computer."><Input value={c.path} onChange={(e) => patch({ copies: d.copies!.map((x) => (x === c ? { ...c, path: e.target.value } : x)) })} className="font-mono text-[0.9rem]" /></Field>
+        ))}
+        {!d.copies?.length && <Field label="Folder on your computer" hint="AI tools use this to recognise the project."><Input value={d.localPath ?? ''} onChange={(e) => patch({ localPath: e.target.value.trim() || undefined })} className="font-mono text-[0.9rem]" placeholder="/Users/you/code/app" /></Field>}
         <Rows label="Links" add="Add link" items={d.links ?? []} blank={{ label: '', url: '' }} onChange={(links) => patch({ links })} render={(l, up) => (
           <div className="grid grid-cols-[2fr_3fr] gap-2"><Input aria-label="Link name" value={l.label} onChange={(e) => up({ ...l, label: e.target.value })} placeholder="Design file" /><Input aria-label="Link address" value={l.url} onChange={(e) => up({ ...l, url: e.target.value })} placeholder="https://" /></div>
         )} />

@@ -16,12 +16,12 @@ import { find, findable } from '../shared/find.ts'
 import { findProvider, PROVIDER } from '../shared/providers.ts'
 import { CONNECTOR_NAME } from '../shared/connectors.ts'
 import { actuals, appLive, liveAlerts, liveEvents, liveRows, type LiveRow } from '../shared/live.ts'
-import { appMonthly, costReport, findIssues, keyReview, money, renewals } from '../shared/report.ts'
+import { appMonthly, costReport, dayOf, findIssues, keyReview, lastWorked, money, renewals } from '../shared/report.ts'
 import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { checkReadForTools, ENV_FILE, envFileOf, expand, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn, scanProject } from './scan.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
 
@@ -115,6 +115,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   const costOf = (c: z.infer<typeof CostIn>, remove?: boolean): Cost | null | undefined => (remove ? null : c && { ...c, currency: c.currency.toUpperCase(), interval: c.interval as Cost['interval'] })
 
   // ---- reading
+  const workedOn = (a: App) => (lastWorked(a) ? dayOf(lastWorked(a)!) : undefined)
   const allApps = (v: Vault) => {
     const d = v.data
     const r = costReport(d)
@@ -122,7 +123,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       monthlyCost: money(r.monthly, r.currency),
       costsWithoutExchangeRate: r.missingRates.length ? r.missingRates : undefined,
       apps: d.apps.map((a) => ({
-        name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: a.localPath,
+        name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
         monthlyCost: money(appMonthly(r, a.id), r.currency), openTasks: d.tasks.filter((t) => t.appId === a.id && !t.done).length,
       })),
       needsAttention: findIssues(d).map((i) => `[${i.level}] ${i.title}. ${i.detail}`),
@@ -135,8 +136,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const service = new Map(d.services.map((s) => [s.id, s]))
     const r = costReport(d)
     return {
-      id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: a.localPath,
-      repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
+      id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
+      onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
         variables: variables(d, e.id).map((s) => ({ key: s.key, service: s.serviceId ? service.get(s.serviceId)?.name : undefined, note: s.note && !holdsValue(s.note) ? s.note : undefined, empty: s.hasSecret ? undefined : true })),
@@ -263,14 +264,15 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
       ...rest, status: status as App['status'] | undefined, localPath: folder ? expand(folder) : undefined,
       repos: repositories?.map((url) => ({ url: repoUrl(url) })), links: links?.filter((l) => safeUrl(l.url)),
     })
+    const here = (a?: App) => (folder ? { copies: [...(a?.copies ?? []).filter((c) => c.computer !== computerName()), { ...a?.copies?.find((c) => c.computer === computerName()), computer: computerName(), path: expand(folder), seen: Date.now() }] } : {})
     if (app) {
       const a = appOf(v, app)
-      await v.patch<App>(a.id, fields)
+      await v.patch<App>(a.id, { ...fields, ...here(a) })
       return `Updated ${rest.name ?? a.name}.`
     }
     if (!rest.name) throw new Error('A new app needs a name.')
     if (v.data.apps.some((a) => a.name.toLowerCase() === rest.name!.toLowerCase())) throw new Error(`${rest.name} already exists. Pass app to update it.`)
-    await v.create({ kind: 'app', status: 'building', ...fields, name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
+    await v.create({ kind: 'app', status: 'building', ...fields, ...here(), name: rest.name, slug: uniqueSlug(v.data, rest.name) } as App)
     return `Added ${rest.name}.`
   })
 
@@ -411,7 +413,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const lost = there.filter((x) => !keys.includes(x.key)).map((x) => x.key)
     if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first, or write to a new file.`)
     const saved = new Map((await readVariables(v, e.id)).map((x) => [x.key, x.value]))
-    writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: a.localPath } })
+    writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: folderOf(a) } })
     const other = there.filter((x) => saved.get(x.key) !== x.value).map((x) => x.key)
     return clean({ wrote: target, keys, replacedOtherValues: other.length ? other : undefined })
   })
@@ -455,7 +457,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const a = appOf(v, app)
     const full = expand(path)
     checkReadForTools(full)
-    const home = a.localPath && expand(a.localPath)
+    const folder = folderOf(a)
+    const home = folder && expand(folder)
     const rel = home && full.startsWith(home + sep) ? full.slice(home.length + 1).split(sep).join('/') : undefined
     const id = await v.uploadFile({ appId: a.id, name: basename(full), purpose, notes, path: rel }, readSmallFile(full))
     return `Saved ${basename(full)} (id ${id}).`
@@ -470,10 +473,11 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const a = appOf(v, app)
     const f = v.data.files.find((x) => x.appId === a.id && (x.id === file || x.name === file))
     if (!f) throw new Error(`${a.name} has no file called "${file}".`)
-    const target = path ? expand(path) : a.localPath && f.path ? inFolder(a.localPath, f.path) : undefined
+    const folder = folderOf(a)
+    const target = path ? expand(path) : folder && f.path ? inFolder(folder, f.path) : undefined
     if (!target) throw new Error('This file has no saved location, so pass a path.')
     if (basename(target) !== f.name) throw new Error(`The file keeps its name. Write it to a folder as ${f.name}.`)
-    writeSecretFile(target, await v.downloadFile(f.id), { overwrite, tool: { folder: a.localPath } })
+    writeSecretFile(target, await v.downloadFile(f.id), { overwrite, tool: { folder } })
     return `Wrote ${target}.`
   })
 

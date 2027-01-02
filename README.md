@@ -13,6 +13,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Tells you what each app needs.** It reads the code and lists the keys, accounts, signing files, tools and databases the app depends on, what is still missing, and where to get it. Works even for projects without a `.env` file.
 - **Knows phone apps.** Package name, bundle ID, version, signing key and passwords for Google Play and the App Store. Reads native projects, Expo, Flutter, Capacitor and Bubblewrap.
 - **Finds anything.** Press <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> and ask "where is my Stripe key": it names the app, the environment, the file on your computer and the login. Typing mistakes are fine. `vibehangar find` and your AI tools give the same answer.
+- **Knows where every project is.** The folder on each of your computers, the repository, the live address, the host and the last commit. `vibehangar where` lists them all, and the dashboard points out apps that still cost money although nobody has worked on them for months.
 - **Knows every tool.** Each service has a page with its login, the apps that use it, its keys in every environment, its price and links to its dashboard and to where you get a new key.
 - **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 200 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.

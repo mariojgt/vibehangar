@@ -116,6 +116,30 @@ export function costReport(d: Data): CostReport {
 
 export const appMonthly = (r: CostReport, appId: string): number => r.byApp.find((x) => x.id === appId)?.monthly ?? 0
 
+/** When someone last made a commit, in any copy of the project that was scanned. */
+export const lastWorked = (a: Pick<App, 'copies'>): number | undefined => Math.max(0, ...(a.copies ?? []).map((c) => c.worked ?? 0)) || undefined
+
+/** How long ago, in days and longer. */
+export function since(t: number, now = Date.now()): string {
+  const days = -daysUntil(dayOf(t), now)!
+  if (days < 1) return 'today'
+  if (days === 1) return 'yesterday'
+  const [n, unit] = days < 14 ? [days, 'day'] : days < 60 ? [Math.floor(days / 7), 'week'] : days < 730 ? [Math.floor(days / 30.4), 'month'] : [Math.floor(days / 365), 'year']
+  return `${n} ${unit}s ago`
+}
+
+/** Apps that cost money every month although nobody has worked on them for a long time. */
+export function forgotten(d: Data, now = Date.now()): { app: Rec<App>; worked: number; monthly: number }[] {
+  const old = d.apps.flatMap((app) => {
+    const worked = lastWorked(app)
+    // An app that is live and finished can do without commits for much longer.
+    return worked && app.status !== 'archived' && now - worked > (app.status === 'live' ? 365 : 90) * 86400000 ? [{ app, worked }] : []
+  })
+  if (!old.length) return []
+  const r = costReport(d)
+  return old.map((x) => ({ ...x, monthly: appMonthly(r, x.app.id) })).filter((x) => x.monthly >= 1).sort((a, b) => b.monthly - a.monthly)
+}
+
 /** Whole amounts drop the cents, except in columns (`exact`), where every row should look the same. */
 export function money(n: number, currency: string, exact = false): string {
   try {
@@ -216,6 +240,9 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     if (Math.abs(gap) >= 5 && Math.abs(gap) > perMonth(cost) * 0.2)
       out.push({ level: gap > 0 ? 'warning' : 'info', title: `${x.service!.name} charged ${money(x.last.total, x.currency)} last month`, detail: `You have ${money(Math.round(perMonth(cost) * 100) / 100, x.currency)} a month saved.`, recordId: x.service!.id, link: 'costs' })
   }
+
+  for (const x of forgotten(d, now))
+    out.push({ level: 'info', title: `${x.app.name} costs ${money(Math.round(x.monthly * 100) / 100, d.settings.currency)} a month, last worked on ${since(x.worked, now)}`, detail: 'Do you still need it? If not, cancel what only it uses, or archive the app.', appId: x.app.id, link: `apps/${x.app.slug}/services` })
 
   const yearAgo = now - 365 * 86400000
   const old = d.secrets.filter((s) => looksSensitive(s.key) && s.changedAt < yearAgo)
