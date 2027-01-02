@@ -736,7 +736,7 @@ test('the command line shows releases, and reads accounts only when it may and w
     const live = await run(['live'], { write: false, secrets: 'none' })
     assert.match(live.out, /Invoice Fox +FAILED +2 +5 +1/, live.err)
     const sync = await run(['sync'], { write: true, secrets: 'use' })
-    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 4, sync.err)
+    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 6, sync.err)
     for (const scopes of [{ write: false, secrets: 'use' }, { write: true, secrets: 'none' }] as const) {
       const r = await run(['sync', 'github', '--now'], scopes)
       assert.notEqual(r.code, 0)

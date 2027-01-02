@@ -1,6 +1,6 @@
 import {
   APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Icon, type Kind, type Leak,
-  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
+  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
 } from './model.ts'
 import { isPicture } from './icon.ts'
 
@@ -65,7 +65,10 @@ const needs = shape<Needs>({
 const states = oneOf(['ok', 'failed', 'running', 'stopped'])
 const levels = ['critical', 'high', 'medium', 'low']
 const run = shape<LiveRun>({ state: [states, undefined], at: [number, undefined], title: text, branch: text, url: text })
+const visits = shape<LiveVisits>({ until: [day, undefined], span: [number, undefined], people: number, before: number, visits: number, views: number, days: list(number), bots: number, rage: number, dead: number, broken: number })
+const search = shape<LiveSearch>({ until: [day, undefined], span: [number, undefined], clicks: [number, 0], before: [number, 0], shown: [number, 0], place: number, days: [list(number), []] })
 const project = shape<LiveProject>({
+  tags: list(text), visits, search,
   id: [text, undefined], name: [text, NAMELESS], url: text, adminUrl: text, repo: text, description: text, stack: text, private: yesNo, fork: yesNo, updatedAt: number, paused: yesNo, part: yesNo, domains: list(text),
   deploy: run, check: run, keys: list(shape<LiveKey>({ name: [text, undefined], at: [list(oneOf(['production', 'preview', 'local'])), []], hidden: yesNo })), secrets: list(text), pulls: number, issues: number, alerts: shape<NonNullable<LiveProject['alerts']>>({ critical: [number, 0], high: [number, 0], medium: [number, 0], low: [number, 0] }),
   errors: shape<NonNullable<LiveProject['errors']>>({ open: [number, 0], events: [number, 0], users: [number, 0] }),

@@ -164,7 +164,7 @@ export function ConnectPrompt() {
   return (
     <section data-theme="dark" className="board dots flex flex-wrap items-center gap-x-8 gap-y-5 rounded-3xl px-7 py-7">
       <div className="flex flex-wrap gap-y-1 -space-x-2">{LINK_PROVIDERS.map((p) => <span key={p} className="rounded-[14px] ring-4 ring-bg"><ProviderIcon id={p} size={44} /></span>)}</div>
-      <div className="min-w-0 flex-1 basis-72"><h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">See what is really going on</h2><p className="mt-0.5 max-w-[62ch] text-ink2">Connect GitHub, Vercel, Cloudflare, Supabase, Sentry and others to see releases, broken builds, security alerts, errors and what each one really charged.</p></div>
+      <div className="min-w-0 flex-1 basis-72"><h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">See what is really going on</h2><p className="mt-0.5 max-w-[62ch] text-ink2">Connect GitHub, Vercel, Cloudflare, Supabase, Sentry, Google Analytics and others to see releases, broken builds, security alerts, errors, visitors and what each one really charged.</p></div>
       <Button look="primary" icon={Plug} onClick={() => go('accounts')}>Connect an account</Button>
     </section>
   )

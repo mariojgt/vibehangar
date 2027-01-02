@@ -1,20 +1,26 @@
 import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveProject, LiveRun, RunState } from './model.ts'
 import { LEVELS, repoUrl } from './model.ts'
 import { signAws, type AwsKeys } from './aws.ts'
+import { fromB64, toB64, utf8 } from './crypto.ts'
 
 /**
  * Reads accounts at other providers. This runs where the vault is unlocked (the browser, the CLI or the MCP server)
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity' }
+/** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
+export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
  */
 export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render'])
 /** The only hosts the web app may contact besides its own server. */
-export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io']
+export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
+  'https://oauth2.googleapis.com', 'https://analyticsadmin.googleapis.com', 'https://analyticsdata.googleapis.com', 'https://searchconsole.googleapis.com',
+  // Only this one page. The rest of that host collects what people do on websites.
+  'https://www.clarity.ms/export-data/api/v1/project-live-insights']
 
 export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts'>
 interface Ctx {
@@ -37,7 +43,8 @@ export class Refused extends Error {
   }
 }
 
-async function call(c: Ctx, url: string, init: RequestInit = {}): Promise<Response> {
+/** `say` can tell more about a refusal from what the provider answered. It gives our own words, never those of the answer. */
+async function call(c: Ctx, url: string, init: RequestInit = {}, say?: (status: number, body: string) => Refused | undefined): Promise<Response> {
   let res: Response
   try {
     res = await c.fetch(url, { ...init, signal: AbortSignal.timeout(30000), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' } as RequestInit)
@@ -46,12 +53,14 @@ async function call(c: Ctx, url: string, init: RequestInit = {}): Promise<Respon
   }
   if (res.ok) return res
   const body = await res.text().catch(() => '')
+  const more = say?.(res.status, body)
+  if (more) throw more
   if (res.status === 429 || /rate limit/i.test(body)) throw new Refused(429, `${c.name} asks to wait before trying again.`)
   if (res.status === 401 || /"invalidToken":\s*true|"code":\s*(6003|9109)\b|UnrecognizedClient|InvalidSignature|SignatureDoesNotMatch|InvalidClientTokenId/.test(body)) throw new Refused(401, `${c.name} did not accept this token. It may have expired or been revoked.`)
   if (res.status === 403 || /AccessDenied/.test(body)) throw new Refused(403, `This token is not allowed to read that from ${c.name}.`)
   throw new Refused(res.status, `${c.name} answered with an error (${res.status}).`)
 }
-const json = async <T>(c: Ctx, url: string, init?: RequestInit): Promise<T> => (await (await call(c, url, init)).json()) as T
+const json = async <T>(c: Ctx, url: string, init?: RequestInit, say?: Parameters<typeof call>[3]): Promise<T> => (await (await call(c, url, init, say)).json()) as T
 
 const empty = (account: string): LiveResult => ({ account, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] })
 /** For parts that are nice to have: a missing permission becomes a note instead of a failed refresh. */
@@ -734,6 +743,202 @@ async function digitalocean(c: Ctx, token: string): Promise<LiveResult> {
   return out
 }
 
+// ------------------------------------------------------------------ Google Analytics and Search Console
+
+export interface GoogleKey { client_email: string; private_key: string; private_key_id?: string }
+/** What is needed of the key file of a service account. The rest of it stays out of the vault, also the addresses in it, which could lead anywhere. */
+export function googleKey(file: string): GoogleKey | undefined {
+  try {
+    const k = JSON.parse(file) as Partial<Record<string, unknown>>
+    const { client_email, private_key, private_key_id } = k
+    if (typeof client_email !== 'string' || !/^[^\s@]{1,100}@[\w.-]{1,100}\.gserviceaccount\.com$/.test(client_email) || typeof private_key !== 'string' || !/^-----BEGIN PRIVATE KEY-----\s/.test(private_key)) return undefined
+    return { client_email, private_key, ...(typeof private_key_id === 'string' && { private_key_id }) }
+  } catch {
+    return undefined
+  }
+}
+const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token'
+/** Both can only read. */
+const GOOGLE_SCOPES = ['analytics', 'webmasters'].map((x) => `https://www.googleapis.com/auth/${x}.readonly`).join(' ')
+/** Signs a request with the key, here, and gets a pass for an hour. The key itself is not sent, not even to Google. */
+async function googlePass(c: Ctx, key: GoogleKey): Promise<string> {
+  const bad = new Refused(401, 'Google did not accept this key. It may have been deleted, or the clock of this computer is wrong.')
+  let signed: string
+  try {
+    const der = fromB64(key.private_key.replace(/-----[A-Z ]+-----|\s+/g, ''))
+    const signer = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'])
+    const at = Math.floor(c.now / 1000)
+    const text = [{ alg: 'RS256', typ: 'JWT', kid: key.private_key_id }, { iss: key.client_email, scope: GOOGLE_SCOPES, aud: GOOGLE_TOKEN, iat: at, exp: at + 3600 }].map((x) => toB64(utf8(JSON.stringify(x)))).join('.')
+    signed = `${text}.${toB64(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signer, utf8(text))))}`
+  } catch {
+    throw new Refused(401, 'The key in this file cannot be read. Download a new one from Google.')
+  }
+  const r = await json<{ access_token?: string }>(c, GOOGLE_TOKEN, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: signed }) }, (status) => (status === 400 || status === 401 ? bad : undefined))
+  if (!r.access_token) throw bad
+  return r.access_token
+}
+
+interface GaStream { webStreamData?: { measurementId?: string; defaultUri?: string }; androidAppStreamData?: { packageName?: string }; iosAppStreamData?: { bundleId?: string } }
+interface GaReport { rows?: { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] }[]; metadata?: { timeZone?: string } }
+const SPAN = 28
+const addDay = (d: string, n: number) => day(Date.parse(d) + n * 86400000)
+/** Yesterday where the site is. The day there can be another one than here. */
+function yesterday(now: number, timeZone?: string): string {
+  try {
+    return addDay(new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now), -1)
+  } catch {
+    return day(now - 86400000)
+  }
+}
+const num = (x: unknown): number => (Number.isFinite(Number(x)) ? Number(x) : 0)
+/** One number for each of the days up to `until`. A day that is not in the answer had nobody. */
+const daily = (by: Map<string, number>, until: string, back = 0): number[] => Array.from({ length: SPAN }, (_, i) => by.get(addDay(until, i - SPAN + 1 - back)) ?? 0)
+const total = (list: number[]) => list.reduce((a, b) => a + b, 0)
+
+async function googleAnalytics(c: Ctx, secret: string): Promise<LiveResult> {
+  const key = googleKey(secret)
+  if (!key) throw new Refused(0, 'This is not the key file of a service account. It is a JSON file from Google Cloud, and it has "private_key" and "client_email" in it.')
+  const out = empty(key.client_email)
+  const headers = { Authorization: `Bearer ${await googlePass(c, key)}` }
+  const google = <T>(api: string, url: string, body?: object) => json<T>(c, url, body ? { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { headers },
+    (status, text) => (status === 403 && /SERVICE_DISABLED|has not been used in project/.test(text) ? new Refused(403, `The ${api} is not turned on in Google Cloud, in the project that this key belongs to. Turn it on, and wait a few minutes.`) : undefined))
+  const failed: Refused[] = []
+  /** Somebody may use only one of the two, so one that does not answer is a note and the other still works. */
+  const part = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn()
+    } catch (e) {
+      const why = e instanceof Refused ? e : new Refused(0, 'Something in the answer from Google could not be read.')
+      if (why.status === 401 || why.status === 429) throw why
+      if (!out.notes.includes(why.message)) out.notes.push(why.message)
+      failed.push(why)
+      return undefined
+    }
+  }
+  const worth = (list: LiveProject[], most: number) => list.toSorted((a, b) => Number(c.mine?.(b) ?? false) - Number(c.mine?.(a) ?? false)).slice(0, most)
+
+  const admin = 'https://analyticsadmin.googleapis.com/v1beta'
+  const ADMIN = 'Google Analytics Admin API'
+  const properties = await part(async () => {
+    const list: LiveProject[] = []
+    let next = ''
+    for (let i = 0; i < 5; i++) {
+      const r = await google<{ accountSummaries?: { displayName?: string; propertySummaries?: { property: string; displayName?: string }[] }[]; nextPageToken?: string }>(ADMIN, `${admin}/accountSummaries?pageSize=200${next && `&pageToken=${encodeURIComponent(next)}`}`)
+      for (const a of r.accountSummaries ?? []) for (const p of a.propertySummaries ?? []) {
+        const id = /^properties\/(\d{1,20})$/.exec(p.property)?.[1]
+        if (id) list.push({ id: `properties/${id}`, name: p.displayName || `Property ${id}`, part: true, description: ['Visitors', a.displayName].filter(Boolean).join(', '), adminUrl: `https://analytics.google.com/analytics/web/#/p${id}/reports/intelligenthome` })
+      }
+      next = r.nextPageToken ?? ''
+      if (!next) break
+    }
+    return list
+  })
+  // The ids of its scripts come first, because they say which app a property belongs to.
+  await sixAtATime([...(properties ?? [])].slice(0, 200), async (p) => {
+    const streams = (await part(() => google<{ dataStreams?: GaStream[] }>(ADMIN, `${admin}/${p.id}/dataStreams?pageSize=200`)))?.dataStreams ?? []
+    const web = streams.flatMap((s) => s.webStreamData ?? [])
+    p.tags = web.flatMap((s) => s.measurementId ?? [])
+    p.url = web.find((s) => /^https?:/.test(s.defaultUri ?? ''))?.defaultUri
+    const hosts = web.flatMap((s) => hostIn(s.defaultUri) ?? [])
+    if (hosts.length) p.domains = [...new Set(hosts)]
+  })
+  await sixAtATime(worth(properties ?? [], 60), async (p) => {
+    const metrics = (...names: string[]) => names.map((name) => ({ name }))
+    const range = (from: number, to: number, name?: string) => ({ startDate: `${from}daysAgo`, endDate: to === 1 ? 'yesterday' : `${to}daysAgo`, ...(name && { name }) })
+    const r = await part(() => google<{ reports?: GaReport[] }>('Google Analytics Data API', `https://analyticsdata.googleapis.com/v1beta/${p.id}:batchRunReports`, {
+      requests: [
+        { dimensions: [{ name: 'date' }], metrics: metrics('activeUsers'), dateRanges: [range(SPAN, 1)], limit: '100' },
+        // Somebody who came on three days is one person in the total, so it is not the sum of the days.
+        { metrics: metrics('activeUsers', 'sessions', 'screenPageViews'), dateRanges: [range(SPAN, 1, 'now'), range(SPAN * 2, SPAN + 1, 'before')] },
+      ],
+    }))
+    if (!r?.reports) return
+    const [days, totals] = r.reports
+    const until = yesterday(c.now, days?.metadata?.timeZone)
+    const by = new Map((days?.rows ?? []).map((x) => [(x.dimensionValues?.[0]?.value ?? '').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'), num(x.metricValues?.[0]?.value)]))
+    const at = (name: string) => totals?.rows?.find((x) => x.dimensionValues?.some((v) => v.value === name))?.metricValues?.map((v) => num(v.value)) ?? [0, 0, 0]
+    const now = at('now')
+    p.visits = { until, span: SPAN, people: now[0]!, visits: now[1]!, views: now[2]!, before: at('before')[0]!, days: daily(by, until) }
+  })
+
+  const SEARCH = 'Google Search Console API'
+  const sites = await part(async () => (await google<{ siteEntry?: { siteUrl: string; permissionLevel?: string }[] }>(SEARCH, 'https://searchconsole.googleapis.com/webmasters/v3/sites')).siteEntry ?? [])
+  // A whole domain has the numbers of every address in it, so the same site is not listed twice.
+  const whole = new Set((sites ?? []).flatMap((s) => /^sc-domain:(.+)$/.exec(s.siteUrl)?.[1] ?? []))
+  const found = (sites ?? []).flatMap((s): LiveProject[] => {
+    const name = /^sc-domain:(.+)$/.exec(s.siteUrl)?.[1] ?? hostIn(s.siteUrl)
+    if (!name || s.permissionLevel === 'siteUnverifiedUser' || (!s.siteUrl.startsWith('sc-domain:') && whole.has(name.replace(/^www\./, '')))) return []
+    return [{ id: s.siteUrl, name, part: true, description: 'Google Search', url: s.siteUrl.startsWith('http') ? s.siteUrl : `https://${name}`, domains: [name], adminUrl: `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent(s.siteUrl)}` }]
+  })
+  await sixAtATime(worth(found, 60), async (p) => {
+    const r = await part(() => google<{ rows?: { keys?: string[]; clicks?: number; impressions?: number; position?: number }[] }>(SEARCH, `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(p.id)}/searchAnalytics/query`, { startDate: day(c.now - 62 * 86400000), endDate: day(c.now), dimensions: ['date'], rowLimit: 100 }))
+    if (!r) return
+    const rows = (r.rows ?? []).filter((x) => /^\d{4}-\d\d-\d\d$/.test(x.keys?.[0] ?? ''))
+    // Google needs two or three days for these numbers.
+    const until = rows.map((x) => x.keys![0]!).reduce((a, b) => (b > a ? b : a), day(c.now - 3 * 86400000))
+    const clicks = new Map(rows.map((x) => [x.keys![0]!, num(x.clicks)]))
+    const mine = rows.filter((x) => x.keys![0]! > addDay(until, -SPAN))
+    const shown = total(mine.map((x) => num(x.impressions)))
+    const days = daily(clicks, until)
+    p.search = { until, span: SPAN, clicks: total(days), before: total(daily(clicks, until, SPAN)), shown, days, ...(shown > 0 && { place: Math.round((total(mine.map((x) => num(x.position) * num(x.impressions))) / shown) * 10) / 10 }) }
+  })
+
+  if (!properties && !sites) throw failed[0]!
+  out.projects = [...(properties ?? []), ...found]
+  if (!out.projects.length) out.notes.push(`This key works, but it may not see anything yet. Add ${key.client_email} as a viewer in Google Analytics, and as a user in Search Console.`)
+  return out
+}
+const hostIn = (url?: string): string | undefined => {
+  const h = /^https?:\/\/([^/:?#\s]{3,200})/i.exec(url ?? '')?.[1]?.toLowerCase()
+  return h?.includes('.') ? h : undefined
+}
+
+// ------------------------------------------------------------------ Microsoft Clarity
+
+type ClarityRow = Record<string, string | number | null | undefined>
+const CLARITY = 'https://www.clarity.ms/export-data/api/v1/project-live-insights'
+/** Clarity answers ten questions a day, and only about the last three days. */
+const CLARITY_SPAN = 3
+async function microsoftClarity(c: Ctx, token: string): Promise<LiveResult> {
+  const ask = async (more = '') => {
+    const r = await json<{ metricName?: string; information?: ClarityRow[] | null }[]>(c, `${CLARITY}?numOfDays=${CLARITY_SPAN}${more}`, { headers: { Authorization: `Bearer ${token}` } }, (status) =>
+      (status === 429 ? new Refused(429, 'Microsoft Clarity answers 10 questions a day for each project, and those are used up. Try again tomorrow.') : status === 403 ? new Refused(401, 'Microsoft Clarity did not accept this token. Make a new one in the settings of the project, under Data Export.') : undefined))
+    // The same names are written in several ways there: "RageClickCount" and "Rage Click Count", "Url" and "URL".
+    const plain = (x: string) => x.replace(/\W/g, '').toLowerCase()
+    return new Map((Array.isArray(r) ? r : []).map((m) => [plain(m.metricName ?? ''), (m.information ?? []).map((row) => new Map(Object.entries(row).map(([k, v]) => [plain(k), v])))]))
+  }
+  const all = await ask()
+  const before = c.before?.projects[0]
+  let hosts = before?.domains ?? []
+  if (!hosts.length) {
+    // The answer does not say whose project it is, but the addresses people were on do.
+    const by = new Map<string, number>()
+    for (const row of (await ask('&dimension1=URL')).get('traffic') ?? []) {
+      const h = hostIn(String(row.get('url') ?? ''))
+      if (h) by.set(h, (by.get(h) ?? 0) + num(row.get('totalsessioncount')))
+    }
+    hosts = [...by].sort((a, b) => b[1] - a[1]).map(([h]) => h).slice(0, 10)
+  }
+  const traffic = all.get('traffic')?.[0]
+  const share = (metric: string) => {
+    const x = all.get(metric)?.[0]?.get('sessionswithmetricpercentage')
+    return x === undefined || x === null || !Number.isFinite(Number(x)) ? undefined : Math.round(Number(x) * 10) / 10
+  }
+  const people = traffic?.get('distinctusercount') ?? traffic?.get('distantusercount')
+  const name = hosts[0]
+  const out = empty(name ?? '')
+  if (!name) out.notes.push('Nobody was on this site in the last 3 days, so it is not known yet which one it is. Choose the app under "Projects found".')
+  const id = before?.id ?? 'project'
+  out.projects.push({
+    id, name: name ?? before?.name ?? 'Clarity project', part: true, description: 'Visits, as Microsoft Clarity records them', adminUrl: 'https://clarity.microsoft.com/projects', ...(name && { url: `https://${name}`, domains: hosts }),
+    visits: {
+      until: day(c.now), span: CLARITY_SPAN, visits: num(traffic?.get('totalsessioncount')), bots: num(traffic?.get('totalbotsessioncount')), ...(people !== undefined && people !== null && { people: num(people) }),
+      rage: share('rageclickcount'), dead: share('deadclickcount'), broken: share('scripterrorcount'),
+    },
+  })
+  return out
+}
+
 // ------------------------------------------------------------------
 
 const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
@@ -748,11 +953,13 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   render: (s) => /^\S{20,}$/.test(s),
   sentry: (s) => /^(sntry[a-z]_\S{20,}|[0-9a-f]{64})$/.test(s),
   aws: (s) => /^A[KS]IA[A-Z0-9]{16}$/.test(awsKeys(s)?.accessKeyId ?? ''),
+  'google-analytics': (s) => !!googleKey(s),
+  'microsoft-clarity': (s) => /^\S{20,}$/.test(s),
 }
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, digitalocean, sentry, aws }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity }
 
 const MAX_ALERTS = 300
 

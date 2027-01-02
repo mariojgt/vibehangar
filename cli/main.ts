@@ -9,7 +9,7 @@ import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER, sayTag } from '../shared/providers.ts'
-import { appLive } from '../shared/live.ts'
+import { allVisits, appLive } from '../shared/live.ts'
 import { testKeys, type Tested } from '../shared/alive.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
@@ -333,11 +333,13 @@ async function main(argv: string[]): Promise<void> {
 
     case 'live': {
       const { data } = await connect()
-      const rows = data.apps.map((a) => ({ a, x: appLive(data, a.id) })).filter(({ x }) => x.rows.length)
+      const seen = allVisits(data)
+      const rows = data.apps.map((a) => ({ a, x: appLive(data, a.id), v: seen.get(a.id) })).filter(({ x, v }) => x.rows.length || v)
       if (!rows.length) return say('Nothing to show. Connect an account in the web app under Accounts.')
       const word = { ok: 'fine', failed: 'FAILED', running: 'running', unknown: '-' }
-      say(`${'App'.padEnd(26)} ${'State'.padEnd(9)} ${'Alerts'.padStart(6)} ${'Errors'.padStart(7)} ${'Pulls'.padStart(6)}`)
-      for (const { a, x } of rows) say(`${a.name.padEnd(26)} ${word[x.state].padEnd(9)} ${String(x.alerts).padStart(6)} ${String(x.errors).padStart(7)} ${String(x.pulls).padStart(6)}`)
+      say(`${'App'.padEnd(26)} ${'State'.padEnd(9)} ${'Alerts'.padStart(6)} ${'Errors'.padStart(7)} ${'Pulls'.padStart(6)}  Visitors`)
+      const people = (v?: (typeof rows)[number]['v']) => (v?.google ? `${v.google.people} people in ${v.google.span} days` : v?.search ? `${v.search.clicks} clicks from Google in ${v.search.span} days` : v?.clarity ? `${v.clarity.visits ?? 0} visits in ${v.clarity.span} days` : '-')
+      for (const { a, x, v } of rows) say(`${a.name.padEnd(26)} ${word[x.state].padEnd(9)} ${String(x.alerts).padStart(6)} ${String(x.errors).padStart(7)} ${String(x.pulls).padStart(6)}  ${people(v)}`)
       return
     }
 
