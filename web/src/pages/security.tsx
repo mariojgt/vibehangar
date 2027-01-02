@@ -8,6 +8,7 @@ import { keyReview } from '../../../shared/report.ts'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { Leaks } from '../leaks.tsx'
 import { loadCounts, useLastBackup, useLive, useLoad } from '../log.tsx'
+import { ReplaceButton } from '../replace.tsx'
 import { act, getVault, go, useData } from '../store.ts'
 import { ago, Button, Card, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
 import { plain, plural } from '../../../shared/text.ts'
@@ -72,7 +73,7 @@ export function SecurityPage() {
   ]
   return (
     <Page title="Security" sub="Keys that others may see, known weak spots in the packages you use, and who can get into this vault.">
-      <Leaks list={allLeaks(d)} apps />
+      <Leaks d={d} list={allLeaks(d)} apps />
       <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">{LEVELS.map((l) => {
         const n = alerts.filter((a) => a.level === l).length
         const { Icon, name, number } = LEVEL[l]
@@ -129,14 +130,14 @@ function SignedInNow() {
 function KeyRows({ d, keys }: { d: Data; keys: ReturnType<typeof keyReview> }) {
   const [all, setAll] = useState(false)
   const rows = [
-    ...keys.shared.map((x) => ({ id: `s${x.key}${x.apps.map((a) => a.id)}`, name: x.key, text: `The same value in ${x.apps.map((a) => a.name).join(' and ')}`, app: x.apps[0]! })),
-    ...keys.old.map((x) => ({ id: x.secret.id, name: x.secret.key, text: `${d.apps.find((a) => a.id === x.secret.appId)!.name}, ${d.environments.find((e) => e.id === x.secret.environmentId)?.name}. Not changed for ${plural(Math.floor(x.days / 30), 'month')}`, app: d.apps.find((a) => a.id === x.secret.appId)! })),
+    ...keys.shared.map((x) => ({ id: `s${x.key}${x.apps.map((a) => a.id)}`, name: x.key, secret: x.id, text: `The same value in ${x.apps.map((a) => a.name).join(' and ')}`, app: x.apps[0]! })),
+    ...keys.old.map((x) => ({ id: x.secret.id, secret: x.secret.id, name: x.secret.key, text: `${d.apps.find((a) => a.id === x.secret.appId)!.name}, ${d.environments.find((e) => e.id === x.secret.environmentId)?.name}. Not changed for ${plural(Math.floor(x.days / 30), 'month')}`, app: d.apps.find((a) => a.id === x.secret.appId)! })),
   ]
   if (!rows.length) return <div className="flex gap-3 px-5 pb-4 text-ink2"><ShieldCheck size={20} aria-hidden className="shrink-0 text-good" /><p>Nothing to replace. Keys show up here when they are older than six months or used in more than one app.</p></div>
   return (
     <>
       <ul>{(all ? rows : rows.slice(0, 6)).map((r) => (
-        <li key={r.id}><a href={`#/apps/${r.app.slug}/variables`} className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-ink/4"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><KeyRound size={15} aria-hidden /></span><span className="min-w-0"><span className="block truncate font-mono text-[0.92rem] font-medium">{r.name}</span><span className="block text-[0.92rem] text-ink2">{r.text}</span></span></a></li>
+        <li key={r.id} className="flex items-center pr-3"><a href={`#/apps/${r.app.slug}/variables`} className="flex min-w-0 flex-1 items-center gap-3 px-5 py-2.5 transition-colors hover:bg-ink/4"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink/6 text-ink2"><KeyRound size={15} aria-hidden /></span><span className="min-w-0"><span className="block truncate font-mono text-[0.92rem] font-medium">{r.name}</span><span className="block text-[0.92rem] text-ink2">{r.text}</span></span></a><ReplaceButton text id={r.secret} name={`${r.name} of ${r.app.name}`} /></li>
       ))}</ul>
       {rows.length > 6 && <Button look="quiet" small className="mt-1 ml-3" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
     </>

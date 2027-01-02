@@ -20,6 +20,7 @@ import { useAutoRefresh } from './refresh.ts'
 import { act, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { olderText } from '../../shared/text.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
+import { closeReplace, Replace } from './replace.tsx'
 import { SearchBox, type PageLink } from './search.tsx'
 import { Legal, NewTerms } from './terms.tsx'
 import { Button, cx, IconButton, Page } from './ui.tsx'
@@ -79,7 +80,7 @@ export default function Shell() {
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
   useAutoRefresh()
-  useEffect(() => closeEditor, [])
+  useEffect(() => () => (closeEditor(), closeReplace()), [])
   const page = route[0] ?? ''
   useEffect(() => setMenu(false), [route])
   useEffect(() => {
@@ -126,6 +127,7 @@ export default function Shell() {
       </aside>
       <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged /><NewTerms />{view(route)}</main>
       <Editor />
+      <Replace />
       <SearchBox open={search} onClose={() => setSearch(false)} pages={PAGES} />
     </div>
   )

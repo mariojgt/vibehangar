@@ -58,6 +58,53 @@ test('any key, .env, signing file or login of any app is found from one box', as
   assert.deepEqual(ui.problems, [])
 })
 
+test('a key is replaced everywhere at once, and the page says what is left to do', async () => {
+  const all = vault.data.secrets.filter((s) => s.key === 'RESEND_API_KEY')
+  const ids = all.map((s) => s.id)
+  // Another page first, because the filters of the test before are still set.
+  await open(p, '/apps')
+  await open(p, '/keys')
+  await p.getByLabel('Find a key, file or login').fill('resend_api')
+  await p.getByRole('button', { name: 'Replace RESEND_API_KEY of Tidewatch' }).click()
+  const box = p.getByRole('dialog', { name: 'Replace RESEND_API_KEY' })
+  assert.equal(await box.getByRole('link', { name: 'Open Resend' }).getAttribute('href'), 'https://resend.com/api-keys')
+  const places = box.getByRole('checkbox')
+  assert.equal(await places.count(), all.length)
+  // One of them stays as it is.
+  await places.last().uncheck()
+  await box.getByRole('heading', { name: `Save it in ${all.length - 1} of ${all.length} places` }).waitFor()
+  await places.last().check()
+  const fresh = 'a-made-up-value-for-this-test'
+  await box.getByLabel('New value').fill(`  ${fresh}\n`)
+  // What was typed is not lost by accident.
+  await p.keyboard.press('Escape')
+  await p.getByRole('button', { name: 'Keep editing' }).click()
+  await box.getByRole('button', { name: 'Save new value' }).click()
+  await box.getByText(`Saved in ${all.length} places`).waitFor()
+  await box.getByText('Switch the old key off').waitFor()
+  await box.getByText('node ~/.vibehangar/cli.mjs env update tidewatch local', { exact: true }).waitFor()
+  assert.ok(!(await box.innerText()).includes(fresh), 'the value itself is not on the page')
+  await box.getByRole('button', { name: 'Copy new value' }).click()
+  assert.equal(await clipboard(), fresh)
+  await vault.sync()
+  assert.deepEqual([...new Set((await vault.readSecrets(ids)).values())], [fresh])
+  await box.getByRole('button', { name: 'Done' }).click()
+  await p.getByRole('dialog').first().waitFor({ state: 'hidden' })
+
+  // A key with another value in production: say which one.
+  await p.getByLabel('Find a key, file or login').fill('stripe_secret_key')
+  await p.getByRole('button', { name: 'Replace STRIPE_SECRET_KEY of Tidewatch' }).click()
+  await p.getByText('has different values').waitFor()
+  await p.keyboard.press('Escape')
+
+  // And from the place where a leak is shown.
+  await open(p, '/security')
+  await p.getByRole('button', { name: 'Replace STRIPE_SECRET of Invoice Fox' }).first().click()
+  await p.getByRole('dialog', { name: 'Replace STRIPE_SECRET' }).getByText('Keep the old one until the last step').waitFor()
+  await p.keyboard.press('Escape')
+  assert.deepEqual(ui.problems, [])
+})
+
 test('every AI tool has its own instructions', async () => {
   await open(p, '/connect')
   for (const c of CLIENTS) {
