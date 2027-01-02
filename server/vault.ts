@@ -21,6 +21,10 @@ const SESSION_MAX = 12 * 60 * 60 * 1000
 const KEEP_LOG = 20000
 /** Strangers can cause these, so they must not push everything else out of the log. */
 const KEEP_FAILED = 500
+/** Who signed in, and every change to the locks. AI tools cause none of these, and cannot push them out by reading a lot. */
+const KEEP_LOCKS = 5000
+const DAILY_WORK = "(action LIKE 'record.%' OR action IN ('secret.read', 'file.read', 'live.refreshed', 'backup.downloaded'))"
+const LOG_PARTS: Record<string, number> = { "action = 'login.failed'": KEEP_FAILED, [DAILY_WORK]: KEEP_LOG, [`NOT ${DAILY_WORK} AND action <> 'login.failed'`]: KEEP_LOCKS }
 /** Uploaded files whose record has not arrived yet. */
 const MAX_WAITING = 20
 const TRASH_PAGE = 1000
@@ -43,6 +47,8 @@ interface Actor {
   name: string
   scopes: Scopes
   sessionId?: string
+  /** Signed in with the recovery key, and no new password chosen yet. */
+  recovering?: boolean
   tokenId?: string
 }
 interface VaultRow {
@@ -135,10 +141,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
   const audit = (actor: string, action: string, ids: string[] = []) => {
     db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids))
-    // Counted without the failed sign-ins, and only now and then, because counting reads the whole log.
-    if (db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0)
-      db.run("DELETE FROM audit WHERE action <> 'login.failed' AND id <= (SELECT id FROM audit WHERE action <> 'login.failed' ORDER BY id DESC LIMIT 1 OFFSET ?)", KEEP_LOG)
-    if (action === 'login.failed') db.run("DELETE FROM audit WHERE action = 'login.failed' AND id <= (SELECT id FROM audit WHERE action = 'login.failed' ORDER BY id DESC LIMIT 1 OFFSET ?)", KEEP_FAILED)
+    // Each part has its own end. Only now and then, because counting reads the whole log, and at once for what strangers cause.
+    const all = db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0
+    for (const [part, keep] of Object.entries(LOG_PARTS))
+      if (all || (keep === KEEP_FAILED && action === 'login.failed')) db.run(`DELETE FROM audit WHERE ${part} AND id <= (SELECT id FROM audit WHERE ${part} ORDER BY id DESC LIMIT 1 OFFSET ?)`, keep)
   }
 
   const { guard, failed, passed } = brake(db)
@@ -158,11 +164,11 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const m = /^Bearer (s|t)\.(.+)$/.exec(req.header('authorization') ?? '')
     if (m?.[1] === 's') {
       const id = sha(m[2]!)
-      const s = db.get<{ expires: number; started: number }>('SELECT expires, started FROM sessions WHERE id = ?', id)
+      const s = db.get<{ expires: number; started: number; via: string }>('SELECT expires, started, via FROM sessions WHERE id = ?', id)
       const until = Math.min(Date.now() + SESSION_IDLE, (s?.started ?? 0) + SESSION_MAX)
       if (s && s.expires > Date.now()) {
         if (s.expires < until - SESSION_STEP) db.run('UPDATE sessions SET expires = ? WHERE id = ?', until, id)
-        return { kind: 'owner', name: 'You', scopes: { write: true, secrets: 'reveal' }, sessionId: id }
+        return { kind: 'owner', name: 'You', scopes: { write: true, secrets: 'reveal' }, sessionId: id, recovering: s.via === 'recovery' }
       }
     } else if (m) {
       const [id, secret] = m[2]!.split('.')
@@ -197,9 +203,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     return `s.${token}`
   }
 
-  /** An open page is not enough for what could lock the owner out. After signing in with the recovery key the password is unknown, so then it is not asked for. */
-  const provePassword = (a: Actor, ip: string, proof: unknown, message: string) => {
-    if (db.get<{ via: string }>('SELECT via FROM sessions WHERE id = ?', a.sessionId!)?.via === 'recovery') return
+  /** An open page is not enough for what could lock the owner out, or let somebody else in. */
+  const provePassword = (ip: string, proof: unknown, message: string) => {
     guard(ip)
     if (!same(sha(auth(proof)), vault()!.password_hash)) {
       failed(ip)
@@ -387,6 +392,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return all
     }
     const reads = req.method === 'GET' || ['POST /logout', 'POST /secrets/read'].includes(route)
+    // A recovery key that somebody found must not quietly become a passkey or a token of theirs. With a new password, the owner notices.
+    if (a.recovering && !reads && route !== 'POST /password') throw new HttpError(403, 'Choose a new password first.')
     if (!reads && !req.path.startsWith('/api/rekey/') && rekey.active()) throw new HttpError(423, 'This vault is getting new keys right now. Try again in a few minutes.')
 
     if (route === 'GET /session') {
@@ -457,7 +464,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (a.kind === 'owner' || a.scopes.backup) {
       // The program or the browser puts the file together, and asks for each stored file on its own.
       if (route === 'GET /backup') {
-        audit(a.name, 'backup.downloaded')
+        // A token is stored on a disk, so it could be stolen, and then used to fill the log.
+        if (!a.scopes.backup || !db.get("SELECT 1 FROM audit WHERE action = 'backup.downloaded' AND actor = ? AND at > ?", a.name, Date.now() - 10 * 60000)) audit(a.name, 'backup.downloaded')
         const head: BackupHead = {
           format: 'vibehangar-backup', version: 1, exportedAt: new Date().toISOString(), vault: vault()!, tokens: db.all('SELECT * FROM tokens'), ai: ai(),
           fileIds: db.all<{ id: string }>('SELECT b.id FROM blobs b JOIN records r ON r.id = b.id AND r.deleted = 0').map((f) => f.id),
@@ -570,12 +578,15 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'POST /password') {
       const b = await readJson(req)
-      provePassword(a, ip, b.currentAuth, 'The current password is not right.')
+      // After signing in with the recovery key nobody knows the old one.
+      if (!a.recovering) provePassword(ip, b.currentAuth, 'The current password is not right.')
       if (typeof b.salt !== 'string' || b.salt.length < 20) throw bad('Invalid salt.')
       db.run('UPDATE vault SET kdf = ?, salt = ?, password_hash = ?, password_keys = ?', kdfOf(b.kdf), b.salt, sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
       db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
       db.run("UPDATE sessions SET via = 'password' WHERE id = ?", a.sessionId!)
       audit('You', 'password.changed')
+      // Whoever had to use the recovery key starts over. One of the passkeys may belong to the person who changed the password.
+      if (a.recovering && db.run('DELETE FROM passkeys')) audit('You', 'passkey.removed')
       return { ok: true }
     }
     if (route === 'POST /terms') {
@@ -593,12 +604,12 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       return db.all<PasskeyRow>('SELECT * FROM passkeys ORDER BY created_at DESC').map((p): PasskeyInfo => ({ id: p.id, name: p.name, createdAt: p.created_at, lastUsedAt: p.last_used_at }))
     if (route === 'POST /passkeys/check') {
       // So that a wrong password shows before the device makes a passkey.
-      provePassword(a, ip, (await readJson(req, SMALL)).currentAuth, 'The password is not right.')
+      provePassword(ip, (await readJson(req, SMALL)).currentAuth, 'The password is not right.')
       return { ok: true }
     }
     if (route === 'POST /passkeys') {
       const b = await readJson(req, SMALL)
-      provePassword(a, ip, b.currentAuth, 'The password is not right.')
+      provePassword(ip, b.currentAuth, 'The password is not right.')
       if (typeof b.id !== 'string' || !/^[\w-]{16,1400}$/.test(b.id) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) throw bad('Give the passkey a name.')
       if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM passkeys')!.n >= 20) throw bad('There are 20 passkeys already. Remove one you no longer use.')
       if (db.get('SELECT 1 FROM passkeys WHERE id = ?', b.id)) throw new HttpError(409, 'This passkey was already added.')
@@ -617,7 +628,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
     if (route === 'POST /recovery') {
       const b = await readJson(req)
-      provePassword(a, ip, b.currentAuth, 'The password is not right.')
+      provePassword(ip, b.currentAuth, 'The password is not right.')
       db.run('UPDATE vault SET recovery_hash = ?, recovery_keys = ?', sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
       // Whoever signed in with the old one may have been the reason to replace it.
       db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)

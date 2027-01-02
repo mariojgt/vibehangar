@@ -95,8 +95,11 @@ test('wrong passwords cannot push everything else out of the log', async () => {
     // The log itself still has an end.
     await add(20100, 'secret.read')
     for (let i = 0; i < 200; i++) await vault.setAi(true)
-    const [{ n }] = (await s.db.all<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action <> 'login.failed'")) as [{ n: number }]
-    assert.ok(n >= 20000 && n <= 20200, String(n))
+    const count = async (where: string) => (await s.db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM audit WHERE ${where}`))[0]!.n
+    assert.equal(await count("action IN ('secret.read', 'record.created')"), 20000)
+    // However much an AI tool reads, who signed in and what changed about the locks stays.
+    assert.equal(await count("action = 'vault.created'"), 1)
+    assert.equal(await count("action = 'login.failed'"), 500)
   } finally {
     await s.stop()
   }

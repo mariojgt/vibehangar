@@ -16,6 +16,7 @@ test('settings: a new recovery key needs the password, other devices can be lock
     const { url } = await ui.server()
     await createVault(url, 'test-code', PASSWORD)
     const before = await signIn(url, PASSWORD)
+    await createToken(before, 'Claude Code', { write: false, secrets: 'none' }, null)
     for (let i = 0; i < 3; i++) await assert.rejects(signIn(url, `wrong ${i}`))
     const p = await ui.page()
     await p.goto(url)
@@ -37,6 +38,9 @@ test('settings: a new recovery key needs the password, other devices can be lock
     await p.getByLabel('Your password').fill(PASSWORD)
     await make.click()
     await unlockWithRecovery(url, (await p.locator('code').innerText()).replace(/\s/g, ''))
+
+    // A thief could have left something behind.
+    await p.getByText('1 token still opens this vault').waitFor()
 
     // The new key already locked whoever was signed in.
     await assert.rejects(before.sync(), /Locked/)

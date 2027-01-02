@@ -1,3 +1,4 @@
+import { plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, PasskeyInfo, SecretsScope, TokenInfo } from '../../../shared/api.ts'
@@ -224,6 +225,7 @@ export function SettingsPage() {
   const [next, setNext] = useState('')
   const [busy, setBusy] = useState(false)
   const [recovery, setRecovery] = useState<string | null>(null)
+  const [changed, setChanged] = useState(false)
   const [minutes, setMinutes] = useState(String(lockMinutes.get()))
   const last = useLastBackup()
   const used = [...new Set([...d.services, ...d.domains].flatMap((x) => (x.cost?.amount ? [x.cost.currency] : [])))].filter((c) => c !== s.currency)
@@ -232,7 +234,7 @@ export function SettingsPage() {
     const weak = passwordProblem(next, ownWords())
     if (weak) return toast(weak, true)
     setBusy(true)
-    if (await act((v) => changePassword(v, current, next), 'Password changed')) (setCurrent(''), setNext(''))
+    if (await act((v) => changePassword(v, current, next), 'Password changed')) (setCurrent(''), setNext(''), setChanged(true))
     setBusy(false)
   }
   const backup = () => act(async (v) => {
@@ -271,11 +273,12 @@ export function SettingsPage() {
               <Field label="New password" hint={`At least ${MIN_PASSWORD} characters. AI tokens keep working.`}><PasswordInput value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required /></Field>
               <Button type="submit" busy={busy}>Change password</Button>
             </form>
+            {changed && <StillOpen />}
           </Card>
           <Passkeys />
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>
-            {recovery ? <RecoveryKeyBox recoveryKey={recovery} /> : <NewRecoveryKey onMade={setRecovery} />}
+            {recovery ? <><RecoveryKeyBox recoveryKey={recovery} /><StillOpen /></> : <NewRecoveryKey onMade={setRecovery} />}
           </Card>
           <NewKeys onBackup={backup} />
           <Card title="Trash and history">
@@ -289,6 +292,20 @@ export function SettingsPage() {
         </div>
       </div>
     </Page>
+  )
+}
+
+/** Somebody who replaces a password or a recovery key may do so because it was stolen. A thief can have added a way in of their own. */
+function StillOpen() {
+  const [n] = useLoad(async () => {
+    const { api } = getVault()
+    const [passkeys, tokens] = await Promise.all([api.json<PasskeyInfo[]>('GET', '/passkeys'), api.json<TokenInfo[]>('GET', '/tokens')])
+    return { passkeys: passkeys.length, tokens: tokens.length }
+  })
+  if (!n || !(n.passkeys + n.tokens)) return null
+  const what = [n.passkeys && plural(n.passkeys, 'passkey'), n.tokens && plural(n.tokens, 'token')].filter(Boolean).join(' and ')
+  return (
+    <p role="note" className="mt-4 rounded-xl bg-warn-soft p-4">{what} still {n.passkeys + n.tokens === 1 ? 'opens' : 'open'} this vault. Remove any you do not know, here and under <a href="#/connect" className="font-medium underline decoration-ink/30 underline-offset-3 hover:decoration-ink">Connect AI</a>. If somebody else may have been in the vault, give it new encryption keys.</p>
   )
 }
 
@@ -332,6 +349,7 @@ function Passkeys() {
         <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void run(add))}>
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
           <Field label="Master password" hint="So nobody can do this on a computer you left open." error={error}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+          {/^localhost$|\.localhost$/.test(location.hostname) && <p className="rounded-xl bg-warn-soft p-3.5 text-[0.94rem]">A passkey belongs to an address, and every program on this computer that shows a page at localhost has the same one. Only confirm it on this page. Other projects you run could ask for it too.</p>}
           <p className="text-[0.94rem] text-ink2">Many devices copy passkeys to your other devices through Apple, Google or a password manager. Whoever gets into that account could then open this vault too.</p>
           <div className="flex justify-end gap-2"><Button look="quiet" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" look="primary" busy={busy}>Add passkey</Button></div>
         </form>
