@@ -104,8 +104,17 @@ test('what the host has and this vault does not is shown until it is marked as f
   const only = p.getByRole('region', { name: 'Only on Vercel' })
   assert.match(await only.innerText(), /not saved here for production[^]*STRIPE_WEBHOOK_SECRET/)
   assert.match(await p.getByRole('region', { name: 'Not on Vercel' }).innerText(), /SENTRY_DSN/)
-  await only.getByRole('button', { name: 'This is fine' }).click()
+  // Vercel is asked from the page itself, so its answers can be made up here.
+  const json = (x: unknown) => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: JSON.stringify(x) })
+  await p.route('https://api.vercel.com/**', (r) => {
+    const { pathname } = new URL(r.request().url())
+    return r.fulfill(json(pathname === '/v2/teams' ? { teams: [] } : pathname.endsWith('/env') ? { envs: [{ id: 'e1', key: 'STRIPE_WEBHOOK_SECRET', type: 'encrypted', target: ['production'] }] } : { key: 'STRIPE_WEBHOOK_SECRET', type: 'encrypted', decrypted: true, value: 'from the host' }))
+  })
+  await only.getByRole('button', { name: 'Save it here' }).click()
+  await p.getByText('1 key saved').waitFor()
   await only.waitFor({ state: 'detached' })
+  await p.getByRole('button', { name: 'Show STRIPE_WEBHOOK_SECRET' }).click()
+  await p.getByText('from the host').waitFor()
   await p.getByRole('button', { name: 'This is fine: Not on Vercel' }).click()
   await p.getByText('Vercel has the same keys').waitFor()
 })

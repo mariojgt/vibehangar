@@ -1,8 +1,8 @@
-import { CONNECTOR_NAME, looksRight, readAccount, Refused, type LiveResult } from './connectors.ts'
+import { CONNECTOR_NAME, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
-import { uniqueSlug } from './ops.ts'
+import { setVariables, uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
 import { ApiError } from './api.ts'
 import type { Change, Vault } from './vault.ts'
@@ -99,6 +99,8 @@ export interface HostKeys {
   extra: string[]
   /** On both sides. */
   same: string[]
+  /** Those of `extra` that the host shows to nobody. */
+  hidden: string[]
   /** The page on which the variables are set. */
   url?: string
 }
@@ -118,13 +120,35 @@ export function hostKeys(d: Data, app: Rec<App>): HostKeys[] {
     const env = envs.find((e) => e.hostId && e.hostId === serviceId) ?? envs.find((e) => !e.hostId)
     const there = new Set(mine.flatMap((r) => r.keys!.filter((k) => k.at.includes('production')).map((k) => k.name)))
     const here = new Set((env ? variables(d, env.id) : variablesOf(d, app.id)).map((s) => s.key))
+    const hides = new Set(mine.flatMap((r) => r.keys!.filter((k) => k.hidden).map((k) => k.name)))
     const open = (names: Iterable<string>, other: Set<string>) => [...names].filter((k) => !other.has(k) && !fine.has(hostMark(k))).sort()
+    const extra = open(there, here)
     return {
-      provider, rows: mine, env, url: settingsPage(mine[0]!), same: [...here].filter((k) => there.has(k)).sort(), extra: open(there, here),
+      provider, rows: mine, env, url: settingsPage(mine[0]!), same: [...here].filter((k) => there.has(k)).sort(), extra, hidden: extra.filter((k) => hides.has(k)),
       // These are made by the host itself, or only say how a program was started.
       missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !/^(VERCEL|NETLIFY)(_|$)|^(NODE_ENV|PORT)$/.test(k)) : [],
     }
   })
+}
+
+/** Saves the values that only the host has. What is saved already stays as it is. Returns the names that were saved. */
+export async function copyFromHost(vault: Vault, newId: () => string, app: Rec<App>, h: HostKeys, o: { fetch?: typeof fetch } = {}): Promise<string[]> {
+  const c = h.rows[0]!.connection
+  const { token, old } = await vault.readToken(c.id)
+  if (!token || (old && !looksRight(c.provider, token))) throw new Error('The saved token does not open. Use "Replace token" under Accounts.')
+  const pairs = new Map<string, string>()
+  for (const r of h.rows) {
+    const names = r.keys!.filter((k) => !k.hidden && h.extra.includes(k.name) && !pairs.has(k.name)).map((k) => k.name)
+    if (names.length) for (const [key, value] of await readValues(c.provider, token, r.id, names, { scope: c.scope, fetch: o.fetch })) pairs.set(key, value)
+  }
+  if (!pairs.size) return []
+  await vault.sync()
+  // When production runs somewhere else, these keys do not belong among the ones of that place.
+  const other = environmentsOf(vault.data, app.id).some((e) => e.type === 'production')
+  // What the page showed may be older than what was just read.
+  const now = hostKeys(vault.data, vault.get<App>(app.id) as Rec<App>).find((x) => x.rows[0]!.connection.id === c.id)
+  const envId = now?.env?.id ?? (await vault.create({ kind: 'environment', appId: app.id, name: other ? `${CONNECTOR_NAME[c.provider]} production` : 'production', type: 'production', url: h.rows[0]!.url, hostId: c.serviceId }))
+  return (await setVariables(vault, vault.get<Environment>(envId) as Rec<Environment>, [...pairs].map(([key, value]) => ({ key, value })), { newId, keep: () => true })).added
 }
 
 // ------------------------------------------------------------------ what was really charged

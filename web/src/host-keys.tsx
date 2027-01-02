@@ -1,11 +1,12 @@
-import { Check, CircleCheck } from 'lucide-react'
+import { Check, CircleCheck, Download } from 'lucide-react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
-import { hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
+import { newId } from '../../shared/crypto.ts'
+import { copyFromHost, hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
 import type { App, Data, Rec } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import { ProviderIcon } from './icons.tsx'
-import { act } from './store.ts'
-import { ago, Breaks, Button, Card, Ext } from './ui.tsx'
+import { act, toast } from './store.ts'
+import { ago, Breaks, Button, Card, Ext, useBusy } from './ui.tsx'
 
 /** What Vercel or Netlify has for production, next to what is saved here. */
 export function HostCards({ app, d }: { app: Rec<App>; d: Data }) {
@@ -13,31 +14,43 @@ export function HostCards({ app, d }: { app: Rec<App>; d: Data }) {
 }
 function HostCard({ h, app, at }: { h: HostKeys; app: Rec<App>; at?: number }) {
   const name = CONNECTOR_NAME[h.provider]
-  const gaps = [
-    { title: `Not on ${name}`, names: h.missing, text: `Saved here for ${h.env?.name}. If the app uses ${h.missing.length === 1 ? 'it' : 'them'}, it may break when it runs there.` },
-    { title: `Only on ${name}`, names: h.extra, text: `${h.extra.length === 1 ? 'Its value is' : 'Their values are'} not saved here${h.env ? ` for ${h.env.name}` : ''}. Should that project ever be deleted, ${h.extra.length === 1 ? 'it is' : 'they are'} gone.` },
-  ].filter((g) => g.names.length)
-  const dismiss = (names: string[]) => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), ...names.map(hostMark)])] }), 'Marked as fine')
+  const [busy, run] = useBusy()
+  const { missing, extra, hidden, same } = h
+  const save = () => run(async () => {
+    let saved: string[] = []
+    const ok = await act(async (v) => void (saved = await copyFromHost(v, newId, app, h)))
+    if (ok) toast(saved.length ? `${plural(saved.length, 'key')} saved` : `${name} did not show any of the values.`, !saved.length)
+  })
+  const many = extra.length > 1
   return (
     <Card flush>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
         <ProviderIcon id={h.provider} size={28} />
         <div className="min-w-0 flex-1 basis-56">
-          <p className="font-semibold">{gaps.length ? `${name} has other keys than this vault` : h.same.length ? `${name} has the same keys` : `No keys on ${name}`}</p>
-          <p className="text-[0.92rem] text-ink2">{[h.same.length && `${plural(h.same.length, 'key')} on both sides`, at && `names read ${ago(at)}`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase())}</p>
+          <p className="font-semibold">{missing.length || extra.length ? `${name} has other keys than this vault` : same.length ? `${name} has the same keys` : `No keys on ${name}`}</p>
+          <p className="text-[0.92rem] text-ink2">{[same.length && `${plural(same.length, 'key')} on both sides`, at && `names read ${ago(at)}`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase())}</p>
         </div>
-        {!gaps.length && h.same.length > 0 && <CircleCheck size={20} className="text-good" aria-hidden />}
+        {!missing.length && !extra.length && same.length > 0 && <CircleCheck size={20} className="text-good" aria-hidden />}
         {h.url && <Ext href={h.url} className="text-[0.95rem] font-medium">Open on {name}</Ext>}
       </div>
-      {gaps.map((g) => (
-        <section key={g.title} aria-label={g.title} className="border-t border-line px-5 py-3">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1"><h3 className="font-medium">{g.title}</h3><p className="text-[0.95rem] text-ink2">{g.text}</p></div>
-            <Button small look="quiet" icon={Check} aria-label={`This is fine: ${g.title}`} onClick={() => dismiss(g.names)}>This is fine</Button>
-          </div>
-          <ul className="mt-2 flex flex-wrap gap-1.5">{g.names.map((n) => <li key={n} className="rounded-md bg-sunken px-2 py-1 font-mono text-[0.84rem] [overflow-wrap:anywhere]"><Breaks>{n}</Breaks></li>)}</ul>
-        </section>
-      ))}
+      {missing.length > 0 && <Gap title={`Not on ${name}`} names={missing} app={app}>Saved here for {h.env?.name}. If the app uses {missing.length === 1 ? 'it' : 'them'}, it may break when it runs there.</Gap>}
+      {extra.length > 0 && (
+        <Gap title={`Only on ${name}`} names={extra} app={app} action={hidden.length < extra.length && <Button small icon={Download} busy={busy} onClick={() => void save()}>{many ? 'Save them here' : 'Save it here'}</Button>}>
+          {many ? 'Their values are' : 'Its value is'} not saved here{h.env ? ` for ${h.env.name}` : ''}. Should that project ever be deleted, {many ? 'they are' : 'it is'} gone.
+          {hidden.length > 0 && ` ${name} shows the value of ${hidden.length === extra.length ? (many ? 'these' : 'this one') : hidden.join(', ')} to nobody. Paste it in here if you still have it, or make a new one.`}
+        </Gap>
+      )}
     </Card>
+  )
+}
+function Gap({ title, names, app, action, children }: { title: string; names: string[]; app: Rec<App>; action?: React.ReactNode; children: React.ReactNode }) {
+  const dismiss = () => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), ...names.map(hostMark)])] }), 'Marked as fine')
+  return (
+    <section aria-label={title} className="border-t border-line px-5 py-3">
+      <h3 className="font-medium">{title}</h3>
+      <p className="max-w-[75ch] text-[0.95rem] text-ink2">{children}</p>
+      <ul className="mt-2 flex flex-wrap gap-1.5">{names.map((n) => <li key={n} className="rounded-md bg-sunken px-2 py-1 font-mono text-[0.84rem] [overflow-wrap:anywhere]"><Breaks>{n}</Breaks></li>)}</ul>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">{action}<Button small look="quiet" icon={Check} className={action ? undefined : '-ml-2.5'} aria-label={`This is fine: ${title}`} onClick={dismiss}>This is fine</Button></div>
+    </section>
   )
 }
