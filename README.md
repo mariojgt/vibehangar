@@ -73,6 +73,8 @@ docker compose logs vibehangar
 
 The log shows a link. Open it, choose a master password and save your recovery key.
 
+To update, run `docker compose pull && docker compose up -d`. To stay on one version, write its number in place of `latest` in the compose file, such as `ghcr.io/mariojgt/vibehangar:0.7.135`. The [releases](https://github.com/mariojgt/vibehangar/releases) say what changed in each.
+
 ### Portainer
 
 1. Go to **Stacks**, then **Add stack**, and paste [`compose.yaml`](compose.yaml).
