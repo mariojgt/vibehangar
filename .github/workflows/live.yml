@@ -15,16 +15,25 @@ jobs:
     env: { SITE: 'https://vibehangar.com', WRANGLER_SEND_METRICS: 'false' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 0 }
+        with: { persist-credentials: false, fetch-depth: 0, path: main }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
-      - name: Go to the commit that the site says it runs, which has to be one from the main branch
+      - name: Take the commit that the site says it runs, which has to be a recent one from the main branch
+        working-directory: main
         run: |
           commit=$(curl -sSf --max-time 20 "$SITE/build.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).commit))")
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "The site does not say which commit it runs."; exit 1; }
           git merge-base --is-ancestor "$commit" origin/main || { echo "$commit is not on the main branch."; exit 1; }
           echo "The site runs $(git log -1 --format='%h from %cs: %s' "$commit"), $(git rev-list --count "$commit..origin/main") commits behind main."
-          git checkout -q --detach "$commit"
+          missing=$(git log --reverse --format=%ct "$commit..origin/main" | sed -n 1p)
+          if [ -n "$missing" ] && [ $(($(date +%s) - missing)) -gt $((30 * 86400)) ]; then
+            echo "The main branch has a change that is more than 30 days old, and the site does not have it. Publish the newest version. If you did, somebody else may be holding the site back."
+            exit 1
+          fi
+          git worktree add -q --detach ../site "$commit"
       - run: npm ci --ignore-scripts
+        working-directory: site
       - run: npm run build --prefix cloudflare
-      - run: node scripts/check-site.ts "$SITE"
+        working-directory: site
+      # The checker is the newest one. The site chooses the commit, so it must not choose who checks it.
+      - run: node main/scripts/check-site.ts "$SITE" site/cloudflare/dist/public

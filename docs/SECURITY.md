@@ -84,13 +84,13 @@ Each Docker image carries a signed note that says which commit it was built from
 gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/vibehangar
 ```
 
-The live site can be checked too. `https://vibehangar.com/build.json` says which commit it runs. Every day GitHub builds that commit and compares each file, and the safety headers, with what the site really sends. The result is public under [Actions](https://github.com/mariojgt/vibehangar/actions/workflows/live.yml). To check it from your own computer:
+The live site can be checked too. `https://vibehangar.com/build.json` says which commit it runs. Every day GitHub builds that commit and compares each file, and everything that is sent along with it, with what the site really sends. It also fails when the site is more than 30 days behind. The result is public under [Actions](https://github.com/mariojgt/vibehangar/actions/workflows/live.yml). To check it from your own computer:
 
 ```
 git clone https://github.com/mariojgt/vibehangar && cd vibehangar
-git checkout <the commit from build.json>
-npm ci --ignore-scripts && npm run build --prefix cloudflare
-node scripts/check-site.ts https://vibehangar.com
+git worktree add ../vibehangar-live <the commit from build.json>
+(cd ../vibehangar-live && npm ci --ignore-scripts && npm run build --prefix cloudflare)
+node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/dist/public
 ```
 
 ## What it protects against
@@ -114,7 +114,7 @@ node scripts/check-site.ts https://vibehangar.com
 
 ## What it does not protect against
 
-- **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. The daily check above notices a change for everybody, but not one that is sent to a single person. Run it on a machine you trust, or compare it yourself.
+- **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. The daily check above notices a change for everybody. It does not notice one that is sent to a single person, and a server that recognizes the check can answer it with the right files. For your most important keys, run Vibehangar on a machine you trust.
 - **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.vibehangar/config.json`.
 - **What was already copied.** Revoking a token stops access at once. If somebody may also have a copy of the database or an old backup, replace the encryption keys in Settings, so the token opens nothing that is saved from then on. Values they have already read have to be replaced at the service they belong to.
 - **Old versions brought back by a hostile server.** It cannot read or forge records, but it could serve an older one.
