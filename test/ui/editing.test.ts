@@ -99,6 +99,17 @@ test('variables: paste, reveal, copy, change, bring back, delete and restore', a
   await p.getByText('The trash is empty').waitFor()
 })
 
+test('what the host has and this vault does not is shown until it is marked as fine', async () => {
+  await open(p, '/apps/tidewatch/variables')
+  const only = p.getByRole('region', { name: 'Only on Vercel' })
+  assert.match(await only.innerText(), /not saved here for production[^]*STRIPE_WEBHOOK_SECRET/)
+  assert.match(await p.getByRole('region', { name: 'Not on Vercel' }).innerText(), /SENTRY_DSN/)
+  await only.getByRole('button', { name: 'This is fine' }).click()
+  await only.waitFor({ state: 'detached' })
+  await p.getByRole('button', { name: 'This is fine: Not on Vercel' }).click()
+  await p.getByText('Vercel has the same keys').waitFor()
+})
+
 test('search answers a question and opens a service with the keyboard', async () => {
   await p.keyboard.press('ControlOrMeta+k')
   const ask = p.getByLabel(/^Find a key/)

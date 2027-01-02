@@ -1,7 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
-import { actuals, appLive, usageShares } from './live.ts'
+import { actuals, appLive, hostKeys, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
@@ -215,8 +215,15 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     const keys = (id: string) => variables(d, id).map((x) => x.key)
     const prod = envs.find((e) => e.type === 'production')
     const local = envs.find((e) => e.type === 'local')
+    const hosts = hostKeys(d, a)
+    for (const h of hosts) {
+      const name = CONNECTOR_NAME[h.provider]
+      if (h.missing.length) out.push({ level: 'warning', title: `${a.name}: ${h.missing.length} ${h.missing.length === 1 ? 'key' : 'keys'} saved for ${h.env!.name} ${h.missing.length === 1 ? 'is' : 'are'} not on ${name}`, detail: list(h.missing), appId: a.id, link: `apps/${a.slug}/variables` })
+      if (h.extra.length) out.push({ level: 'info', title: `${a.name}: ${h.extra.length} ${h.extra.length === 1 ? 'key is' : 'keys are'} only on ${name}`, detail: list(h.extra), appId: a.id, link: `apps/${a.slug}/variables` })
+    }
     if (prod && local) {
-      const have = new Set(keys(prod.id))
+      // What the host has is not missing in production. It is only not written down here, which is said above.
+      const have = new Set([...keys(prod.id), ...hosts.filter((h) => h.env === prod).flatMap((h) => h.extra)])
       const missing = keys(local.id).filter((k) => !have.has(k))
       if (have.size && missing.length)
         out.push({ level: 'warning', title: `${a.name}: ${missing.length} ${missing.length === 1 ? 'key is' : 'keys are'} in ${local.name} but not ${prod.name}`, detail: list(missing), appId: a.id })

@@ -22,12 +22,12 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     note: 'This token can read your code and your alerts. It cannot change anything.', scope: 'Organization', scopeHint: 'Leave empty for your own account. Fill it in before you open the link.',
   },
   vercel: {
-    gives: 'Releases, addresses, domains and real charges for each project', link: () => 'https://vercel.com/account/settings/tokens', open: 'Create the token on Vercel',
+    gives: 'Releases, addresses, domains, the names of your variables and real charges for each project', link: () => 'https://vercel.com/account/settings/tokens', open: 'Create the token on Vercel',
     steps: ['Give it a name and choose your team as the scope.', 'Set an end date, create it and paste it here.'],
     note: 'Vercel has no read-only tokens, so this one could also make changes. Vibehangar only reads. Costs need a paid team.', scope: 'Team', scopeHint: 'Only needed when the token can see several teams.',
   },
   netlify: {
-    gives: 'Releases, addresses and the plan you are on', link: () => 'https://app.netlify.com/user/applications#personal-access-tokens', open: 'Create the token on Netlify',
+    gives: 'Releases, addresses, the names of your variables and the plan you are on', link: () => 'https://app.netlify.com/user/applications#personal-access-tokens', open: 'Create the token on Netlify',
     steps: ['Choose "New access token" and give it a name.', 'Set an end date, create it and paste it here.'],
     note: 'Netlify has no read-only tokens, so this one could also make changes. Vibehangar only reads. Netlify does not share costs, so you type those in yourself.', scope: 'Team', scopeHint: 'Only needed when the token can see several teams.',
   },

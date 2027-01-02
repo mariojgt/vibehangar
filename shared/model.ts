@@ -221,6 +221,8 @@ export interface Connection {
 export type RunState = 'ok' | 'failed' | 'running' | 'stopped'
 export type AlertLevel = 'critical' | 'high' | 'medium' | 'low'
 export interface LiveRun { state: RunState; at: number; title?: string; branch?: string; url?: string }
+/** The name of a variable that a host has, and where it uses it. Never its value. */
+export interface LiveKey { name: string; at: ('production' | 'preview' | 'local')[] }
 export interface LiveProject {
   id: string
   name: string
@@ -239,6 +241,8 @@ export interface LiveProject {
   issues?: number
   alerts?: Record<AlertLevel, number>
   errors?: { open: number; events: number; users: number }
+  /** Not there when they could not be read, or not all of them. */
+  keys?: LiveKey[]
 }
 export interface LiveEvent {
   type: 'deploy' | 'push' | 'error'

@@ -1,6 +1,7 @@
 import { CONNECTOR_NAME, looksRight, readAccount, Refused, type LiveResult } from './connectors.ts'
 import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { slugify } from './model.ts'
+import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
 import { ApiError } from './api.ts'
@@ -84,6 +85,48 @@ export function appLive(d: Data, appId: string): AppLive {
   }
 }
 
+// ------------------------------------------------------------------ the variables a host has
+
+export interface HostKeys {
+  provider: LinkProvider
+  /** More than one when the app is several projects there. */
+  rows: LiveRow[]
+  /** The production environment here that runs on this host. */
+  env?: Rec<Environment>
+  /** Saved for production here, and not on the host. */
+  missing: string[]
+  /** On the host for production, and not saved here. */
+  extra: string[]
+  /** On both sides. */
+  same: string[]
+  /** The page on which the variables are set. */
+  url?: string
+}
+const settingsPage = (r: LiveRow) => r.adminUrl && (r.adminUrl.endsWith('/dashboard') ? r.adminUrl : `${r.adminUrl.replace(/\/$/, '')}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
+/** What a mark under "not needed" is called for a key that one side does not have. */
+export const hostMark = (name: string): string => `host:${name}`
+/** Compares the names of an app's production keys with what its host has. Nothing when the host was not asked, or did not tell. */
+export function hostKeys(d: Data, app: Rec<App>): HostKeys[] {
+  const all = liveRows(d).filter((r) => r.app?.id === app.id)
+  const rows = all.filter((r) => r.keys)
+  const fine = new Set(app.notNeeded)
+  const envs = environmentsOf(d, app.id).filter((e) => e.type === 'production')
+  return [...new Set(rows.map((r) => r.connection.id))].map((id) => {
+    const mine = rows.filter((r) => r.connection.id === id)
+    const { provider, serviceId } = mine[0]!.connection
+    // An environment that runs somewhere else, such as an API on a server of its own, has other keys.
+    const env = envs.find((e) => e.hostId && e.hostId === serviceId) ?? envs.find((e) => !e.hostId)
+    const there = new Set(mine.flatMap((r) => r.keys!.filter((k) => k.at.includes('production')).map((k) => k.name)))
+    const here = new Set((env ? variables(d, env.id) : variablesOf(d, app.id)).map((s) => s.key))
+    const open = (names: Iterable<string>, other: Set<string>) => [...names].filter((k) => !other.has(k) && !fine.has(hostMark(k))).sort()
+    return {
+      provider, rows: mine, env, url: settingsPage(mine[0]!), same: [...here].filter((k) => there.has(k)).sort(), extra: open(there, here),
+      // These are made by the host itself, or only say how a program was started.
+      missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !/^(VERCEL|NETLIFY)(_|$)|^(NODE_ENV|PORT)$/.test(k)) : [],
+    }
+  })
+}
+
 // ------------------------------------------------------------------ what was really charged
 
 export interface Actual {
@@ -158,7 +201,7 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
     const { token: secret, old } = await vault.readToken(id)
     if (!secret || (old && !looksRight(c.provider, secret))) throw new Refused(0, 'The saved token does not open. Use "Replace token" under Accounts.')
     if (old) await vault.commit([{ id, put: c, secret }])
-    live = { kind: 'live', connectionId: id, at: now, ...(await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch })) }
+    live = { kind: 'live', connectionId: id, at: now, ...(await readAccount(c.provider, secret, { scope: c.scope, before, now, fetch: o.fetch, mine: (p) => !!appFor(vault.data, c, p) })) }
   } catch (e) {
     const none: Live = { kind: 'live', connectionId: id, at: 0, account: c.name, notes: [], projects: [], events: [], costs: [], domains: [], alerts: [] }
     live = { ...(before ? bare(before) : none), error: e instanceof Refused ? e.message : `The answer from ${CONNECTOR_NAME[c.provider]} could not be read.`, failedAt: now }
