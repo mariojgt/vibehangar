@@ -438,7 +438,14 @@ export class Vault {
 
   async uploadFile(entry: Omit<Extract<Entity, { kind: 'file' }>, 'kind' | 'size'>, content: Bytes): Promise<string> {
     const id = newId()
-    await this.api.putBytes(`/files/${id}`, await this.box.sealBytes(content, `file/${id}`))
+    for (;;) {
+      if (this.paused) await this.paused
+      const { box } = this
+      await this.api.putBytes(`/files/${id}`, await box.sealBytes(content, `file/${id}`))
+      if (this.paused) await this.paused
+      if (this.box === box) break
+      // The vault got new keys in the meantime. A file that no item names yet did not come along, so it is sent once more.
+    }
     await this.commit([{ id, put: { kind: 'file', size: content.length, ...entry, expiresOn: endOfFile(content) ?? entry.expiresOn } }])
     return id
   }

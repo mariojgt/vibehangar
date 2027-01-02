@@ -53,13 +53,13 @@ export function partFor(parts: Part[], env: { name: string; type: EnvType }): Pa
   return same ?? (kind.length === 1 ? kind[0] : undefined)
 }
 
-function collect(read: (add: Add) => void): Pasted {
+function collect(read: (add: Add) => void, names = NAME): Pasted {
   const all = new Map<string, Map<string, Value>>()
   const twice = new Set<string>()
   const unread = new Set<string>()
   const lent = new Map<string, Set<string>>()
   read((key, value, where = '', weak = false) => {
-    if (!NAME.test(key) || (value !== UNREAD && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) return
+    if (!names.test(key) || (value !== UNREAD && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) return
     const v: Value = value === UNREAD ? UNREAD : String(value)
     // Stands for a value that is kept somewhere else, and is none itself.
     if (v !== UNREAD && /^\$\{\{[^}]*\}\}$/.test(v)) return
@@ -445,11 +445,14 @@ function statements(text: string, hold: (v: Value) => string): string[] {
 }
 
 /** Commands that set variables: PowerShell, Windows, fish, Docker, and the tools of hosts such as "fly secrets set". */
-function commands(text: string, { hold, free }: Held): Pasted {
+/** In a text with `export`, where a name may be written in any way. */
+const ANY_NAME = /^([A-Za-z_]\w*)=([\s\S]*)$/
+function commands(text: string, { hold, free }: Held, shell = false): Pasted {
   return collect((save) => {
     const add = (key: string, value: string | undefined, where = '') => save(key, free(value), where)
+    const given = shell ? ANY_NAME : /^(?:-e|--[a-z][a-z-]*=)?([A-Z][A-Z0-9_]*)=([\s\S]*)$/
     for (const l of statements(text, hold)) {
-      if (!/[A-Z]/.test(l)) continue
+      if (!shell && !/[A-Z]/.test(l)) continue
       const ps = /^\$env:(\w+)\s*=([\s\S]+)$/i.exec(l.trim())
       if (ps) {
         add(ps[1]!, powershell(ps[2]!))
@@ -488,11 +491,11 @@ function commands(text: string, { hold, free }: Held): Pasted {
         continue
       }
       for (const x of w) {
-        const m = /^(?:-e|--[a-z][a-z-]*=)?([A-Z][A-Z0-9_]*)=([\s\S]*)$/.exec(x)
+        const m = given.exec(x)
         if (m) add(m[1]!, m[2]!, where)
       }
     }
-  })
+  }, shell ? /^[A-Za-z_]\w{0,199}$/ : NAME)
 }
 
 /** Columns that say something about a variable. */
@@ -607,13 +610,14 @@ export function readPasted(text: string): Pasted {
   const first = t.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith('#'))?.trim() ?? ''
   // What only a shell reads right: two commands on one line, a quote inside of quotes, and quotes around a part of the value.
   const partly = new Set(t.length < 1e6 ? Array.from(t.matchAll(PARTLY), (m) => m[1]!) : [])
-  if (/^export\s/.test(first) && t.length < 1e6 && (partly.size || /;[ \t]*export[ \t]|[ \t][A-Z][A-Z0-9_]*=|'(\\'|"'")'/.test(t))) {
-    const found = commands(t, held)
-    const exported = new Set(Array.from(t.matchAll(/(?:^|;)[ \t]*export[ \t]+([A-Z][A-Z0-9_]*)=/gm), (m) => m[1])).size
-    const shell = (partly.size || /;[ \t]*export[ \t]|'(\\'|"'")'/.test(t)) && count(found) >= exported
-    const known = new Set([found.pairs, ...(found.parts ?? []).map((p) => p.pairs)].flat().map((p) => p.key))
-    const missed = [...partly].filter((k) => !known.has(k))
-    if (shell || count(found) > count(env)) return { ...found, ...(missed.length && { unread: [...new Set([...(found.unread ?? []), ...missed])] }), as: 'commands' }
+  const ends = /^[ \t]*export[ \t]+\w+=[^\s;"'`]+;[ \t]*$/m
+  if (/^(export\s|[A-Za-z_]\w*=.*;[ \t]*export[ \t])/.test(first) && t.length < 1e6 && (partly.size || ends.test(t) || /;[ \t]*export[ \t]|[ \t][A-Z][A-Z0-9_]*=|'(\\'|"'")'/.test(t))) {
+    const found = commands(t, held, true)
+    const known = new Set([...[found.pairs, ...(found.parts ?? []).map((p) => p.pairs)].flat().map((p) => p.key), ...(found.unread ?? [])])
+    const missed = [...new Set([...partly, ...Array.from(t.matchAll(/(?:^|;)[ \t]*export[ \t]+([A-Za-z_]\w*)=/gm), (m) => m[1]!)])].filter((k) => !known.has(k))
+    const shell = partly.size || ends.test(t) || /;[ \t]*export[ \t]|'(\\'|"'")'/.test(t)
+    // What it could not read has to be named, or nobody would notice.
+    if (count(found) && (shell || count(found) > count(env))) return { ...found, ...((missed.length || found.unread) && { unread: [...(found.unread ?? []), ...missed] }), as: 'commands' }
   }
   // Names that only the other reader knows, such as `a`: better named than saved with half of the value.
   if (partly.size && !env.parts) {

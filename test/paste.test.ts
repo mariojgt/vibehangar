@@ -160,8 +160,13 @@ test('a value in several quoted parts is put together as a shell does it, or nam
     assert.deepEqual(read(`export A_KEY=${line}`).pairs, [{ key: 'A_KEY', value }], line)
     assert.deepEqual(read(`export B_KEY=1\nexport A_KEY=${line}\n`).pairs.map((p) => p.value).sort(), ['1', value].sort(), line)
   }
-  const odd = read(`export a="x"y\nexport B_KEY=2`)
-  assert.deepEqual([odd.pairs, odd.unread], [[{ key: 'B_KEY', value: '2' }], ['a']])
+  // A name may be written in any way, and none may be lost because another value has two parts.
+  for (const name of ['TF_VAR_db_password', 'npm_config_token', 'token', 'a']) for (const line of [`export ${name}="first one"`, `export ${name}=first' one'`, `${name}='first one'`])
+    assert.deepEqual(read(`export APP_URL="https://a.example"/api\n${line}`).pairs, [{ key: 'APP_URL', value: 'https://a.example/api' }, { key: name, value: 'first one' }], line)
+  assert.deepEqual(read(`export A_KEY=abc;\nexport b="c";`).pairs, [{ key: 'A_KEY', value: 'abc' }, { key: 'b', value: 'c' }])
+  assert.deepEqual(read(`a=1; export B_KEY='2'"3"`).pairs, [{ key: 'a', value: '1' }, { key: 'B_KEY', value: '23' }])
+  const odd = read(`export A_KEY="x"y\nexport B_KEY=$(cat \\\n  file)z`)
+  assert.ok(odd.pairs.some((p) => p.key === 'B_KEY') || odd.unread?.includes('B_KEY'))
   assert.deepEqual(read(`export A_KEY=it's\nexport B_KEY="b" # note\nexport C_KEY='c'`).pairs.map((p) => p.value), [`it's`, 'b', 'c'])
 })
 
