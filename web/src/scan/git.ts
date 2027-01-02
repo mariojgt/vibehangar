@@ -168,7 +168,7 @@ export function trackedIn(dir: string, paths: string[]): Set<string> | undefined
   const repo = repoOf(dir)
   const bytes = repo && bytesOf(join(repo.git, 'index'), INDEX)
   const all = bytes && indexPaths(bytes)
-  return all && new Set(paths.filter((p) => all.has(repo!.inside + p)))
+  return all && new Set(paths.filter((p) => all.has(repo!.inside + p) || all.has((repo!.inside + p).normalize())))
 }
 export function ignoredIn(dir: string, paths: string[]): Set<string> {
   const repo = repoOf(dir)
@@ -186,7 +186,7 @@ export function ignoredIn(dir: string, paths: string[]): Set<string> {
 }
 export const versionsOf = (): ReturnType<typeof Computer.versionsOf> => []
 export const versions = (): ReturnType<typeof Computer.versions> => new Map()
-export const blobId = (path: string): string => path
+export const blobId = (): undefined => undefined
 
 type Same = Omit<typeof Computer, 'git'>
 void ({ SEES_HISTORY, trackedIn, ignoredIn, versionsOf, versions, blobId } satisfies { [K in keyof Same]: Same[K] })

@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { parseDotenv } from '../shared/dotenv.ts'
 import { launch } from './connect.ts'
 import { readText } from './files.ts'
-import { git } from './git.ts'
+import { git as ask } from './git.ts'
 import { keyFinder, SHIPS_WITH_APP } from './leaks.ts'
 import { TESTS } from './needs.ts'
 import { envsOf, isEnvFile, isExample, keyFileFor } from './scan.ts'
@@ -21,6 +21,7 @@ export interface Caught {
 const ALLOWED = /\b(?:vibehangar|gitleaks):allow\b/
 const MARK = '# Vibehangar looks for keys in every commit.'
 
+const git = (dir: string, args: string[]) => ask(dir, args, { commit: true })
 const line = (out: Buffer) => out.toString('utf8').replace(/\r?\n$/, '')
 /** The top folder of the repository that a folder is in. */
 export function repoOf(dir: string): string | undefined {
@@ -116,8 +117,8 @@ exec "$node" "$program" guard
 
 /** Where the hook of a repository belongs. Nothing when its hooks are kept somewhere else, as Husky does. */
 function hookOf(repo: string): { file: string; own: boolean } {
-  const ask = (...args: string[]) => resolve(repo, line(git(repo, ['rev-parse', ...args]).out))
-  const [hooks, folder] = [ask('--git-path', 'hooks'), ask('--git-common-dir')]
+  const at = (...args: string[]) => resolve(repo, line(git(repo, ['rev-parse', ...args]).out))
+  const [hooks, folder] = [at('--git-path', 'hooks'), at('--git-common-dir')]
   // The settings of a repository from somebody else could name any folder of this computer.
   const own = hooks === join(folder, 'hooks') && !lstatSync(hooks, { throwIfNoEntry: false })?.isSymbolicLink()
   return { file: join(own || basename(hooks) !== '_' ? hooks : dirname(hooks), 'pre-commit'), own }

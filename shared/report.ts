@@ -1,6 +1,6 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
-import { LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
+import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
 import { actuals, appLive, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
@@ -268,6 +268,11 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   const loose = d.secrets.filter((s) => s.note && holdsValue(s.note))
   const where = loose[0] && app.get(loose[0].appId)
   if (loose.length) out.push({ level: 'critical', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
+
+  // A scan leaves such lines out since version 0.7.55. Somebody can still type one in.
+  for (const a of d.apps)
+    if ([a.setup, a.description, a.notes].some((x) => x && keysIn(x).length))
+      out.push({ level: 'critical', title: `${a.name}: what looks like a key is in its texts`, detail: 'Every AI token can read the setup steps, the description and the notes of an app. Save the key as a variable, and take it out of the text.', appId: a.id, link: `apps/${a.slug}/setup` })
 
   for (const a of active) {
     const leaks = leaksOf(d, a)

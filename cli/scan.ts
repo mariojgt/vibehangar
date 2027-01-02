@@ -1,7 +1,7 @@
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import type { Scan, ScanEnv } from '../shared/import.ts'
-import { exampleKeys } from '../shared/leaks.ts'
+import { exampleKeys, withoutKeys } from '../shared/leaks.ts'
 import { repoUrl, type EnvType, type Leak, type Needs } from '../shared/model.ts'
 import { providerForKey, providerForPackage } from '../shared/providers.ts'
 import { findAi } from './ai.ts'
@@ -49,14 +49,19 @@ export function findProjects(root: string, depth = 4): string[] {
 
 /**
  * Where the links in a project may lead: the project, the repository it is a part of, and when it is a worktree, the
- * repository that one belongs to. Both of those have to name each other, because anybody can write a file called .git.
+ * repository that one belongs to. Both of those have to name each other, and the other repository has to have the
+ * worktree among its own, because anybody can write a file called .git.
  */
 function homeOf(dir: string): string[] {
   const me = realPath(dir)
   const roots = [me]
   const git = gitOf(me)
   const back = read(join(git.own, 'gitdir'))?.trim()
-  if (git.own !== git.shared && back && exists(back) && realPath(back) === join(me, '.git')) roots.push(dirname(realPath(git.shared)))
+  if (git.own !== git.shared && back && exists(git.shared)) {
+    const to = resolve(git.own, back)
+    const shared = realPath(git.shared)
+    if (exists(to) && realPath(to) === join(me, '.git') && dirname(realPath(git.own)) === join(shared, 'worktrees')) roots.push(dirname(shared))
+  }
   if (!exists(join(me, '.git')))
     for (let at = dirname(me); dirname(at) !== at; at = dirname(at))
       if (exists(join(at, '.git'))) {
@@ -133,7 +138,7 @@ function siteHost(p: EnvPair): string | undefined {
 }
 const PLATFORM_HOST = /\.(vercel\.app|netlify\.app|pages\.dev|workers\.dev|supabase\.co|fly\.dev|onrender\.com|railway\.app|github\.io|ngrok[\w.-]*|herokuapp\.com|r2\.dev)$/
 
-function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefined {
+function setupGuide(dir: string, pkg: Record<string, unknown>, keys: Iterable<string>): string | undefined {
   const readme = read(join(dir, 'README.md')) ?? read(join(dir, 'readme.md'))
   const lines = readme?.split('\n') ?? []
   let fence = false
@@ -145,7 +150,7 @@ function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefin
   const at = heads.findIndex((h) => /\b(set ?up|getting started|install|quick ?start|local development|run(ning)? (it )?locally|development)\b/i.test(h.text))
   if (at !== -1) {
     const end = heads.slice(at + 1).find((h) => h.level <= heads[at]!.level)?.i ?? lines.length
-    const text = lines.slice(heads[at]!.i + 1, end).join('\n').trim()
+    const text = withoutKeys(lines.slice(heads[at]!.i + 1, end).join('\n'), keys).trim()
     if (text.length > 20) return text.slice(0, 6000)
   }
   const scripts = texts(pkg.scripts)
@@ -285,9 +290,10 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
 
   const have = new Set(envs.flatMap((e) => e.pairs.map((p) => p.key)))
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
+  const mine = [...keys.mine.keys()]
 
   return {
-    dir, name: basename(dir), description, left, stack: findFrameworks(packages, (f) => exists(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description: (description && withoutKeys(description, mine)) || undefined, left, stack: findFrameworks(packages, (f) => exists(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg, mine), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }

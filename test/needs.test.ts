@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { versionFits } from '../cli/machine.ts'
 import { checkApp, importScan, projectsIn } from '../cli/folders.ts'
@@ -161,6 +162,11 @@ test('odd project files do not stop a scan', (t) => {
   const start = performance.now()
   const big = '\n'.repeat(1_500_000)
   const s = scanProject(project(t, { '.git/config': `[remote "origin"]${big}\n\turl = https://github.com/me/slow.git\n`, 'docker-compose.yml': `${big}  image: redis:7`, 'android/app/build.gradle': "apply 'key.properties'", 'android/key.properties': `${big}storeFile=x`, 'README.md': `# Setup${big}` }))
+  // Words that a pattern waits for, and then nothing that fits.
+  const many = (x: string, size: number) => x.repeat(size / x.length)
+  for (const gradle of [`applicationId${many(' ', 1_900_000)}`, `"${many('key', 1_900_000)}`, many('versionCode ', 1_900_000), many('storeFile file("', 1_900_000)]) scanProject(project(t, { 'app/build.gradle': gradle }))
+  scanProject(project(t, { 'Cargo.toml': many('[dependencies\n', 1_900_000) }))
+  scanProject(project(t, { '.env': Array.from({ length: 60 }, (_, i) => `A${i}_SECRET=Zq8rT2mV:${i}:x9Lp`).join('\n'), 'src/a.ts': many('Zq8rT2mV ', 390_000) }))
   assert.equal(s.repo, 'https://github.com/me/slow')
   assert.deepEqual(s.needs.local.map((x) => x.name), ['Redis'])
   assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`)
@@ -181,6 +187,33 @@ test('worktrees, linked .env files and other ways to write a folder', async (t) 
   assert.deepEqual(s.left, [{ file: '.env.production', to: join(tree, 'secret.txt') }])
   const at = (localPath: string) => projectsIn(toData([{ id: 'a', rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name: 'Tree', slug: 'tree', status: 'live', localPath } as Rec<App>]), tree)[0]!.app?.id
   assert.deepEqual([at(tree), at(`${tree}/`), at('/somewhere/else')], ['a', 'a', undefined])
+})
+
+test('a worktree that git made is one, and a folder that only says so is not', (t) => {
+  const main = project(t, { 'package.json': '{}', '.env': 'A=1\n' })
+  const git = (...args: string[]) => execFileSync('git', ['-C', main, '-c', 'user.name=A', '-c', 'user.email=a@b.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' })
+  git('init', '-q')
+  git('add', 'package.json')
+  git('commit', '-q', '-m', 'x')
+  const tree = join(project(t, {}), 'tree')
+  git('worktree', 'add', '-q', tree)
+  symlinkSync(join(main, '.env'), join(tree, '.env'))
+  assert.deepEqual([scanProject(tree).envs.length, scanProject(tree).left.length], [1, 0])
+  // Newer versions of git can write the way back from where it is written.
+  const note = join(main, '.git/worktrees/tree/gitdir')
+  writeFileSync(note, `${relative(dirname(note), join(tree, '.git'))}\n`)
+  assert.equal(scanProject(tree).envs.length, 1)
+
+  // All of this can be in a zip file. It names the folder above as its repository.
+  const mine = project(t, { 'other/.env': 'SHOP_KEY=1\n' })
+  const evil = join(mine, 'downloads/evil')
+  mkdirSync(join(evil, 'g/worktrees/w'), { recursive: true })
+  for (const [name, text] of [['package.json', '{}'], ['.git', 'gitdir: g/worktrees/w\n'], ['g/worktrees/w/commondir', '../../../..\n']] as const) writeFileSync(join(evil, name), text)
+  symlinkSync('../../other/.env', join(evil, '.env'))
+  for (const back of ['.git', '../../../.git', join(evil, '.git')]) {
+    writeFileSync(join(evil, 'g/worktrees/w/gitdir'), `${back}\n`)
+    assert.deepEqual([scanProject(evil).envs, scanProject(evil).left.length], [[], 1], back)
+  }
 })
 
 test('a project cannot use links to have files from elsewhere read', (t) => {

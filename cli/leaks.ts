@@ -9,6 +9,8 @@ export const SHIPS_WITH_APP = /^(google-services\.json|GoogleService-Info\.plist
 /** Old versions of settings files that are looked at, newest first. */
 const MAX_OLD = 500
 
+const WORD = /[\w-]{8,}/g
+
 /** The keys of a project by their value. Stays in this process. */
 function realKeys(files: { file: string; pairs: EnvPair[] }[], example: Map<string, string>): Map<string, string> {
   const out = new Map<string, string>()
@@ -21,10 +23,10 @@ function realKeys(files: { file: string; pairs: EnvPair[] }[], example: Map<stri
 export function keyFinder(files: { file: string; pairs: EnvPair[] }[], example: Map<string, string>) {
   const mine = realKeys(files, example)
   // Every value is found by its longest word, so a text is gone through once, however many keys there are.
-  const byWord = new Map<string, string[]>()
+  const byWord = new Map<string, { value: string; at: number }[]>()
   for (const value of mine.keys()) {
-    const word = (value.match(/[\w-]{8,}/g) ?? []).sort((a, b) => b.length - a.length)[0]
-    if (word) byWord.set(word, [...(byWord.get(word) ?? []), value])
+    const word = [...value.matchAll(WORD)].sort((a, b) => b[0].length - a[0].length)[0]
+    if (word) byWord.set(word[0], [...(byWord.get(word[0]) ?? []), { value, at: word.index }])
   }
   const found: Leak[] = []
   return {
@@ -37,10 +39,10 @@ export function keyFinder(files: { file: string; pairs: EnvPair[] }[], example: 
       const add = (what: string, at: number) => void (hits.has(what) || hits.set(what, at))
       const known: number[] = []
       if (byWord.size)
-        for (const m of text.matchAll(/\b[\w-]{8,}/g))
-          for (const value of byWord.get(m[0]) ?? []) {
-            const at = text.indexOf(value, Math.max(0, m.index - value.length))
-            if (at < 0 || at > m.index) continue
+        for (const m of text.matchAll(WORD))
+          for (const { value, at: before } of byWord.get(m[0]) ?? []) {
+            const at = m.index - before
+            if (!text.startsWith(value, at)) continue
             add(mine.get(value)!, at)
             known.push(at, at + value.length)
           }
@@ -97,7 +99,10 @@ const sorted = (list: Leak[]): Leak[] => list.sort((a, b) => LEAK_ORDER.indexOf(
 function inHistory(dir: string, o: Project, now: string[]): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const { mine } = o.keys
-  const files = new Map(o.files.filter((f) => now.includes(f.path)).map((f) => [blobId(join(dir, f.path)), f.purpose]))
+  const files = new Map(o.files.filter((f) => now.includes(f.path)).flatMap((f) => {
+    const id = blobId(join(dir, f.path))
+    return id ? [[id, f.purpose]] : []
+  }))
   const like = ['**/.env*', ...new Set(files.size ? o.files.map((f) => `**/*${/\.\w+$/.exec(f.path)?.[0] ?? basename(f.path)}`) : [])]
   const old = new Map<string, string>()
   for (const { id, path } of versionsOf(dir, like)) {
