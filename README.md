@@ -25,6 +25,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
+- **Reminds you in your own calendar.** One file with the next 12 months of expiring domains, yearly payments and due tasks, for Google Calendar, Apple Calendar or Outlook. `vibehangar dates` lists them too.
 - **Finds any key.** One page with every `.env` file, key, signing file and login of all your apps. Search, copy or download.
 - **Works with any AI.** 24 MCP tools for Claude, Codex, Cursor, Copilot, Gemini CLI and others, also over HTTP or as plain commands. Apps can be attached to a chat as MCP resources, and five ready-made requests show up as slash commands in tools that support MCP prompts. An agent can save a key, create a random secret or write a `.env` file and only get the key names back.
 - **AI access has an off switch.** One click stops every AI tool, from any page. Turn it on for an hour and it goes off by itself.

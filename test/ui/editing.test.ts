@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
@@ -137,6 +138,12 @@ test('the dashboard: money flow, calendar, log and checklist', async () => {
   await p.getByRole('button', { name: 'Vercel charges $20' }).first().click()
   await p.getByRole('dialog', { name: 'Edit service' }).waitFor()
   await p.keyboard.press('Escape')
+
+  // The same dates for a calendar on a phone.
+  await p.getByRole('button', { name: 'Get reminders in your own calendar' }).click()
+  const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('dialog', { name: 'Your own calendar' }).getByRole('button', { name: 'Download the file' }).click()])
+  assert.equal(file.suggestedFilename(), 'vibehangar.ics')
+  assert.match(readFileSync(await file.path(), 'utf8'), /^BEGIN:VCALENDAR[\s\S]*SUMMARY:invoicefox\.example expires\r\n[\s\S]*END:VCALENDAR\r\n$/)
 
   await p.getByRole('region', { name: 'Latest entries' }).getByText('You created the vault').waitFor()
   await p.getByRole('button', { name: 'Invoice Fox, Domain: invoicefox.example is about to expire' }).click()
