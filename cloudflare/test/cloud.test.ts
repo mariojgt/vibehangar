@@ -13,6 +13,9 @@ import { utf8 } from '../../shared/crypto.ts'
 import type { App } from '../../shared/model.ts'
 import { Vault } from '../../shared/vault.ts'
 import { checkSite } from '../../scripts/check-site.ts'
+import { addDemoData } from '../../scripts/demo-data.ts'
+import { addDemoLive } from '../../scripts/demo-live.ts'
+import { startServer } from '../../test/helpers.ts'
 import { ADMIN_KEY, startCloud } from './server.ts'
 
 type Cloud = Awaited<ReturnType<typeof startCloud>>
@@ -82,6 +85,40 @@ test('a vault keeps working after it slept: sessions, tokens, guesses and the se
     assert.equal((await guess()).status, 429, 'waiting for it to sleep does not give new tries')
   } finally {
     await c.stop()
+  }
+})
+
+test('a vault moves from a computer of your own to Cloudflare and back, with everything in it', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  const [home, later] = [await startServer(), await startServer()]
+  try {
+    const password = 'ana has a long password'
+    const mine = (await createVault(home.url, 'test-code', password)).vault
+    await addDemoData(mine)
+    await addDemoLive(mine)
+    const token = await createToken(mine, 'Claude Code', { write: true, secrets: 'use' }, null)
+    const inside = async (v: Vault) => {
+      const values = await v.readSecrets(v.data.secrets.filter((s) => s.hasSecret).map((s) => s.id))
+      const files = await Promise.all(v.data.files.map(async (f) => [f.name, Buffer.from(await v.downloadFile(f.id)).toString('base64')]))
+      const { damaged: _, ...data } = v.data
+      return { data, values: [...values].sort(), files }
+    }
+    const before = await inside(await unlock(home.url, password))
+    assert.ok(before.values.length > 15 && before.files.length > 1)
+
+    const made = await create(c, 'ana')
+    await restoreBackup(`${c.url}/v/ana`, made.setupCode, (await makeBackup(mine.api)).join(''))
+    const live = await unlock(`${c.url}/v/ana`, password)
+    assert.deepEqual(await inside(live), before)
+    await assert.rejects(Vault.fromToken(`${c.url}/v/ana`, token), /turned off/, 'AI tools wait until somebody turns them on')
+
+    // And back, with what was changed there.
+    await live.create(app('New one'))
+    const there = await inside(live)
+    await restoreBackup(later.url, 'test-code', (await makeBackup(live.api)).join(''))
+    assert.deepEqual(await inside(await unlock(later.url, password)), there)
+  } finally {
+    await Promise.all([c.stop(), home.stop(), later.stop()])
   }
 })
 
