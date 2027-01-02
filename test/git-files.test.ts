@@ -36,6 +36,20 @@ test('git\'s index is read the way git reads it, in every version', (t) => {
     for (const cut of [0, 11, 40, 100, 200]) assert.doesNotThrow(() => indexPaths(bytes.slice(0, cut)))
   }
   assert.equal(indexPaths(new TextEncoder().encode('not an index at all')), undefined)
+  assert.deepEqual([...indexPaths(new Uint8Array(readFileSync(join(r.dir, '.git/index'))), { wanted: (x) => x === 'src/deeper.ts' || x === 'nowhere' })!], ['src/deeper.ts'])
+  // Most names are then in a second file, which the page does not look for.
+  r.git('update-index', '--split-index')
+  assert.equal(indexPaths(new Uint8Array(readFileSync(join(r.dir, '.git/index')))), undefined)
+})
+
+test('a repository with long names is read too', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'vh-long-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', '--object-format=sha256', dir], { stdio: 'pipe' })
+  for (const x of ['.env', 'b.ts', 'some/longer/name.ts']) mkdirSync(dirname(join(dir, x)), { recursive: true }), writeFileSync(join(dir, x), x)
+  execFileSync('git', ['-C', dir, 'add', '-A'], { stdio: 'pipe' })
+  const bytes = new Uint8Array(readFileSync(join(dir, '.git/index')))
+  assert.deepEqual([...indexPaths(bytes, { long: true })!], ['.env', 'b.ts', 'some/longer/name.ts'])
 })
 
 test('git leaves out the same files', (t) => {

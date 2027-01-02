@@ -4,10 +4,13 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { importScan } from '../cli/folders.ts'
 import { scanProject } from '../cli/scan.ts'
-import { keysIn, leaksOf, leakTask, sayLeak, sentToBrowser } from '../shared/leaks.ts'
+import { createVault } from '../shared/auth.ts'
+import { keysIn, leaksOf, leakTask, sayLeak, sayUnseen, sentToBrowser } from '../shared/leaks.ts'
 import { toData, type App, type Data, type Rec } from '../shared/model.ts'
 import { findIssues } from '../shared/report.ts'
+import { startServer } from './helpers.ts'
 
 // Made up here, in pieces, so that no program takes them for keys that leaked.
 const letters = 'aZ3kQ9xW7mB2vT5nR8cL4jH6gF1dS0pYeUiOo'
@@ -120,6 +123,48 @@ test('odd files and settings do not hide anything, and do not stop the rest', (t
   process.env.GIT_DIR = join(other.dir, '.git')
   t.after(() => void delete process.env.GIT_DIR)
   same()
+})
+
+test('when git does not answer, the scan says so, and nothing that was known before gets lost', async (t) => {
+  const r = repo(t)
+  r.write('.env', `SESSION_SECRET=${session}\n`)
+  r.commit()
+  assert.deepEqual(scanProject(r.dir).unseen, [])
+  const server = await startServer()
+  t.after(server.stop)
+  const { vault } = await createVault(server.url, 'test-code', 'pw')
+  await importScan(vault, scanProject(r.dir))
+  const before = process.env.PATH
+  t.after(() => void (process.env.PATH = before))
+  const fake = mkdtempSync(join(tmpdir(), 'vh-fake-'))
+  t.after(() => rmSync(fake, { recursive: true, force: true }))
+  for (const [script, unseen] of [['exit 128', ['repo', 'history', 'next']], [`case "$*" in *rev-list*) exit 128;; esac; PATH='${before}' exec git "$@"`, ['history']]] as const) {
+    writeFileSync(join(fake, 'git'), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+    process.env.PATH = fake
+    const s = scanProject(r.dir)
+    assert.deepEqual(s.unseen, unseen)
+    assert.equal(sayUnseen(s.unseen).length, 1)
+    await importScan(vault, s)
+    assert.deepEqual(vault.data.apps[0]!.needs!.leaks!.map(sayLeak), ['.env (SESSION_SECRET)'])
+  }
+  process.env.PATH = before
+  // Without a repository there is nothing that git could say.
+  rmSync(join(r.dir, '.git'), { recursive: true })
+  assert.deepEqual(scanProject(r.dir).unseen, [])
+})
+
+test('a key file is found in the history of a repository with long names', (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'vh-long-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=A', '-c', 'user.email=a@b.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' })
+  git('init', '-q', '--object-format=sha256')
+  writeFileSync(join(dir, 'a.p8'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'x')
+  git('rm', '-q', '--cached', 'a.p8')
+  writeFileSync(join(dir, '.gitignore'), '*.p8\n')
+  git('commit', '-q', '-m', 'y')
+  assert.deepEqual(scanProject(dir).needs.leaks?.map((x) => x.where), ['history'])
 })
 
 test('what was only put aside is not in the history', (t) => {

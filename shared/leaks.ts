@@ -107,6 +107,13 @@ export const allLeaks = (d: Data): { app: Rec<App>; leak: Leak }[] => d.apps.fil
 /** In one line: where it is and which keys. */
 export const sayLeak = (x: Leak): string => `${x.file}${x.line ? `:${x.line}` : ''} (${x.what.join(', ')})`
 
+/** What a scan could not look at, for whoever reads its result. */
+export const sayUnseen = (unseen: Leak['where'][]): string[] => [
+  unseen.includes('repo') ? 'Git did not say which files are in the repository, so keys in it may be missing here. "git status" in this folder shows why.'
+    : unseen.includes('history') ? 'Git did not show the older versions of the files, so keys in them may be missing here.' : '',
+  unseen.includes('code') ? 'There is more code than a scan reads, so keys in the rest of it may be missing here.' : '',
+].filter(Boolean)
+
 /** What it means and what to do, in the order of how much it matters. */
 export const LEAK_TEXT: Record<Leak['where'], { title: string; risk: string; fix: string }> = {
   repo: { title: 'In the Git repository', risk: 'Everybody who can see the repository can read these keys.', fix: 'Make new keys first. Then take the file out of Git with "git rm --cached" and add it to .gitignore.' },
