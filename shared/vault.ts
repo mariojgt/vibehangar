@@ -63,6 +63,8 @@ export class Vault {
   stoppedTries = 0
   /** What browsers of the owner keep, when the password only works there. Undefined when there is one that cannot be opened. */
   browserKey: Bytes | null | undefined = null
+  /** What the server runs, as it says to programs. */
+  serverVersion?: string
   /** Version of the terms the owner accepted. */
   terms: string | null = null
   /** When the copy we have of each item was saved. It is written inside the encrypted part, so the server cannot change it. */
@@ -105,6 +107,7 @@ export class Vault {
     const me = await api.json<SessionInfo>('GET', '/session')
     if (me.scopes.backup) throw new Error('This token can only make backups. Create one for AI tools under Connect AI.')
     const vault = new Vault(api, await unwrapKeys(me.keys, wrapKey, `token:${id}`), me.scopes)
+    vault.serverVersion = me.version
     await vault.sync()
     return vault
   }

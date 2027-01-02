@@ -153,7 +153,7 @@ node ~/.vibehangar/cli.mjs login http://localhost:7420
 
 `login` opens your browser. Sign in there, check that the page shows the same code as your terminal, choose which AI tools on this computer to connect and what they may do, and choose **Connect**. On a computer without a browser, such as a server, create a token under **Connect AI** and use `login <address> --token`.
 
-It adds Vibehangar to the settings of these tools, keeps everything else, and leaves a copy of the old file next to it. For a tool you install later, use `connect cursor`, or `connect --all` for everything it finds. `connect` shows the list.
+It adds Vibehangar to the settings of these tools, keeps everything else, and leaves a copy of the old file next to it. For a tool you install later, use `connect cursor`, or `connect --all` for everything it finds. `connect` shows the list. `node ~/.vibehangar/cli.mjs update` gets the newest program from your server.
 
 When the access ends, or a tool was connected before you signed in, you need no terminal: the next time the AI tool uses Vibehangar, your browser opens and asks "Let Cursor use your vault?".
 

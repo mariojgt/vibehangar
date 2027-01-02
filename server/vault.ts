@@ -440,7 +440,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'GET /session') {
       const t = a.tokenId ? db.get<TokenRow>('SELECT * FROM tokens WHERE id = ?', a.tokenId) : undefined
-      const info: SessionInfo = { kind: a.kind, name: a.name, scopes: a.scopes, keys: JSON.parse(t ? t.keys : vault()!.password_keys) }
+      const info: SessionInfo = { kind: a.kind, name: a.name, scopes: a.scopes, keys: JSON.parse(t ? t.keys : vault()!.password_keys), version: VERSION }
       return info
     }
     if (route === 'POST /logout') {

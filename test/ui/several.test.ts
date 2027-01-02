@@ -35,7 +35,7 @@ test('a service that does not answer web pages: the page saves the token, and th
     await p.getByRole('button', { name: 'Save and connect' }).click()
     const card = p.getByRole('region', { name: 'Cloudflare', exact: true }).first()
     await card.getByText('Waiting').waitFor()
-    await card.getByText('sync cloudflare --now').waitFor()
+    await card.getByText(/cli\.mjs -o \S+ && node \S+ sync cloudflare --now$/).waitFor()
     assert.equal(await card.getByRole('button', { name: 'Refresh' }).count(), 0)
 
     // The computer reads it, and the open page shows what it found.

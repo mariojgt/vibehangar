@@ -587,6 +587,19 @@ test('Fly.io: apps of the organization of the token, releases, addresses and nam
   seen.length = 0
   await readAccount('fly', 'fm2_made', { now: NOW, fetch: fake(routes, seen), mine: () => false })
   assert.equal(seen[0]!.auth, 'Bearer FlyV1 fm2_made', 'the word in front was left out')
+  // What a real account got for all machines together: a fault at Fly.io. Each app is asked instead.
+  const broken = {
+    ...routes, [`${FL}/orgs/ana-shop/machines?limit=1000`]: new Response('{"error":"misfired replay: \\"\\""}', { status: 400 }),
+    [`${FL}/apps/shop-prod/machines`]: [machine('shop-prod'), machine('shop-prod', { region: 'iad', state: 'stopped' })], [`${FL}/apps/shop-db/machines`]: [machine('shop-db', { config: { image: 'registry-1.docker.io/flyio/postgres-flex:17' } })],
+    [`${FL}/apps/worker/machines`]: [machine('worker', { state: 'failed', config: { image: 'registry.fly.io/worker:latest' } })], [`${FL}/apps/other/machines`]: [machine('other', { state: 'stopped' })],
+  }
+  seen.length = 0
+  const each = await readAccount('fly', 'fm2_made', { now: NOW, fetch: fake(broken, seen), mine: () => false })
+  const short = (list: typeof r.projects) => list.map((p) => [p.name, p.part, p.description, p.deploy])
+  assert.deepEqual([short(each.projects), each.notes], [short(r.projects), []])
+  assert.ok(!seen.some((s) => s.url.includes('/apps/new-one/')), 'an app without machines is not asked')
+  const some = await readAccount('fly', 'fm2_made', { now: NOW, fetch: fake({ ...broken, [`${FL}/apps/other/machines`]: new Response('{}', { status: 500 }) }), mine: () => false })
+  assert.deepEqual([some.projects.at(-1)!.description, some.notes], ['1 machine', ['Some machines could not be read.']])
   await assert.rejects(readAccount('fly', 'x', { fetch: fake({ [`${FL}/tokens/current`]: { tokens: [] } }) }), /no Fly.io organization/)
   await assert.rejects(readAccount('fly', 'x', { fetch: fake({ [`${FL}/tokens/current`]: new Response('{"error":"Authenticate: token validation error"}', { status: 401 }) }) }), /Fly.io did not accept this token/)
   assert.ok(looksRight('fly', 'FlyV1 fm2_a-made-up-token-of-fly') && !looksRight('fly', 'see my notes'))

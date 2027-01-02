@@ -13,7 +13,7 @@ import { ago, Button, Card, CodeBlock, ConfirmButton, CopyButton, cx, Dialog, Ex
 /** Connect AI, and the same for the command line. */
 
 export const CLI = 'node ~/.vibehangar/cli.mjs'
-const getProgram = () => `mkdir -p ~/.vibehangar && curl -fsSL ${location.origin + FRONT}/cli.mjs -o ~/.vibehangar/cli.mjs`
+export const getProgram = () => `mkdir -p ~/.vibehangar && curl -fsSL ${location.origin + FRONT}/cli.mjs -o ~/.vibehangar/cli.mjs`
 
 const SECRETS: Record<SecretsScope, { label: string; short: string; text: string }> = {
   use: { label: 'Use, without showing them', short: 'Best for most people. It saves keys and writes .env files for you, and only gets their names back.', text: 'An AI that can open your files could still read a .env file it wrote.' },

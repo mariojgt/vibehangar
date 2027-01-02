@@ -19,6 +19,7 @@ import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { signingIn } from './signin.ts'
+import { oldProgram, update } from './update.ts'
 import { askBrowser, askToken, hasBrowser, MINUTES, vaultAddress } from './login.ts'
 import { checkWrite, computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
 import { keepReplaced } from './keep.ts'
@@ -51,6 +52,7 @@ const HELP = `Vibehangar ${VERSION}
   connect <tool>                  Connect one, e.g. connect cursor. --print only shows what to paste
   connect --all                   Connect every AI tool found here
   status                          Check the connection
+  update                          Get the newest version of this program from your server
   apps                            List apps with their monthly cost
   todo [app]                      What needs attention now: dead keys, failed releases, domains
                                   about to end, security alerts, leaks, and your open tasks
@@ -234,8 +236,13 @@ async function main(argv: string[]): Promise<void> {
       return say(`Connected to ${url}. ${v.data.apps.length} apps, ${v.scopes.write ? 'can edit' : 'read-only'}, secrets: ${v.scopes.secrets}.`)
     }
 
+    case 'update':
+      return say(await update(VERSION))
+
     case 'status': {
       const v = await connect()
+      const old = oldProgram(v, VERSION, true)
+      if (old) console.error(`${old}\n`)
       return say(`Connected to ${v.api.base}. ${v.data.apps.length} apps, ${v.scopes.write ? 'can edit' : 'read-only'}, secrets: ${v.scopes.secrets}.`)
     }
 
@@ -347,7 +354,12 @@ async function main(argv: string[]): Promise<void> {
     }
 
     case 'sync': {
-      const lines = await syncAccounts(await connect(), { account: p[1], now: o.now })
+      const v = await connect()
+      const lines = await syncAccounts(v, { account: p[1], now: o.now }).catch((e: unknown) => {
+        // An old program does not know the newest services, and then an account looks as if it was not there.
+        const old = oldProgram(v, VERSION, true)
+        throw old && e instanceof Error ? new Error(`${e.message}\n${old}`) : e
+      })
       for (const l of lines) say(l)
       if (lines.some((l) => l.includes(': failed'))) process.exitCode = 1
       return
