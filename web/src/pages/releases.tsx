@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { appLive, liveAlerts, liveEvents, type LiveRow } from '../../../shared/live.ts'
 import { LEVELS, type App, type Data, type Rec } from '../../../shared/model.ts'
-import { CONNECTOR_NAME, COUNTERS } from '../../../shared/connectors.ts'
+import { CONNECTOR_NAME, NO_RELEASES } from '../../../shared/connectors.ts'
 import { ProviderIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, EventList, Lanes, RefreshButton, RunMark, StateCard, WALL } from '../live.tsx'
 import { useBusy } from '../refresh.ts'
@@ -20,7 +20,7 @@ export function ReleasesPage() {
   const events = liveEvents(d).filter((e) => show === 'all' || e.type === show)
   const wall = appsWithLive(d)
   const read = Math.min(...d.live.filter((l) => l.at && d.connections.find((c) => c.id === l.connectionId)?.provider !== 'aws').map((l) => l.at))
-  if (!d.connections.some((c) => !COUNTERS.has(c.provider))) return <Page title="Releases"><ConnectPrompt /></Page>
+  if (!d.connections.some((c) => !NO_RELEASES.has(c.provider))) return <Page title="Releases"><ConnectPrompt /></Page>
   return (
     <Page title="Releases" sub={`What your accounts reported about releases, builds and errors. ${busy.size ? 'Reading them now.' : Number.isFinite(read) ? `Read ${ago(read)}.` : ''}`} actions={<RefreshButton d={d} />}>
       <Lanes d={d} />
@@ -38,7 +38,7 @@ export function ReleasesTab({ app, d }: { app: Rec<App>; d: Data }) {
   const x = appLive(d, app.id)
   const events = liveEvents(d).filter((e) => e.row.app?.id === app.id)
   const alerts = liveAlerts(d).filter((a) => a.row.app?.id === app.id)
-  if (!d.connections.some((c) => !COUNTERS.has(c.provider))) return <ConnectPrompt />
+  if (!d.connections.some((c) => !NO_RELEASES.has(c.provider))) return <ConnectPrompt />
   if (!x.rows.length) return <Card><Empty title="No project belongs to this app" action={<Button look="primary" onClick={() => go('accounts')}>Choose a project</Button>}>Projects from your accounts are matched by repository, address or name. You can also choose one yourself.</Empty></Card>
   return (
     <div className="rise space-y-5">

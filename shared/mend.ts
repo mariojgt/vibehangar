@@ -1,6 +1,6 @@
 import {
   APP_STATUSES, APP_TYPES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Hint, type Icon, type Kind, type Leak,
-  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
+  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveIncome, type LiveKey, type LiveMoney, type LiveMonth, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
 } from './model.ts'
 import { isPicture } from './icon.ts'
 
@@ -68,8 +68,18 @@ const levels = ['critical', 'high', 'medium', 'low']
 const run = shape<LiveRun>({ state: [states, undefined], at: [number, undefined], title: text, branch: text, url: text })
 const visits = shape<LiveVisits>({ until: [day, undefined], span: [number, undefined], people: number, before: number, visits: number, views: number, days: list(number), bots: number, rage: number, dead: number, broken: number })
 const search = shape<LiveSearch>({ until: [day, undefined], span: [number, undefined], clicks: [number, 0], before: [number, 0], shown: [number, 0], place: number, days: [list(number), []] })
+const income = shape<LiveIncome>({
+  monthly: [list(shape<LiveIncome['monthly'][number]>({ currency: [text, undefined], amount: [number, undefined] })), []], paying: [number, 0], late: [number, 0], ending: [number, 0], trials: [number, 0], more: yesNo,
+})
+const earned = shape<LiveMoney>({
+  months: [list(shape<LiveMonth>({ month: [text, undefined], currency: [text, undefined], in: [number, 0], refunds: [number, 0], disputes: [number, 0], fees: [number, 0], other: [number, 0] })), []],
+  since: text, newest: text, oldest: text, balance: [list(shape<LiveMoney['balance'][number]>({ currency: [text, undefined], available: [number, 0], pending: [number, 0] })), []],
+  payout: shape<NonNullable<LiveMoney['payout']>>({ at: [number, undefined], amount: [number, undefined], currency: [text, undefined], failed: yesNo }),
+  disputes: [list(shape<LiveMoney['disputes'][number]>({ amount: [number, undefined], currency: [text, undefined], due: number, reason: text })), []],
+  hooks: [list(shape<LiveMoney['hooks'][number]>({ host: [text, undefined], off: yesNo })), []],
+})
 const project = shape<LiveProject>({
-  tags: list(text), visits, search,
+  tags: list(text), visits, search, income,
   id: [text, undefined], name: [text, NAMELESS], url: text, adminUrl: text, repo: text, description: text, stack: text, private: yesNo, fork: yesNo, updatedAt: number, paused: yesNo, part: yesNo, domains: list(text),
   deploy: run, check: run, keys: list(shape<LiveKey>({ name: [text, undefined], at: [list(oneOf(['production', 'preview', 'local'])), []], hidden: yesNo })), secrets: list(text), pulls: number, issues: number, alerts: shape<NonNullable<LiveProject['alerts']>>({ critical: [number, 0], high: [number, 0], medium: [number, 0], low: [number, 0] }),
   errors: shape<NonNullable<LiveProject['errors']>>({ open: [number, 0], events: [number, 0], users: [number, 0] }),
@@ -94,6 +104,7 @@ const ENTITY: Record<Kind, Fix> = {
   settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo, keysBefore: list(text) }),
   connection: shape<Connection>({ provider: [oneOf(LINK_PROVIDERS), undefined], name: [text, NAMELESS], scope: text, serviceId: text, updatePrice: yesNo, projects: [byName(orNull(text)), {}] }),
   live: shape<Live>({
+    money: earned,
     connectionId: [text, ''], at: [number, 0], error: text, failedAt: number, account: [text, ''], plan: text, notes: [list(text), []], projects: [list(project), []],
     events: [list(shape<LiveEvent>({ type: [oneOf(['deploy', 'push', 'error']), undefined], state: states, at: [number, undefined], projectId: [text, undefined], title: [text, ''], branch: text, url: text, preview: yesNo, count: number })), []],
     costs: [list(shape<LiveCost>({

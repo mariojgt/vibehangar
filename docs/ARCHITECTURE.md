@@ -14,7 +14,7 @@ flowchart LR
   end
   agent -->|"MCP, or plain commands"| cli
   cli <--> files
-  providers["GitHub, GitLab, Vercel, Netlify,<br/>Cloudflare, Supabase, Render, Fly.io,<br/>DigitalOcean, AWS, Sentry,<br/>Google, Microsoft Clarity"]
+  providers["GitHub, GitLab, Vercel, Netlify,<br/>Cloudflare, Supabase, Render, Fly.io,<br/>DigitalOcean, AWS, Sentry,<br/>Google, Microsoft Clarity, Stripe"]
   browser & cli -->|your token, read only| providers
   browser -->|ciphertext| api
   cli -->|ciphertext| api
@@ -118,6 +118,6 @@ A hosted server adds `POST /vaults` on its front page and `DELETE /vault` for ow
 
 | Read | Write | Secrets |
 |---|---|---|
-| `overview` `get_app` `search` `get_diagram` `cost_report` `live_status` `security_report` `check_app` `test_keys` `find_projects` | `save_app` `set_icon` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` `sync_accounts` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
+| `overview` `get_app` `search` `get_diagram` `cost_report` `income_report` `live_status` `security_report` `check_app` `test_keys` `find_projects` | `save_app` `set_icon` `save_environment` `save_service` `save_domain` `save_task` `delete_item` `scan_project` `sync_accounts` | `import_env_file` `write_env_file` `set_variables` `generate_secret` `save_file` `write_file` `reveal_secret` |
 
 The MCP server runs on your computer and talks to the AI tool over stdio. There is no remote MCP address on purpose: it would have to decrypt on the server.

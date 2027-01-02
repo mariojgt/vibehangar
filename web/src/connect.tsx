@@ -84,6 +84,15 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['Open your project, then Settings, Data Export, and choose "Generate new API token".', 'Paste it here. Each project has a token of its own, so connect each site once.'],
     note: 'This token can only read the numbers of that project. Microsoft allows 10 questions a day for each project, and Vibehangar asks about 4 times.', scope: '', scopeHint: '',
   },
+  stripe: {
+    gives: 'What each app earns: subscriptions, payments, refunds, fees, payouts, and disputes that need an answer', link: () => 'https://dashboard.stripe.com/apikeys', open: 'Open the API keys in Stripe',
+    steps: [
+      'Choose "Create secret key", and then custom permissions, not full access. Give it a name, such as Vibehangar.',
+      <>Set these to <strong className="font-medium text-ink">Read</strong>: Balance, Subscriptions, Products, Payouts, Disputes and Webhook Endpoints. Leave all others on None.</>,
+      'Create the key and paste it here. It starts with rk_live_.',
+    ],
+    note: 'With those permissions the key can only read. Keys that can move money start with sk_, and Vibehangar refuses them. Only totals are kept: no names, no addresses and no cards of your customers.', scope: '', scopeHint: '',
+  },
   sentry: {
     gives: 'Open errors, how often they happen and how many people they hit', link: () => 'https://sentry.io/settings/account/api/auth-tokens/', open: 'Create the token on Sentry',
     steps: ['Create a token with these permissions set to "Read": Project, Issue & Event, and Organization.', 'Paste it here.'],
@@ -124,7 +133,7 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
       const d = getVault().data
       const saved = connectedAs(d, provider, first.account, id)
       const was = existing && !aws ? d.live.find((l) => l.connectionId === id && l.at)?.account : undefined
-      if (saved || (was && was !== first.account)) setOther({ first, saved, was })
+      if (saved || (was && first.account && was !== first.account)) setOther({ first, saved, was })
       else await save(first)
     } catch (e) {
       setError(message(e))

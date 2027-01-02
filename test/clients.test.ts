@@ -192,7 +192,7 @@ test('over HTTP only programs on this computer with the key get in', async (t) =
 
 test('an AI that can only run commands has the same tools', async () => {
   const list = await cli(['tools'], env())
-  assert.equal(list.out.match(/^[a-z_]+$/gm)!.length, 26)
+  assert.equal(list.out.match(/^[a-z_]+$/gm)!.length, 27)
   assert.match((await cli(['tools', 'get_app'], env())).out, /"required"/)
   assert.match((await cli(['call', 'get_app', '{"app":"shop"}'], env())).out, /"name": "Shop"/)
   assert.match((await cli(['call', 'save_task', '-'], env(), '{"app":"shop","title":"From stdin"}')).out, /id \w+/)

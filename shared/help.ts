@@ -39,6 +39,11 @@ export const HELP: LegalDoc = {
       '**Activity** is one line through time: what you changed, which keys your AI tools read, sign-ins, and the releases and errors of the accounts you connected. Filter it by who, by what, or by app.',
       'Each app has an **Activity** tab with only its own part. The names and values stay encrypted: the server knows that something changed and when, and your browser fills in what it was.',
     ]],
+    ['See what an app earns', [
+      'Open **Accounts** and connect **Stripe**. The form says which permissions the key needs, all of them only for reading. Vibehangar refuses keys that can move money, and it keeps totals, never names or cards of your customers.',
+      'What comes in is then under **Costs**, and next to the price of each app. Subscriptions count before tax and fees, a yearly one as a twelfth each month, and without trials.',
+      'A product finds its app by its name or address, or because only one app uses Stripe. If it does not, choose the app under **Accounts**, **Projects found**.',
+    ]],
     ['See how many people use an app', [
       'Open **Accounts** and connect **Google Analytics**, which also brings Search Console, or **Microsoft Clarity**. The form shows each step. The numbers are then on the dashboard and under **Visitors** of each app.',
       'For Google you make a service account, download its key file and allow its address to look at your sites. Clarity has one token for each project, and only tells about the last three days.',

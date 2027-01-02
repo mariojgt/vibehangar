@@ -5,6 +5,7 @@ import { costReport, money, yearAhead } from '../../../shared/report.ts'
 import { Charged, lastMonthTotal, monthName as longMonth } from '../actual.tsx'
 import { edit } from '../editor.tsx'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
+import { Income } from '../income.tsx'
 import { ConnectPrompt } from '../live.tsx'
 import { go, useData } from '../store.ts'
 import { Button, Card, cx, Empty, Page, Segmented } from '../ui.tsx'
@@ -106,6 +107,7 @@ export function CostsPage() {
             <Card title="The next 12 months"><YearChart d={d} /></Card>
             <Card title="Monthly cost" action={<Segmented label="Split by" value={by} onChange={setBy} options={[{ value: 'app', label: 'App' }, { value: 'category', label: 'Type' }, { value: 'service', label: 'Service' }]} />}><div className="pt-2"><Bars currency={r.currency} rows={rows.filter((x) => x.value > 0).slice(0, 12)} /></div></Card>
           </div>
+          <Income d={d} />
           <MissingRates list={[...new Set([...r.missingRates, ...charged.missing])]} />
           {d.live.some((l) => l.costs.length) ? <Charged d={d} /> : !d.connections.length && <ConnectPrompt />}
           <Card flush className="relative overflow-x-auto">
@@ -125,6 +127,7 @@ export function CostsPage() {
           </Card>
         </>
       )}
+      {r.lines.length === 0 && <Income d={d} />}
     </Page>
   )
 }

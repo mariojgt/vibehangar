@@ -14,7 +14,8 @@ import { sayTypes } from '../shared/apptypes.ts'
 import { relate, sayGuess } from '../shared/related.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
-import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
+import { appMonthly, costReport, daysUntil, findIssues, incomeReport, lastWorked, money, since } from '../shared/report.ts'
+import { leftOf } from '../shared/stripe.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
 import { fromNpm, lasting, VERSION } from './place.ts'
@@ -86,6 +87,7 @@ const HELP = `Vibehangar ${VERSION}
   backup                          Save an encrypted backup, and remove the ones that are too old
   backup login <url> [folder]     Set that up, with a token from the web app (Settings)
   live                            Releases, builds, alerts and errors of each app
+  income                          What each app earns, when Stripe is connected
   mcp                             Start the MCP server. AI tools do this themselves
   mcp --http [--port 7421]        The same over HTTP, for tools that cannot start a program
   tools [name]                    List the AI tools' functions, or how to call one
@@ -392,6 +394,24 @@ async function main(argv: string[]): Promise<void> {
       say(`${'App'.padEnd(26)} ${'State'.padEnd(9)} ${'Alerts'.padStart(6)} ${'Errors'.padStart(7)} ${'Pulls'.padStart(6)}  Visitors`)
       const people = (v?: (typeof rows)[number]['v']) => (v?.google ? `${v.google.people} people in ${v.google.span} days` : v?.search ? `${v.search.clicks} clicks from Google in ${v.search.span} days` : v?.clarity ? `${v.clarity.visits ?? 0} visits in ${v.clarity.span} days` : '-')
       for (const { a, x, v } of rows) say(`${a.name.padEnd(26)} ${word[x.state].padEnd(9)} ${String(x.alerts).padStart(6)} ${String(x.errors).padStart(7)} ${String(x.pulls).padStart(6)}  ${people(v)}`)
+      return
+    }
+
+    case 'income': {
+      const { data } = await connect()
+      const r = incomeReport(data)
+      if (!r) return say('Nothing says what comes in. Connect Stripe in the web app under Accounts.')
+      const cost = costReport(data)
+      const row = (name: string, n: string, text: string) => say(`${name.padEnd(28)} ${n.padStart(12)}/mo  ${text}`.trimEnd())
+      const people = (x: { paying: number; late: number; ending: number; trials: number }) => [`${x.paying} paying`, x.late && `${x.late} late`, x.ending && `${x.ending} leaving`, x.trials && `${x.trials} on trial`].filter(Boolean).join(', ')
+      for (const { app, income } of r.apps) if (income.rows.length) row(app.name, money(income.monthly, cost.currency), `${people(income)}, costs ${money(appMonthly(cost, app.id), cost.currency)}`)
+      for (const x of r.loose) row(x.name, x.income!.monthly.map((m) => money(m.amount, m.currency)).join(' + ') || money(0, cost.currency), `${people(x.income!)}, belongs to no app yet`)
+      row('Subscriptions', money(r.monthly, cost.currency), `all apps cost ${money(cost.monthly, cost.currency)}`)
+      if (r.missing.length) say(`Without ${r.missing.join(', ')}, which have no exchange rate in Settings.`)
+      for (const a of r.accounts) {
+        say(`\n${a.name}`)
+        for (const m of a.months.slice(-6)) say(`  ${m.month}  ${money(m.in, m.currency, true).padStart(12)} in  ${money(leftOf(m), m.currency, true).padStart(12)} left${m === a.thisMonth ? '  so far' : ''}`)
+      }
       return
     }
 

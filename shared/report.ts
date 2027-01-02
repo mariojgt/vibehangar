@@ -2,11 +2,12 @@ import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { IN_REPO, keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, PUBLIC_RISK, sayLeak } from './leaks.ts'
-import { allVisits, wentQuiet, actionsSecrets, actuals, appLive, hostKeys, isPublic, usageShares } from './live.ts'
-import type { App, Cost, Data, Domain, Environment, Leak, Rec, Secret, Service } from './model.ts'
+import { allVisits, wentQuiet, actionsSecrets, actuals, appLive, host, hostKeys, isPublic, type LiveRow, liveRows, usageShares } from './live.ts'
+import type { App, Connection, Cost, Data, Domain, Environment, Leak, LiveIncome, LiveMoney, LiveMonth, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
 import { looksSensitive } from './providers.ts'
+import { mainCurrency } from './stripe.ts'
 
 /** Monthly equivalent in the cost's own currency. One-off payments do not count as running cost. */
 export function perMonth(c: Cost | null | undefined): number {
@@ -294,6 +295,25 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       out.push({ level: gap > 0 ? 'warning' : 'info', title: `${x.service!.name} charged ${money(x.last.total, x.currency)} last month`, detail: `You have ${money(Math.round(perMonth(cost) * 100) / 100, x.currency)} a month saved.`, recordId: x.service!.id, link: 'costs' })
   }
 
+  const earns = incomeReport(d, now)
+  for (const a of earns?.accounts ?? []) {
+    const link = 'accounts'
+    const say = (x: { amount: number; currency: string }) => money(Math.abs(x.amount), x.currency, true)
+    for (const x of a.money.disputes) {
+      if (x.due && x.due < now) continue
+      const soon = x.due !== undefined && x.due - now < 3 * 86400000
+      out.push({ level: soon ? 'critical' : 'warning', title: `A customer wants ${say(x)} back${x.due ? `, answer by ${dayOf(x.due)}` : ''}`, detail: `They asked their bank for it${x.reason ? `, because: ${x.reason}` : ''}. Without an answer in ${a.name}, the bank takes the money.`, link })
+    }
+    if (a.money.payout?.failed) out.push({ level: 'critical', title: `${a.name} could not pay out ${say(a.money.payout)}`, detail: 'Your bank refused it. Check the bank account that is saved there.', link })
+    for (const h of a.money.hooks) {
+      const where = h.off && d.environments.find((e) => e.type === 'production' && host(e.url) === host(h.host))?.appId
+      const mine = active.find((x) => x.id === where)
+      if (mine) out.push({ level: 'warning', title: `${mine.name}: ${a.name} no longer tells it about payments`, detail: `The webhook to ${h.host} is turned off. Somebody did that, or Stripe did because it did not answer. Paid orders may not reach the app.`, appId: mine.id, link })
+    }
+  }
+  for (const { app: a, income: x } of earns?.apps ?? [])
+    if (x.late && a.status !== 'archived') out.push({ level: 'info', title: `${a.name}: ${x.late} ${x.late === 1 ? 'customer is' : 'customers are'} late with paying`, detail: 'Mostly a card that expired. The subscription can end when it stays like that.', appId: a.id, link: `apps/${a.slug}` })
+
   for (const x of forgotten(d, now))
     out.push({ level: 'info', title: `${x.app.name} costs ${money(Math.round(x.monthly * 100) / 100, d.settings.currency)} a month, last worked on ${since(x.worked, now)}`, detail: 'Do you still need it? If not, cancel what only it uses, or archive the app.', appId: x.app.id, link: `apps/${x.app.slug}/services` })
 
@@ -468,6 +488,67 @@ export function datesBetween(d: Data, from: string, to: string, tokens: { name: 
   for (const t of d.tasks) if (t.due && !t.done) add({ date: t.due.slice(0, 10), type: 'task', title: t.title, id: t.id })
   for (const t of tokens) if (t.expiresAt) add({ date: dayOf(t.expiresAt), type: 'access', title: t.name })
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))
+}
+
+/** What an app earns. Everything but the months is about subscriptions, because only those say what comes next. */
+export interface AppIncome extends Omit<LiveIncome, 'monthly'> {
+  /** In the currency of the vault. */
+  monthly: number
+  rows: LiveRow[]
+  /** Accounts that belong to this app alone, so that all they earn is its own. */
+  accounts: EarningAccount[]
+}
+export interface EarningAccount { connection: Rec<Connection>; name: string; money: LiveMoney; currency: string; months: LiveMonth[]; thisMonth?: LiveMonth; last?: LiveMonth; app?: Rec<App> }
+export interface IncomeReport {
+  monthly: number
+  apps: { app: Rec<App>; income: AppIncome }[]
+  /** Products that earn and belong to no app yet. */
+  loose: LiveRow[]
+  accounts: EarningAccount[]
+  /** Currencies without a rate, whose income is not in the numbers. */
+  missing: string[]
+}
+/** Undefined when no account says what comes in. */
+export function incomeReport(d: Data, now = Date.now()): IncomeReport | undefined {
+  const accounts = d.live.flatMap((l): EarningAccount[] => {
+    const connection = d.connections.find((c) => c.id === l.connectionId)
+    if (!connection || !l.money) return []
+    const currency = mainCurrency(l.money) ?? d.settings.currency
+    const months = l.money.months.filter((m) => m.currency === currency && m.month >= (l.money!.since ?? ''))
+    const at = (back: number) => months.find((m) => m.month === monthKey(now, back))
+    return [{ connection, name: connection.name, money: l.money, currency, months, thisMonth: at(0), last: at(1), app: liveRows(d).find((r) => r.connection.id === connection.id && r.id === 'account')?.app }]
+  })
+  if (!accounts.length) return undefined
+  const out: IncomeReport = { monthly: 0, apps: [], loose: [], accounts, missing: [] }
+  const by = new Map<string, AppIncome>()
+  const of = (app: Rec<App>) => by.get(app.id) ?? by.set(app.id, { monthly: 0, paying: 0, late: 0, ending: 0, trials: 0, rows: [], accounts: accounts.filter((a) => a.app?.id === app.id) }).get(app.id)!
+  for (const a of accounts) if (a.app && a.money.months.length) of(a.app)
+  for (const r of liveRows(d)) {
+    if (!r.income || r.ignored) continue
+    let monthly = 0
+    for (const m of r.income.monthly) {
+      const n = convert(m.amount, m.currency, d.settings)
+      if (n === null) out.missing.push(m.currency)
+      else monthly += n
+    }
+    out.monthly += monthly
+    if (!r.app) {
+      out.loose.push(r)
+      continue
+    }
+    const x = of(r.app)
+    x.rows.push(r)
+    x.monthly += monthly
+    for (const k of ['paying', 'late', 'ending', 'trials'] as const) x[k] += r.income[k]
+    if (r.income.more) x.more = true
+  }
+  out.missing = [...new Set(out.missing)].sort()
+  out.apps = d.apps.flatMap((app) => (by.has(app.id) ? { app, income: by.get(app.id)! } : [])).sort((a, b) => b.income.monthly - a.income.monthly)
+  return out
+}
+const monthKey = (now: number, back: number) => {
+  const t = new Date(now)
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - back, 1)).toISOString().slice(0, 7)
 }
 
 export interface MoneyFlow {

@@ -52,14 +52,14 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
     if (!next || next === c.name || (await act((v) => v.commit([{ id, put: { ...rest, name: next } }]), 'Renamed'))) setName(null)
   }
   const paused = l?.projects.filter((p) => p.paused).length
-  const facts = [l?.projects.length && plural(l.projects.length, 'project'), paused && `${paused} paused`, l?.costs.length && `costs of ${plural(l.costs.length, 'month')}`, l?.alerts.length && plural(l.alerts.length, 'security alert')].filter(Boolean)
+  const facts = [l?.projects.length && (l.money ? l.projects.length > 1 && plural(l.projects.length - 1, 'product') : plural(l.projects.length, 'project')), paused && `${paused} paused`, l?.costs.length && `${l.money ? 'payments' : 'costs'} of ${plural(l.costs.length, 'month')}`, l?.alerts.length && plural(l.alerts.length, 'security alert')].filter(Boolean)
   return (
     <section aria-label={c.name} className="flex min-w-0 flex-col rounded-2xl bg-surface shadow-card">
       <div className="flex items-center gap-3.5 px-5 pt-5">
         <ProviderIcon id={c.provider} size={44} />
         {name !== null ? (
           <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), void rename())}><Input aria-label={`Name of ${c.name}`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setName(null)} maxLength={80} autoFocus /><Button type="submit">Save</Button></form>
-        ) : <div className="min-w-0 flex-1"><h2 className="truncate font-display text-[1.2rem] leading-tight font-semibold tracking-[-0.01em]">{c.name}</h2><p className="truncate text-ink2">{[l?.account, l?.plan && `${l.plan} plan`].filter(Boolean).join(', ') || 'Not read yet'}</p></div>}
+        ) : <div className="min-w-0 flex-1"><h2 className="truncate font-display text-[1.2rem] leading-tight font-semibold tracking-[-0.01em]">{c.name}</h2><p className="truncate text-ink2">{[l?.account, l?.plan && `${l.plan} plan`].filter(Boolean).join(', ') || (l?.at ? CONNECTOR_NAME[c.provider] : 'Not read yet')}</p></div>}
         {l?.error ? <Tag tone="bad">Not working</Tag> : program && !l?.at ? <Tag tone="warn">Waiting</Tag> : <Tag tone="good">Connected</Tag>}
       </div>
       <div className="space-y-2 px-5 pt-4 pb-3">

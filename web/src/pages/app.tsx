@@ -13,7 +13,7 @@ import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../.
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
-import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
+import { appMonthly, costReport, daysUntil, incomeReport, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
@@ -31,6 +31,7 @@ import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
+import { Earns } from '../income.tsx'
 import { VisitorsTab } from './visitors.tsx'
 
 const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks', activity: 'Activity' }
@@ -59,6 +60,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
     tasks: d.tasks.filter((t) => t.appId === app.id && !t.done).length,
   }
   const live = appLive(d, app.id)
+  const earns = incomeReport(d)?.apps.find((x) => x.app.id === app.id && x.income.rows.length)?.income
   const site = d.environments.find((e) => e.appId === app.id && e.type === 'production' && e.url)?.url
   return (
     <div className="brand" style={brandVar(appColor(app))}>
@@ -77,7 +79,8 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live.rows.length > 0 && <a href={`#/apps/${app.slug}/releases`} className="mr-2 rounded-lg px-1 py-2 underline-offset-3 hover:underline"><AppState x={live} /></a>}
-          <p className="mr-2 text-right leading-tight"><span className="font-display text-[1.5rem] font-semibold tracking-[-0.02em] tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2"> a month</span></p>
+          {earns && <Earns x={earns} currency={report.currency} />}
+          <p className="mr-2 text-right leading-tight"><span className="font-display text-[1.5rem] font-semibold tracking-[-0.02em] tabular-nums">{money(round(appMonthly(report, app.id)), report.currency)}</span><span className="text-ink2">{earns ? ' costs' : ' a month'}</span></p>
           {site && <LinkButton href={site} icon={ExternalLink}>Open site</LinkButton>}
           {app.repos?.[0] && <LinkButton href={app.repos[0].url} icon={FolderGit2}>Code</LinkButton>}
           <Button icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>

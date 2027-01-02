@@ -240,8 +240,8 @@ export interface Settings {
 
 // ---- accounts at other providers, and what was last read from them
 
-export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'fly' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity'
-export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'fly', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'sentry', 'aws']
+export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'fly' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity' | 'stripe'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'fly', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'stripe', 'sentry', 'aws']
 /** A connected account. Its token is in the secret slot, like the value of a variable. */
 export interface Connection {
   kind: 'connection'
@@ -297,6 +297,34 @@ export interface LiveSearch {
   place?: number
   days: number[]
 }
+/** What one product earns from subscriptions right now. */
+export interface LiveIncome {
+  /** What they bring in each month, before tax and fees. A yearly one counts as a twelfth. */
+  monthly: { currency: string; amount: number }[]
+  /** How many pay, and how many of those are late or end with the time they paid for. */
+  paying: number
+  late: number
+  ending: number
+  trials: number
+  /** Some are billed by use or in steps, which `monthly` does not have. */
+  more?: boolean
+}
+/** What went through an account in one month. What goes out is below zero, so that the parts add up to what was left. */
+export interface LiveMonth { month: string; currency: string; in: number; refunds: number; disputes: number; fees: number; other: number }
+export interface LiveMoney {
+  months: LiveMonth[]
+  /** The first month that is complete. Older payments are still being read. */
+  since?: string
+  /** The newest and the oldest entry that were counted, so that each is counted once. No oldest one means that all are. */
+  newest?: string
+  oldest?: string
+  balance: { currency: string; available: number; pending: number }[]
+  payout?: { at: number; amount: number; currency: string; failed?: boolean }
+  /** Customers who asked their bank for the money back, and what still needs an answer. */
+  disputes: { amount: number; currency: string; due?: number; reason?: string }[]
+  /** Hosts it sends events to, and whether all of that is turned off. The full address may have a secret in it. */
+  hooks: { host: string; off?: boolean }[]
+}
 export interface LiveProject {
   id: string
   name: string
@@ -327,6 +355,7 @@ export interface LiveProject {
   tags?: string[]
   visits?: LiveVisits
   search?: LiveSearch
+  income?: LiveIncome
 }
 export interface LiveEvent {
   type: 'deploy' | 'push' | 'error'
@@ -364,6 +393,7 @@ export interface Live {
   costs: LiveCost[]
   domains: { name: string; expiresOn?: string; autoRenew?: boolean; registrar?: string }[]
   alerts: LiveAlert[]
+  money?: LiveMoney
 }
 
 /** The AI tools of one computer, as their own settings say. A scan of that computer keeps it up to date. */
