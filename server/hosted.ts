@@ -16,6 +16,7 @@ export interface HostedOptions extends Front {
   webDir?: string
   cliFile?: string
   signups: Signups
+  newPerDay?: number
   maxBytes: number
 }
 
@@ -34,9 +35,9 @@ export function createHosted(o: HostedOptions) {
   const db = openRegistry(o.dataDir)
   const folder = (name: string) => join(o.dataDir, 'vaults', name)
   const registry = createRegistry(db, {
-    signups: o.signups,
+    signups: o.signups, newPerDay: o.newPerDay,
     make: (name) => {
-      if (existsSync(folder(name))) throw new HttpError(409, 'That name is taken. Choose another one.')
+      if (existsSync(folder(name))) throw new HttpError(409, 'That username is taken. Choose another one.')
     },
     drop: (name) => {
       if (vault(name)?.initialized()) return false
@@ -82,7 +83,7 @@ export function createHosted(o: HostedOptions) {
 
   function handle(req: Req): Promise<Reply> | Reply {
     const at = inVault(req.path)
-    if (!at) return req.path.startsWith('/api/') ? registry.handle(req) : staticFile(req, req.path, statics, o.cliFile)
+    if (!at) return req.path.startsWith('/api/') ? registry.handle(req) : staticFile(req, req.path === '/login' ? '/' : req.path, statics, o.cliFile)
     if (!at.rest) return { status: 308, headers: { Location: `/v/${at.name}/` } }
     const app = isName(at.name) ? vault(at.name) : undefined
     if (app) return app.handle({ ...req, path: at.rest })

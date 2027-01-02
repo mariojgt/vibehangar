@@ -14,7 +14,7 @@ after(() => ui.stop())
 const signIn = async (p: Page, url: string) => {
   await p.goto(url)
   await p.getByLabel('Master password').fill(PASSWORD)
-  await p.getByRole('button', { name: 'Unlock' }).click()
+  await p.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
   await p.getByRole('heading', { name: 'Welcome' }).waitFor()
 }
 

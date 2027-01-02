@@ -18,7 +18,7 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await p.getByRole('button', { name: 'Continue' }).click()
 
     await p.getByRole('heading', { name: 'Choose your master password' }).waitFor()
-    await p.getByText('not even by email').waitFor()
+    await p.getByText('not even us').waitFor()
     await p.getByLabel('Master password').fill('ana has a long password')
     await p.getByLabel('Repeat password').fill('ana has a long password')
     // What happens to the address can be read before anything is made.
@@ -27,7 +27,7 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await privacy.getByText('There are no cookies, no analytics, no ads and no trackers').waitFor()
     await privacy.close()
     await p.getByLabel('I accept the terms').check()
-    await p.getByRole('button', { name: 'Create vault' }).click()
+    await p.getByRole('button', { name: 'Create account' }).click()
     await p.getByLabel('I saved it somewhere safe').check()
     await p.getByRole('button', { name: 'Open Vibehangar' }).click()
     await p.getByRole('heading', { name: 'Welcome' }).waitFor()
@@ -48,6 +48,10 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     const q = await ui.page()
     await q.goto(`${s.url}/login`)
     await q.getByRole('heading', { name: 'Sign in' }).waitFor()
+    // Somebody who signed up with a username, before this server asked for an email address, types that.
+    await q.getByLabel('Email or username').fill('ben')
+    await q.getByRole('button', { name: 'Continue' }).click()
+    await q.getByText('There is no account with this username.').waitFor()
     await q.getByLabel('Email').fill('Ana@example.com')
     await q.getByRole('button', { name: 'Email me a code' }).click()
     await q.getByText('If ana@example.com has an account here').waitFor()
@@ -61,7 +65,7 @@ test('someone signs up with an email, comes back, and signs in on a second devic
     await q.reload()
     await q.getByRole('button', { name: 'Use another account' }).click()
     await q.getByRole('heading', { name: 'Sign in' }).waitFor()
-    assert.deepEqual(ui.problems, [])
+    assert.deepEqual(ui.problems.filter((x) => !x.includes('404')), [])
   } finally {
     await ui.stop()
     await Promise.all([s.stop(), mail.stop()])

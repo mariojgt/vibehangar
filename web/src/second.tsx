@@ -31,7 +31,7 @@ function On({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, run] = useBusy()
-  const link = useMemo(() => codeLink(secret, accountHere()?.email ?? (BASE.split('/').pop() || location.hostname)), [secret])
+  const link = useMemo(() => codeLink(secret, accountHere()?.login ?? (BASE.split('/').pop() || location.hostname)), [secret])
   const { size, d } = useMemo(() => qrPath(link), [link])
   const save = async () => {
     setError('')

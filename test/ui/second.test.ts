@@ -16,7 +16,7 @@ const signIn = async (p: Page, url: string, code?: string) => {
   await p.goto(url)
   await p.getByLabel('Master password').fill(PASSWORD)
   if (code) await p.getByLabel('Code from your authenticator app').fill(code)
-  await p.getByRole('button', { name: 'Unlock' }).click()
+  await p.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
 }
 
 test('a code from the phone: turned on in the settings, asked for in a new browser only, and turned off again', async () => {
@@ -55,7 +55,7 @@ test('a code from the phone: turned on in the settings, asked for in a new brows
   await signIn(other, s.url, '123 456')
   await other.getByText('The password or the code is not right.').waitFor()
   await other.getByLabel('Code from your authenticator app').fill(now(secret))
-  await other.getByRole('button', { name: 'Unlock' }).click()
+  await other.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
   await other.getByRole('heading', { name: 'Welcome' }).waitFor()
   await open(other, '/security')
   await other.getByText('Not enough to get in.').waitFor()
@@ -70,7 +70,7 @@ test('a code from the phone: turned on in the settings, asked for in a new brows
   await other.getByText('Enter the code from your authenticator app too.').waitFor()
   await again()
   await other.getByLabel('Code from your authenticator app').fill(now(secret))
-  await other.getByRole('button', { name: 'Unlock' }).click()
+  await other.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
   await other.getByRole('heading', { name: 'Welcome' }).waitFor()
 
   // The phone is gone.

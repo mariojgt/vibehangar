@@ -362,7 +362,7 @@ function Passkeys() {
   const add = async () => {
     setError('')
     try {
-      await makePasskey(getVault(), password, name.trim(), accountHere()?.email ?? (BASE.split('/').pop() || 'My vault'), list?.map((p) => p.id) ?? [])
+      await makePasskey(getVault(), password, name.trim(), accountHere()?.login ?? (BASE.split('/').pop() || 'My vault'), list?.map((p) => p.id) ?? [])
       close()
       toast('Passkey added. Next time you can unlock with it.')
       reload()

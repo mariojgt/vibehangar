@@ -9,7 +9,8 @@ export const TERMS_VERSION = '2027-01-02'
 const PRIVACY_VERSION = '2027-01-02'
 
 const REPO = 'https://github.com/mariojgt/vibehangar'
-const CONTACT = `Write to us [on GitHub](${REPO}/issues). Issues are public, so leave out anything private. For something confidential, or a security problem, send a [private report](${REPO}/security/advisories/new).`
+const EMAIL = 'thedevreal@thedevrealm.com'
+const CONTACT = `Write to [${EMAIL}](mailto:${EMAIL}). Never send a password, a recovery key or an API key. For a security problem you can also send a [private report](${REPO}/security/advisories/new) on GitHub.`
 
 export interface LegalDoc {
   title: string
@@ -26,14 +27,14 @@ export const TERMS: LegalDoc = {
   sections: [
     ['Who these terms are between', [
       `These terms are between you and whoever runs the server you use. For vibehangar.com that is the maintainer of the [Vibehangar project](${REPO}), called “we” here. On your own server nobody else is involved, and the [MIT license](${REPO}/blob/main/LICENSE) covers the code.`,
-      'You accept these terms when you create a vault. If you do that for a company, you need its permission. To use vibehangar.com you must be at least 16, and old enough to agree to a contract where you live.',
+      'You accept these terms when you create an account or a vault. If you do that for a company, you need its permission. To use vibehangar.com you must be at least 16, and old enough to agree to a contract where you live.',
     ]],
     ['What is encrypted', [
       'Your keys, variables, files, app names, folders, domains, costs, notes and tasks are encrypted on your own device before they are saved. The database only holds the encrypted version (AES-256-GCM). Your master password and recovery key are never sent to us, so we cannot read your keys, and we cannot get them back for you.',
-      'Some details are not encrypted, because the server needs them: the name of the vault, the names of your AI tokens and passkeys, which AI tool used them, your email address if you signed up with one, how many items there are and how big they are, the dates in the activity log, when you accepted these terms, and for a short time a scrambled form of the network address of a device that entered a wrong password.',
+      'Some details are not encrypted, because the server needs them: your username, the names of your AI tokens and passkeys, which AI tool used them, how many items there are and how big they are, the dates in the activity log, when you accepted these terms, and for a short time a scrambled form of the network address of a device that entered a wrong password.',
     ]],
     ['What you are responsible for', [[
-      '**Your password and recovery key.** If you lose both, nobody can open the vault.',
+      '**Your password and recovery key.** If you lose both, nobody can open the vault. We cannot reset them.',
       '**Your backups.** Keep your own copy of anything you cannot replace, such as the signing key of a phone app.',
       '**Who you let in.** An AI tool or person with access can read, change, share or delete what you allow them to.',
       '**Your devices.** A `.env` file written to your disk is a normal file that anyone with access to the computer can read.',
@@ -60,7 +61,7 @@ export const TERMS: LegalDoc = {
       'You use Vibehangar at your own risk. As far as the law allows, we are not liable for any loss or damage that comes from using it or not being able to use it. That includes lost, leaked or misused keys, lost data, downtime, charges from other services and lost income.',
       'This does not limit any liability that the law does not allow us to limit. If you are a consumer, you keep the rights that the law of your country gives you.',
     ]],
-    ['If something goes wrong', ['If we find out that someone got to stored data who should not have, we will tell the people affected as soon as we reasonably can: on the website, and by email where we have an address.']],
+    ['If something goes wrong', ['If we find out that someone got to stored data who should not have, we will tell the people affected as soon as we reasonably can, on the website.']],
     ['Other names', ['The names and logos of other companies belong to them. Vibehangar is not connected to or approved by them.']],
     ['Changes to these terms', ['When these terms change in a way that matters, the app shows you and asks you to accept them again. If you do not agree, download a backup and delete your vault. If one part of these terms turns out not to be valid, the rest still is.']],
     ['Contact', [CONTACT]],
@@ -78,25 +79,25 @@ export const PRIVACY: LegalDoc = {
     ]],
     ['What we store, and why', [[
       '**Your vault, encrypted.** We store it for you and send it back. We cannot read it.',
-      '**Your email address, if you signed up with one.** We use it to send you sign-in codes, to find your vault, and to tell you about something serious. Never for advertising.',
-      '**What the server has to know to work:** the name of your vault, the names of your AI tokens and which tool used them, the names and last use of your passkeys, how many items there are, how big they are, and when they were read or changed, and what kind of browser signed in, such as “Chrome on Mac”. You can see this log under Activity. If you ask for a code from your phone at sign-in, also the secret that makes the codes.',
+      '**Your username.** You sign in with it, and it is part of the address of your vault. Others can find out that it is taken, so choose nothing private. We do not ask for your name or your email address.',
+      '**What the server has to know to work:** the names of your AI tokens and which tool used them, the names and last use of your passkeys, how many items there are, how big they are, and when they were read or changed, and what kind of browser signed in, such as “Chrome on Mac”. You can see this log under Activity. If you ask for a code from your phone at sign-in, also the secret that makes the codes.',
       '**That you accepted the terms,** which version, and when.',
-      '**A scrambled form of your network address,** after a wrong password, a request for a code, or a new vault. It slows down people who guess passwords or flood the service. After a request for a code it counts for a day, together with a scrambled form of the email address that was typed in, and otherwise for an hour. It is deleted after that, at the latest when the vault or the sign-in page is next used.',
-    ], 'For those who need the legal terms: we store your vault, your email address and the log because we cannot provide the service without them (a contract), and the network address because keeping the service safe is a legitimate interest.']],
-    ['What your browser remembers', ['Your choice of light or dark, how you sort your apps, after how many minutes the vault locks and, if you signed in with an email address, that address and where your vault is. If you use a passkey, also which one it is, and if you gave a code from your phone, a random value that stands for it for 30 days. And, encrypted, when your newest items were saved, so that the page notices when a server sends an old copy. These stay in your browser until you clear them, and are not used to follow you. The decrypted vault is never saved there. It is gone when you lock or close the page.']],
+      '**A scrambled form of your network address,** after a wrong password or a new account. It slows down people who guess passwords or flood the service. It counts for an hour, and is deleted after that, at the latest when the vault or the sign-in page is next used.',
+    ], 'For those who need the legal terms: we store your vault, your username and the log because we cannot provide the service without them (a contract), and the network address because keeping the service safe is a legitimate interest.']],
+    ['What your browser remembers', ['Your choice of light or dark, how you sort your apps, after how many minutes the vault locks and your username with the address of your vault. If you use a passkey, also which one it is, and if you gave a code from your phone, a random value that stands for it for 30 days. And, encrypted, when your newest items were saved, so that the page notices when a server sends an old copy. These stay in your browser until you clear them, and are not used to follow you. The decrypted vault is never saved there. It is gone when you lock or close the page.']],
     ['Who helps us run it', [[
       '**Cloudflare** runs the servers and stores the data. It sees the network address of your device and which pages are opened, as every host does. See its [privacy policy](https://www.cloudflare.com/privacypolicy/) and [data agreement](https://www.cloudflare.com/cloudflare-customer-dpa/).',
-      '**Resend** delivers our emails, if you signed up with an email address. It sees that address and the code. See its [privacy policy](https://resend.com/legal/privacy-policy) and [data agreement](https://resend.com/legal/dpa).',
+      '**Our email provider,** if you write to us. It sees your address and your message.',
       '**GitHub,** if you write to us there.',
-    ], 'Cloudflare and Resend are companies in the United States and may handle data in other countries. Their data agreements contain the standard contractual clauses that European law asks for. We do not sell your data or share it with anyone else, unless the law forces us to. Then we can only hand over what is listed here, and your vault only in its encrypted form.']],
+    ], 'Cloudflare is a company in the United States and may handle data in other countries. Its data agreement contains the standard contractual clauses that European law asks for. We do not sell your data or share it with anyone else, unless the law forces us to. Then we can only hand over what is listed here, and your vault only in its encrypted form.']],
     ['Services and AI tools you connect', ['When you connect GitHub, Vercel, Netlify, AWS or Sentry, your browser or your computer talks to them directly. We are not in between. The same goes for looking up when a domain ends: the registry of that domain sees its name and your IP address. And when you test your keys, each one goes to the company that made it. What an AI tool reads from your vault usually goes to the company behind that tool. Their own privacy policies apply, and you can turn off the access at any time.']],
-    ['How long we keep it', ['Until you delete your vault, under Settings. Your email address and the log go with it, at once. Cloudflare can bring back an earlier state of a database for up to 30 days, so an encrypted copy can exist for that long.']],
+    ['How long we keep it', ['Until you delete your vault, under Settings. Your username and the log go with it, at once. Cloudflare can bring back an earlier state of a database for up to 30 days, so an encrypted copy can exist for that long.']],
     ['Your rights', [
       'You can see, correct, download and delete your data yourself in the app, at any time. You can also ask us what we have about you, ask us to delete it, or object to how we use it.',
       'If you are in the European Union, the United Kingdom, Brazil or another place with a data protection authority, you can also complain there.',
     ]],
     ['Children', ['vibehangar.com is not meant for anyone under 16.']],
-    ['If something goes wrong', ['If we find out that someone got to your data who should not have, we will tell you as soon as we reasonably can: on this website, and by email if we have your address.']],
+    ['If something goes wrong', ['If we find out that someone got to your data who should not have, we will tell you as soon as we reasonably can, on this website. Without your email address we cannot write to you.']],
     ['Changes to this page', ['We update this page when something changes, and change the date below. If it matters to you, the app tells you too.']],
     ['Contact', [CONTACT]],
   ],

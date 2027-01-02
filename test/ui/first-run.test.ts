@@ -85,7 +85,7 @@ test('first run, forgotten password, and moving to another server with a backup'
     assert.equal(await p.locator('input[type=file]').inputValue(), '')
     await p.getByLabel('I accept the terms').check()
     await choose()
-    await p.getByRole('heading', { name: /^Unlock / }).waitFor()
+    await p.getByRole('heading', { name: /^(Unlock|Sign in as) / }).waitFor()
     await p.getByLabel('Master password').fill('first password here')
     await p.keyboard.press('Enter')
     await p.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor()

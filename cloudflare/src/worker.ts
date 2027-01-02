@@ -16,6 +16,7 @@ interface Env {
   VAULTS: DurableObjectNamespace<VaultObject>
   REGISTRY: DurableObjectNamespace<RegistryObject>
   SIGNUPS: string
+  NEW_PER_DAY?: string
   MAX_VAULT_MB: string
   /** A secret, for making invitations. Without it nobody can. */
   ADMIN_KEY?: string
@@ -189,10 +190,10 @@ export class VaultObject extends DurableObject<Env> {
 
 export class RegistryObject extends DurableObject<Env> {
   private registry = createRegistry(new CloudDb(this.ctx.storage), {
-    signups: signups(this.env),
+    signups: signups(this.env), newPerDay: Number(this.env.NEW_PER_DAY) || undefined,
     adminKey: this.env.ADMIN_KEY, mail: mailer(this.env), mailsPerDay: Number(this.env.MAILS_PER_DAY) || 95, later: (work) => this.ctx.waitUntil(work),
     make: async (name, setupCode) => {
-      if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That name is taken. Choose another one.')
+      if (!(await this.env.VAULTS.getByName(name).make(name, setupCode))) throw new HttpError(409, 'That username is taken. Choose another one.')
       if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY)
     },
     drop: (name) => this.env.VAULTS.getByName(name).drop(),

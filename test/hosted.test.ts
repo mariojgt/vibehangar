@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
+import { FileDb } from '../server/file-db.ts'
 import { createHosted, createInvite } from '../server/hosted.ts'
-import type { Signups } from '../server/registry.ts'
+import { createRegistry, type Signups } from '../server/registry.ts'
 import type { Status } from '../shared/api.ts'
 import { Api } from '../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock } from '../shared/auth.ts'
@@ -88,7 +89,7 @@ test('names, invitations and limits', async () => {
   try {
     await assert.rejects(h.create('ana'), /invitation is not valid/)
     const code = createInvite(h.dataDir, 1)
-    for (const bad of ['a', 'Ana!', '../etc', '-ana', 'admin', 'x'.repeat(31)]) await assert.rejects(h.create(bad, code), /Choose a name/)
+    for (const bad of ['a', 'Ana!', '../etc', '-ana', 'admin', 'x'.repeat(31)]) await assert.rejects(h.create(bad, code), /Choose a username/)
     await h.create('ana', code)
     await assert.rejects(h.create('ben', code), /invitation is not valid/, 'an invitation is used up')
     await assert.rejects(h.create('ana', createInvite(h.dataDir, 1)), /taken/)
@@ -107,7 +108,7 @@ test('names, invitations and limits', async () => {
   await closed.stop()
   const busy = await startHosted('open')
   for (const n of ['a11', 'a22', 'a33', 'a44', 'a55']) await busy.create(n)
-  await assert.rejects(busy.create('a66'), /Too many new vaults/)
+  await assert.rejects(busy.create('a66'), /Too many new accounts/)
   await busy.stop()
 })
 
@@ -156,5 +157,18 @@ test('a private Vibehangar has no way to delete the vault, and opens one made by
   await v.create(app('Shop'))
   assert.equal((await up.db.all<{ live: number }>('SELECT live FROM records'))[0]!.live, 0)
   await up.stop()
+  rmSync(dataDir, { recursive: true, force: true })
+})
+
+test('with open sign-ups, everybody together can only make so many accounts in a day', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-day-'))
+  const db = new FileDb(join(dataDir, 'hosted.db'))
+  const r = createRegistry(db, { signups: 'open', newPerDay: 3, drop: () => true })
+  const make = async (name: string, ip: string) => (await r.handle({ method: 'POST', path: '/api/vaults', query: new URLSearchParams(), ip, header: (h) => (h === 'content-type' ? 'application/json' : undefined), body: () => Promise.resolve(utf8(JSON.stringify({ name }))) })).status
+  for (const [i, name] of ['ana', 'ben', 'cleo'].entries()) assert.equal(await make(name, `10.${i}.0.1`), 200)
+  assert.equal(await make('dora', '10.9.0.1'), 429)
+  db.run('UPDATE vaults SET created_at = created_at - 86500000 WHERE name = ?', 'ana')
+  assert.equal(await make('dora', '10.9.0.1'), 200)
+  db.close()
   rmSync(dataDir, { recursive: true, force: true })
 })

@@ -110,7 +110,9 @@ It does not find everything. Files larger than 400 KB, tests and packages are no
 
 ## Several vaults on one server
 
-The live version on Cloudflare has accounts. The server then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).
+People sign in with a username and their master password. A username is no secret: others can find out that it is taken and try passwords for it. After five wrong ones they have to wait, easy passwords are refused from the start, and a code from your phone stops even the right password. The sign-in needs no email address, so nobody can reset a password by email either.
+
+A server on Cloudflare can ask for an email address instead. It then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).
 
 With `HOSTED=1` each vault has its own database file, keys, sessions, tokens and failed-password limit. A session or token from one vault is refused by every other. Invitations are stored hashed. See [Hosting](HOSTING.md) for what the operator can see.
 
