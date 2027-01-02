@@ -131,13 +131,20 @@ export interface WriteOptions {
   tool?: { folder?: string }
 }
 
-/** Writes a secret to disk, readable only by this user. Refuses to overwrite, or to write where git would commit it. */
-export function writeSecretFile(path: string, content: string | Uint8Array, { overwrite, tool }: WriteOptions = {}): void {
+/** Where a secret may be written. Refuses to overwrite, or to write where git would commit it. */
+export function checkWrite(path: string, { overwrite, tool }: WriteOptions = {}): string {
   const target = real(path)
   if (existsSync(target) && !overwrite) throw new Error(`${path} already exists. Pass overwrite to replace it.`)
   if (existsSync(target) && !statSync(target).isFile()) throw new Error(`${path} is not a file.`)
   if (tool) checkForTools(target, tool.folder)
   if (wouldBeCommitted(target)) throw new Error(`Git would commit ${path}. Add it to .gitignore first, then try again.`)
+  return target
+}
+
+/** Writes a secret to disk, readable only by this user. */
+export function writeSecretFile(path: string, content: string | Uint8Array, options: WriteOptions = {}): void {
+  const { overwrite } = options
+  const target = checkWrite(path, options)
   mkdirSync(dirname(target), { recursive: true })
   if (!overwrite && !writeNew(target, content)) throw new Error(`${path} already exists. Pass overwrite to replace it.`)
   if (overwrite) writePrivate(target, content)

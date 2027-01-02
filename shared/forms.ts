@@ -34,7 +34,7 @@ export function changedFields(before: Fields, after: Fields, now: Fields, accept
   const fields: Fields = {}
   const clash: string[] = []
   for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (['id', 'rev', 'updatedAt', 'hasSecret', 'kind'].includes(k) || same(before[k], after[k])) continue
+    if (['id', 'rev', 'updatedAt', 'hasSecret', 'kind', 'fp', 'was'].includes(k) || same(before[k], after[k])) continue
     const [a, b, c] = [words(before[k]), words(after[k]), words(now[k])]
     if (a && b && c && Array.isArray(before[k] ?? after[k])) {
       // A list of names, such as the apps that use a service: what was added and removed here, on the list as it is now.

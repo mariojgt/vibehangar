@@ -36,7 +36,7 @@ flowchart TD
 - The record id and slot are part of the authentication, so the server cannot swap one value for another record's value. Tokens of connected accounts have a slot of their own, so nobody can dress up a variable as an account to have it sent somewhere.
 - The password, recovery key, each passkey and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
 - **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, all passkeys, the old recovery key and all other sign-ins open nothing.
-- A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check. If it may edit, it can still rename and move variables, and everything it does is in the log and the history.
+- A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check. If it may edit, it can still rename and move variables, and everything it does is in the log and the history. Before it writes over a `.env` file with a value that is saved nowhere, the whole old file is saved in the app, so a wrong folder costs nothing.
 - The client refuses password settings below a safe minimum, so a hostile server cannot ask for an easy-to-guess sign-in value.
 
 ## Passkeys

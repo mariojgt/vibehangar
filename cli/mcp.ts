@@ -23,8 +23,9 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { checkFolderForTools, checkReadForTools, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkFolderForTools, checkReadForTools, checkWrite, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
+import { keepReplaced } from './keep.ts'
 import { scanProject } from './scan.ts'
 import { LEAK_TEXT, leaksOf, sayLeak, sayUnseen } from '../shared/leaks.ts'
 import { allNeeds, appNeeds, type Need } from '../shared/needs.ts'
@@ -436,18 +437,28 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
     // What is only in that file would be gone for good.
     const text = (overwrite || update) && existsSync(target) ? (checkWriteForTools(target, folderOf(a)), readFileSync(target, 'utf8')) : ''
+    const tool = { folder: folderOf(a) }
+    const keep = async (next: Map<string, string>) => {
+      checkWrite(target, { overwrite: true, tool })
+      const kept = await keepReplaced(v, a, e, target, text, next)
+      if (kept && !kept.saved) throw new Error(`${target} has a value for ${kept.keys.join(', ')} that is not saved in Vibehangar, and this token may not save it. Nothing was changed.`)
+      return kept && `The old file had a value for ${kept.keys.join(', ')} that was not saved anywhere, so it is now among the files of ${a.name}.`
+    }
     if (update && text) {
-      const r = updateDotenv(text, await readVariables(v, e.id))
-      if (r.changed.length || r.added.length) writeSecretFile(target, r.text, { overwrite: true, tool: { folder: folderOf(a) } })
-      return clean({ updated: target, changed: r.changed, added: r.added, onlyInFile: r.kept.length ? r.kept : undefined })
+      const values = await readVariables(v, e.id)
+      const r = updateDotenv(text, values)
+      const keptOldFile = r.changed.length ? await keep(new Map(values.filter((x) => x.value).map((x) => [x.key, x.value]))) : undefined
+      if (r.changed.length || r.added.length) writeSecretFile(target, r.text, { overwrite: true, tool })
+      return clean({ updated: target, changed: r.changed, added: r.added, onlyInFile: r.kept.length ? r.kept : undefined, keptOldFile })
     }
     const there = parseDotenv(text).filter((x) => x.value)
     const lost = onlyInFile(text, keys)
     if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Pass update instead of overwrite to keep ${lost.length === 1 ? 'it' : 'them'}, or save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first.`)
     const saved = new Map((await readVariables(v, e.id)).map((x) => [x.key, x.value]))
-    writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: folderOf(a) } })
     const other = there.filter((x) => saved.get(x.key) !== x.value).map((x) => x.key)
-    return clean({ wrote: target, keys, replacedOtherValues: other.length ? other : undefined })
+    const keptOldFile = other.length ? await keep(saved) : undefined
+    writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool })
+    return clean({ wrote: target, keys, replacedOtherValues: other.length ? other : undefined, keptOldFile })
   })
 
   tool('set_variables', { title: 'Save variables' }, 'Stores variables you already have as text. For values in a file use import_env_file, and for a new random value use generate_secret, so that secrets stay out of the conversation.', {

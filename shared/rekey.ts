@@ -46,6 +46,8 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     // The fingerprint that tells equal values apart is made with the secret key too.
     const fp = meta && /"fp":"[\w-]{16}"/.exec(meta)
     if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
+    // Those of earlier values cannot be made again without the values, and the old ones fit nothing any more.
+    if (meta) meta = meta.replace(/,"was":\[[^\]]*\]/, '')
     return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), secret === null ? r.secret : await again(to.secret, secret, lock)]
   }
 

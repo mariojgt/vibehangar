@@ -11,6 +11,8 @@ import { scanProject } from '../cli/scan.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Scopes } from '../shared/api.ts'
 import type { Secret } from '../shared/model.ts'
+import { newId } from '../shared/crypto.ts'
+import { setVariables } from '../shared/ops.ts'
 import { findIssues } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
@@ -218,6 +220,30 @@ test('writing a .env file never throws away a key that is only on disk', async (
     const kept = JSON.parse((await use.call('write_env_file', { app: 'keeper', environment: 'local', update: true })).text)
     assert.deepEqual([kept.changed, kept.added, kept.onlyInFile], [['B'], [], ['ONLY_HERE', 'EMPTY']])
     assert.equal(readFileSync(file, 'utf8'), 'A=1\nB=2\nONLY_HERE=3\nEMPTY=\n')
+    // The value that only the file had is in the app now.
+    assert.match(kept.keptOldFile, /value for B that was not saved anywhere, so it is now among the files of keeper/)
+    await owner.sync()
+    const app = owner.data.apps.find((a) => a.slug === 'keeper')!
+    const files = () => owner.data.files.filter((f) => f.appId === app.id)
+    assert.deepEqual(files().map((f) => f.name), ['.env'])
+    assert.equal(Buffer.from(await owner.downloadFile(files()[0]!.id)).toString(), 'A=1\nB=changed-here\nONLY_HERE=3\nEMPTY=\n')
+    // One that was in the vault before needs no copy, and a file that Git would commit is refused before anything is saved.
+    const envId = owner.data.environments.find((e) => e.appId === app.id)!
+    for (const value of ['the-first-long-value', 'the-second-long-value']) await setVariables(owner, envId, [{ key: 'B', value }], { newId })
+    writeFileSync(file, 'A=1\nB=the-first-long-value\n')
+    assert.equal(JSON.parse((await use.call('write_env_file', { app: 'keeper', environment: 'local', update: true })).text).keptOldFile, undefined)
+    assert.match(readFileSync(file, 'utf8'), /B=the-second-long-value/)
+    writeFileSync(file, 'A=1\nB=made-by-hand-here\n')
+    const reader = await client({ write: false, secrets: 'use' })
+    const no = await reader.call('write_env_file', { app: 'keeper', environment: 'local', update: true })
+    assert.match(no.text, /a value for B that is not saved in Vibehangar, and this token may not save it\. Nothing was changed/)
+    assert.equal(readFileSync(file, 'utf8'), 'A=1\nB=made-by-hand-here\n')
+    execFileSync('git', ['init', '-q', here])
+    assert.match((await write()).text, /Git would commit/)
+    rmSync(join(here, '.git'), { recursive: true })
+    await owner.sync()
+    assert.equal(files().length, 1)
+    await setVariables(owner, envId, [{ key: 'B', value: '2' }], { newId })
     // Without it the file is replaced, and the tool hears which values were different.
     writeFileSync(file, 'A=1\nB=changed-here\n')
     const done = JSON.parse((await write()).text)

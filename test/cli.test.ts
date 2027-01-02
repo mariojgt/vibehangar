@@ -116,6 +116,7 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   assert.equal(updated.code, 0, updated.err)
   assert.match(updated.out, /changed +STRIPE_SECRET_KEY\n/)
   assert.match(updated.out, /only here +ONLY_HERE/)
+  assert.match(updated.out, /a value for STRIPE_SECRET_KEY that was not saved anywhere, so it is now among the files of Shop/i)
   assert.ok(!updated.out.includes(STRIPE))
   assert.ok(readFileSync(file, 'utf8').startsWith(`# Mine\nONLY_HERE=3\nexport STRIPE_SECRET_KEY=${STRIPE}2  # from the dashboard\n`))
   assert.equal(statSync(file).mode & 0o777, 0o600)
@@ -226,4 +227,24 @@ test('the server and the command line report the version of the package', async 
   const { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8')) as { version: string }
   assert.equal((await cli(['--version'], {})).out.trim(), version)
   assert.equal(((await (await fetch(`${s.url}/api/status`)).json()) as { version: string }).version, version)
+})
+
+test('a value that only a .env file had is kept when the file is written over, also by a server that may only read', async () => {
+  const reader = await signIn('reads', { write: false, secrets: 'use' })
+  const file = join(project.dir, '.env.kept')
+  assert.equal((await run('env', 'pull', 'shop', 'production', '-o', file)).code, 0)
+  const good = readFileSync(file, 'utf8')
+  const key = /^(\w+)=\S/m.exec(good)![1]!
+  const old = good.replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=put-here-by-hand`)
+  writeFileSync(file, old)
+  const r = await reader.run('env', 'pull', 'shop', 'production', '-o', file, '--overwrite')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, new RegExp(`old value of ${key} is not saved anywhere, because this token may not change things`))
+  writeFileSync(file, old)
+  assert.match((await run('env', 'pull', 'shop', 'production', '-o', file, '--overwrite')).out, /now among the files of Shop/i)
+  assert.equal(readFileSync(file, 'utf8'), good)
+  await owner.sync()
+  const saved = owner.data.files.find((f) => f.name === '.env.kept')!
+  assert.match(saved.purpose!, /^Old values of production, replaced on \d/)
+  assert.equal(Buffer.from(await owner.downloadFile(saved.id)).toString(), old)
 })

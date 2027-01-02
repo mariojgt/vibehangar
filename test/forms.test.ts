@@ -98,3 +98,21 @@ test('an empty variable is known to be empty, and gets or loses a value like any
   await other.sync()
   assert.equal(variables(other.data, env.id)[0]!.hasSecret, false)
 })
+
+test('a variable remembers which values it had, without saving them anywhere else', async () => {
+  const appId = await form.create({ kind: 'app', name: 'W', slug: 'w', status: 'live' })
+  const env = form.get<Environment>(await form.create({ kind: 'environment', appId, name: 'production', type: 'production' }))!
+  const now = () => variables(form.data, env.id)[0]!
+  const value = (n: number) => `a value with the number ${n}`
+  for (let n = 0; n < 13; n++) await setVariables(form, env, [{ key: 'K', value: value(n) }], { newId })
+  // A note, and a form that was opened before, leave the list alone.
+  await form.patch<Secret>(now().id, { note: 'Hello', was: [] })
+  const has = (n: number) => form.hasValue(value(n), now().id)
+  assert.deepEqual([now().was!.length, await has(12), await has(11), await has(3), await has(1), await has(99)], [10, true, true, true, false, false])
+  assert.ok(now().was!.every((x) => /^[\w-]{16}$/.test(x)))
+  assert.equal(await form.hasValue('short', now().id), false)
+  await setVariables(form, env, [{ key: 'K', value: '3000' }], { newId })
+  await setVariables(form, env, [{ key: 'K', value: '' }], { newId })
+  await setVariables(form, env, [{ key: 'K', value: value(20) }], { newId })
+  assert.deepEqual([now().was!.length, now().was![0], await form.hasValue('short', now().id), await has(12)], [10, '', true, true])
+})

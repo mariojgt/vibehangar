@@ -165,7 +165,10 @@ export interface Secret {
   serviceId?: string
   note?: string
   order: number
+  /** Tells equal values apart without showing them. It is made with the key that encrypts the values. */
   fp?: string
+  /** The same of the values it had before, so that an old one in a file on a computer is recognised. */
+  was?: string[]
   changedAt: number
   /** The last day it works. Read from the value when that says so, otherwise typed. */
   expiresOn?: string
