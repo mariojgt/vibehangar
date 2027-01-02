@@ -6,13 +6,12 @@ import { hostname } from 'node:os'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { Api, ApiError } from '../shared/api.ts'
-import { ask, askingHash, checkCode, type Handed } from '../shared/handoff.ts'
+import { ask, askingHash, checkCode, LIVE, type Handed } from '../shared/handoff.ts'
 import { isNewer } from '../shared/text.ts'
 import { Vault } from '../shared/vault.ts'
 import { lastAddress, type Config } from './config.ts'
 
 /** Where somebody without a server of their own has the vault. */
-const LIVE = 'https://vibehangar.com'
 export const MINUTES = 10
 const isLocal = (host: string) => ['localhost', '127.0.0.1', '[::1]'].includes(host)
 

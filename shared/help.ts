@@ -20,7 +20,7 @@ export const HELP: LegalDoc = {
   sections: [
     ['Get your projects in', [
       'Open **Apps** and choose **Scan a folder**. Pick the folder that holds your projects. It finds each one with its `.env` files, services, domains and signing keys, and saves only what you tick. Your files are read in the browser and stay on your computer.',
-      'The command line does the same, and can also see keys in old versions of files that Git still has: `vibehangar scan ~/code`, and `--save` to keep the result. **Connect AI** shows how to get it.',
+      'The command line does the same, and can also see keys in old versions of files that Git still has: `vibehangar scan ~/code`, and `--save` to keep the result. **Connect AI** shows how to get it, and `npm install -g vibehangar` gives you the short command.',
       'It also finds the scripts in your pages, such as Google Analytics, Tag Manager, Microsoft Clarity, Hotjar and pixels. Search for an id like `G-…` to see which app uses it.',
     ]],
     ['Give your apps their own icon', [

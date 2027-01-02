@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { createToken } from '../../../shared/auth.ts'
 import { CLIENTS, shortName, type AiClient } from '../../../shared/clients.ts'
-import { checkCode, seal, type Asking } from '../../../shared/handoff.ts'
+import { checkCode, seal, setUpCommand, type Asking } from '../../../shared/handoff.ts'
 import { AiCard } from '../ai.tsx'
 import { AiIcon } from '../icons.tsx'
 import { useLoad } from '../log.tsx'
@@ -22,6 +22,7 @@ const SECRETS: Record<SecretsScope, { label: string; short: string; text: string
 }
 
 const signIn = `${CLI} login ${SITE}`
+const setUp = () => setUpCommand(SITE, `${getProgram()} && ${signIn}`)
 /** For a computer without a browser. */
 const withToken = () => `${CLI} login ${ADDRESS} --token`
 
@@ -29,10 +30,9 @@ const withToken = () => `${CLI} login ${ADDRESS} --token`
 const setupPrompt = () => `Set up Vibehangar for yourself. It is my private record of my apps, .env keys, services and costs, and it gives you MCP tools for them.
 
 1. Check that Node 22 or newer is installed.
-2. Run: ${getProgram()}
-3. Run: ${signIn} --browser
+2. Run: ${setUp().replace(/^npx/, 'npx -y')} --browser
    It opens my browser, where I sign in, choose my AI tools and agree. It waits for me for up to 10 minutes, so do not stop it early. Show me the code that it prints.
-4. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.
+3. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.
 
 Never ask me for a password or a token, and never read ~/.vibehangar/config.json.`
 
@@ -145,7 +145,7 @@ function SetUp({ again, onMade }: { again: boolean; onMade: (token: string) => v
           <div className="mt-3 max-w-[78ch]">{by === 'me' ? (
             <>
               <p className="mb-2 text-ink2">Paste this into a terminal. Your browser opens, and you choose which AI tools on this computer to connect and what they may do. It needs Node 22 or newer.</p>
-              <CodeBlock wrap code={`${getProgram()} && ${signIn}`} label="Copy the command" />
+              <CodeBlock wrap code={setUp()} label="Copy the command" />
             </>
           ) : (
             <>
@@ -315,7 +315,7 @@ export function ConnectPage({ cli }: { cli?: boolean }) {
       <Page title="Use the command line" sub="A small program on your computer finds your projects and fills in their keys. It decrypts there, so the server still only sees encrypted data.">
         <Card title="Set it up">
           <ol>
-            <Step n={1} title="Get the program and sign in"><p className="mb-2 max-w-[75ch] text-ink2">Paste this into a terminal. Your browser opens, and you agree there. It needs Node 22 or newer.</p><CodeBlock wrap code={`${getProgram()} && ${signIn}`} /><ByToken onMade={made} /></Step>
+            <Step n={1} title="Get the program and sign in"><p className="mb-2 max-w-[75ch] text-ink2">Paste this into a terminal. Your browser opens, and you agree there. It needs Node 22 or newer.</p><CodeBlock wrap code={setUp()} /><ByToken onMade={made} /></Step>
             <Step n={2} title="Bring in your apps"><p className="mb-2 max-w-[75ch] text-ink2">The first command only looks, the second one saves. Put your own projects folder in place of ~/code.</p><CodeBlock wrap code={`${CLI} scan ~/code\n${CLI} scan ~/code --save`} /></Step>
           </ol>
         </Card>
