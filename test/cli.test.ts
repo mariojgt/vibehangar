@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import type { Scopes } from '../shared/api.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import type { Vault } from '../shared/vault.ts'
+import { lastAddress } from '../cli/config.ts'
 import { cli, fakeProject, startServer, STRIPE } from './helpers.ts'
 
 let s: Awaited<ReturnType<typeof startServer>>
@@ -265,4 +266,23 @@ test('a value that only a .env file had is kept when the file is written over, a
   const saved = owner.data.files.find((f) => f.name === '.env.kept')!
   assert.match(saved.purpose!, /^Old values of production, replaced on \d/)
   assert.equal(Buffer.from(await owner.downloadFile(saved.id)).toString(), old)
+})
+
+test('the address of the site is enough, once somebody signed in there', () => {
+  const before = { ...process.env }
+  const home = join(project.root, 'home-site')
+  mkdirSync(home)
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ url: 'https://site.example/v/u-1', token: 'made-up' }))
+  const at = (url: string, token = '') => {
+    Object.assign(process.env, { VIBEHANGAR_HOME: home, VIBEHANGAR_URL: url, VIBEHANGAR_TOKEN: token })
+    return lastAddress()
+  }
+  try {
+    for (const site of ['', 'https://site.example', 'https://site.example/']) assert.equal(at(site), 'https://site.example/v/u-1', site)
+    // Another vault, another site, or a token that belongs to neither.
+    for (const other of ['https://site.example/v/u-2', 'https://site.example.evil.example', 'https://other.example']) assert.equal(at(other), other)
+    assert.equal(at('https://site.example', 'a token'), 'https://site.example')
+  } finally {
+    for (const k of ['VIBEHANGAR_HOME', 'VIBEHANGAR_URL', 'VIBEHANGAR_TOKEN']) if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]
+  }
 })

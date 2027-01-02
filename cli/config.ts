@@ -23,7 +23,11 @@ export interface Config {
 
 const saved = (): Partial<Config> => (existsSync(configFile()) ? (JSON.parse(readFileSync(configFile(), 'utf8')) as Partial<Config>) : {})
 /** Where this computer signed in the last time. */
-export const lastAddress = (): string | undefined => env('URL') || saved().url
+export function lastAddress(): string | undefined {
+  const [given, own] = [env('URL'), saved().url]
+  // Somebody gave the address of the site, and signing in there said which vault it is.
+  return given && !fromVariable() && own?.startsWith(`${given.replace(/\/+$/, '')}/v/`) ? own : given || own
+}
 
 /** This computer has no login, which a browser can change. */
 export class NotConnected extends Error {}
