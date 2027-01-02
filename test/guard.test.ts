@@ -53,6 +53,20 @@ test('only what the commit adds is looked at, with the line it is on', (t) => {
   assert.deepEqual(r.caught(), ['test/pay.test.ts:1 SESSION_SECRET'])
 })
 
+test('a file that git takes for something else than text is looked at too', (t) => {
+  const r = repo(t)
+  r.write('.gitattributes', '*.json -diff\ndist/** binary\n.env.* -diff\n')
+  r.write('config/app.json', `{"a": "${stripe}"}\n`)
+  r.write('dist/app.js', `x('${stripe}')\n`)
+  r.write('.env.production', `STRIPE_SECRET_KEY=${stripe}\n`)
+  r.write('notes.txt', Buffer.from(`one\0\n${stripe}\n`))
+  r.write('windows.env', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`FIRST=1\r\nSTRIPE_SECRET_KEY=${stripe}\r\n`, 'utf16le')]))
+  r.write('really-text.PNG', `${stripe}\n`)
+  r.write('a.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 10, 0, 3]))
+  r.git('add', '-A')
+  assert.deepEqual(r.caught().sort(), ['.env.production STRIPE_SECRET_KEY', 'config/app.json:1 STRIPE_SECRET_KEY', 'dist/app.js:1 STRIPE_SECRET_KEY', 'notes.txt:2 STRIPE_SECRET_KEY', 'really-text.PNG:1 STRIPE_SECRET_KEY', 'windows.env:2 STRIPE_SECRET_KEY'])
+})
+
 test('env files, example files and signing keys', (t) => {
   const r = repo(t)
   r.write('.env', `STRIPE_SECRET_KEY=${stripe}\nSESSION_SECRET=${session}\nAPP_NAME=Shop\n`)
