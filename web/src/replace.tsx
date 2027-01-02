@@ -2,6 +2,7 @@ import { ExternalLink, FileText, RefreshCw, Trash2 } from 'lucide-react'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
 import type { Data } from '../../shared/model.ts'
+import { otherHost } from '../../shared/providers.ts'
 import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf, version, type Elsewhere, type KeyPlace } from '../../shared/replace.ts'
 import { plural } from '../../shared/text.ts'
 import { AppIcon, ProviderIcon } from './icons.tsx'
@@ -69,7 +70,7 @@ function Form({ id, d, onTyped, onClose }: { id: string; d: Data; onTyped: (x: b
       {values.length > 1 && <div><p className="mb-2 text-ink2">{key.key} has different values. Which one do you want to replace?</p><Segmented label="Which one" value={values.find((v) => places.some((p) => p.secret.id === v.id))?.id ?? id} onChange={replaceKey} options={values.map((v) => ({ value: v.id, label: v.envs.map((e) => e.name).join(', ') }))} /></div>}
       <Step n={1} title={`Make a new one${issuer.name ? ` at ${issuer.name}` : ''}`}>
         <p className="text-ink2">Keep the old one until the last step, so that nothing stops working in between.</p>
-        {issuer.url && <Ext href={issuer.url} className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg bg-surface px-3.5 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><ExternalLink size={16} />Open {issuer.name}</Ext>}
+        {issuer.url && <Ext href={issuer.url} className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg bg-surface px-3.5 font-medium no-underline! shadow-card transition-shadow hover:shadow-card-hover"><ExternalLink size={16} />Open {issuer.at ?? issuer.name}</Ext>}
       </Step>
       <Step n={2} title="Paste it here">
         <Field label="New value"><Textarea value={value} onChange={(e) => (setValue(e.target.value), onTyped(!!e.target.value))} required rows={3} autoComplete="off" className="font-mono text-[0.88rem] break-all" /></Field>
@@ -106,8 +107,8 @@ function Left({ value, places, left, inside, issuer, onClose }: { value: string;
           ? item(`${i}`, <Glyph icon={FileText} />, <span className="font-mono text-[0.88rem] font-normal [overflow-wrap:anywhere]">{x.path}</span>, <>Put the new value into this file{x.computer ? ` on ${x.computer}` : ''}. The rest of it stays as it is.</>, <div className="mt-2"><CodeBlock wrap code={x.command} /></div>)
           : x.kind === 'actions'
           ? item(`${i}`, <ProviderIcon id="github" size={30} />, `GitHub Actions, ${x.name}`, <>Set {x.keys.join(' and ')} to the new value, or the next build still uses the old one. <Ext href={x.url} className="font-medium">Open</Ext></>)
-          : item(`${i}`, <ProviderIcon id={x.provider} size={30} />, x.kind === 'host' ? `${CONNECTOR_NAME[x.provider]}, ${x.name}` : x.name, <>Set {x.keys.join(' and ')} to the new value{x.kind === 'server' ? ` for ${x.app.name}, ${x.env.name}` : ', then release the app again'}. <Ext href={x.url} className="font-medium">Open</Ext></>))}
-        {item('old', <Glyph icon={Trash2} />, 'Switch the old key off', <>Until you do, whoever has it can still use it. {issuer.url && <Ext href={issuer.url} className="font-medium">Open {issuer.name}</Ext>}</>)}
+          : item(`${i}`, <ProviderIcon id={x.provider} size={30} />, x.kind === 'host' ? `${CONNECTOR_NAME[x.provider]}, ${x.name}` : x.name, <>Set {x.keys.join(' and ')} to the new value{x.kind === 'server' ? ` for ${x.app.name}, ${x.env.name}` : ', then release the app again'}. <Ext href={x.url} className="font-medium">Open{x.kind === 'server' && otherHost(x.url, x.provider) ? ` ${otherHost(x.url, x.provider)}` : ''}</Ext></>))}
+        {item('old', <Glyph icon={Trash2} />, 'Switch the old key off', <>Until you do, whoever has it can still use it. {issuer.url && <Ext href={issuer.url} className="font-medium">Open {issuer.at ?? issuer.name}</Ext>}</>)}
       </ul>
       <div className="flex items-center justify-between gap-2 border-t border-line pt-4"><span className="flex items-center gap-1 text-ink2"><CopyButton text={value} label="Copy new value" />Copy new value</span><Button look="primary" onClick={onClose}>Done</Button></div>
     </div>

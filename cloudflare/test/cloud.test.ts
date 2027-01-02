@@ -325,6 +325,11 @@ test('anyone can check that the site serves this code, and a change to it is not
       '/login is sent with something extra: refresh', '/privacy is sent with another strict-transport-security', '/terms is sent with another cache-control',
     ])
     assert.equal(found.filter((x) => /^\/v\/[a-z0-9-]+\/ is not the same$/.test(x)).length, 3, 'a page for real vaults only is noticed')
+    assert.equal(found.filter((x) => /^\/v\/[a-z0-9-]+\/cli\.mjs is not the same$/.test(x)).length, 4, 'and another program for them')
+    // Nobody but its owner can tell what one vault gets.
+    change = (path, body) => (path.startsWith('/v/ana/') ? Buffer.from('another page') : body)
+    assert.deepEqual((await checkSite(site)).problems, [])
+    assert.deepEqual((await checkSite(site, undefined, ['ana'])).problems.sort(), ['/v/ana/ is not the same', '/v/ana/cli.mjs is not the same'])
     change = (path, body) => (path === '/build.json' ? Buffer.from('{"version":"0.0.1","commit":"abc"}') : body)
     assert.match((await checkSite(site)).problems[0]!, /says it runs version 0\.0\.1 from commit abc/)
   } finally {

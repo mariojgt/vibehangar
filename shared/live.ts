@@ -113,8 +113,16 @@ export interface HostKeys {
   /** The page on which the variables are set. */
   url?: string
 }
+/** Somebody puts a new key into the page that opens. So a link with the name of a service only leads to that service, whatever is saved. */
+const onlyAt = (host: string, url?: string): string | undefined => {
+  const x = url ? URL.parse(url) : null
+  return x?.protocol === 'https:' && x.hostname === host && !x.port && !x.username ? `${x.origin}${x.pathname.replace(/\/+$/, '')}` : undefined
+}
 /** Where the secrets of GitHub Actions are set. */
-export const actionsPage = (r: LiveRow): string | undefined => r.repo && `${r.repo.replace(/\/$/, '')}/settings/secrets/actions`
+export const actionsPage = (r: LiveRow): string | undefined => {
+  const repo = onlyAt('github.com', r.repo)
+  return repo && `${repo}/settings/secrets/actions`
+}
 /** What GitHub Actions uses in the repositories of an app: names that are saved here too, and names that are only there. */
 export function actionsSecrets(d: Data, app: Rec<App>): { row: LiveRow; same: string[]; extra: string[] }[] {
   const here = new Set(variablesOf(d, app.id).map((s) => s.key.toUpperCase()))
@@ -124,7 +132,10 @@ export function actionsSecrets(d: Data, app: Rec<App>): { row: LiveRow; same: st
   }))
 }
 /** The page on which a host lets you change the variables of a project. */
-export const settingsPage = (r: LiveRow): string | undefined => r.adminUrl && (r.adminUrl.endsWith('/dashboard') ? r.adminUrl : `${r.adminUrl.replace(/\/$/, '')}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
+export const settingsPage = (r: LiveRow): string | undefined => {
+  const page = onlyAt(r.provider === 'vercel' ? 'vercel.com' : 'app.netlify.com', r.adminUrl)
+  return page && (page.endsWith('/dashboard') ? page : `${page}${r.provider === 'vercel' ? '/settings/environment-variables' : '/configuration/env'}`)
+}
 /** What a mark under "not needed" is called for a key that one side does not have. */
 export const hostMark = (name: string): string => `host:${name}`
 /** Compares the names of an app's production keys with what its host has. Nothing when the host was not asked, or did not tell. */

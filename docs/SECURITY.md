@@ -130,8 +130,10 @@ The live site can be checked too. `https://vibehangar.com/build.json` says which
 git clone https://github.com/mariojgt/vibehangar && cd vibehangar
 git worktree add ../vibehangar-live <the commit from build.json>
 (cd ../vibehangar-live && npm ci --ignore-scripts && npm run build --prefix cloudflare)
-node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/dist/public
+node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/dist/public <the name of your vault>
 ```
+
+The name of your vault is the part after `/v/` in its address. GitHub does not know it, so its daily check looks at the public pages and at vaults that do not exist. Only you can check what your own vault gets.
 
 ## What it protects against
 
@@ -157,7 +159,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 
 ## What it does not protect against
 
-- **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. The daily check above notices a change for everybody. It does not notice one that is sent to a single person, and a server that recognizes the check can answer it with the right files. Two things help. Run Vibehangar on a machine you trust, or leave the vault where it is and run only [the page from your own copy of the code](../README.md#your-own-copy-of-the-page). The server then gets encrypted data and never sends the code that sees your password.
+- **A server that is taken over and changes the code it serves.** The web app and `cli.mjs` come from it. This is true of every web-based vault. The daily check above notices a change of the public pages and of `cli.mjs`. It does not notice one that is only sent to real vaults or to a single person, and a server that recognizes the check can answer it with the right files. Two things help. Run Vibehangar on a machine you trust, or leave the vault where it is and run only [the page from your own copy of the code](../README.md#your-own-copy-of-the-page). The server then gets encrypted data and never sends the code that sees your password.
 - **Malware on your computer**, or an agent with full access to your files and shell. It can read the `.env` files on disk and the token in `~/.vibehangar/config.json`.
 - **What was already copied.** Revoking a token stops access at once. If somebody may also have a copy of the database or an old backup, replace the encryption keys in Settings, so the token opens nothing that is saved from then on. Values they have already read have to be replaced at the service they belong to.
 - **Everything a hostile server can hold back.** It cannot read or forge records. It could send an older one, and then the web app, `vibehangar` and your AI tools say so, because each browser and computer remembers how new its copy was. That includes a copy from before you changed the encryption keys, and a value that does not belong to the version of the item it came with. A new device has nothing to compare with, and no device can tell that the server hides a change that was made on another one.

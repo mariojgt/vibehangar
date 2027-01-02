@@ -2,7 +2,7 @@ import { ArrowUpRight, CalendarSearch, FolderSearch, GitCommitHorizontal, Plus }
 import { useMemo, useState } from 'react'
 import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
 import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
-import { PROVIDER } from '../../../shared/providers.ts'
+import { otherHost, PROVIDER } from '../../../shared/providers.ts'
 import { askable, lookedUp, lookUpAll, type LookedUp } from '../../../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
@@ -101,6 +101,7 @@ export function ServiceRows({ list, d, hideApp }: { list: Rec<Service>[]; d: Dat
   return (
     <ul>{list.map((s) => {
       const url = safeUrl(s.dashboardUrl)
+      const other = otherHost(s.dashboardUrl, s.provider)
       const provider = PROVIDER.get(s.provider)?.name
       const line = [s.purpose || (provider !== s.name ? provider : '') || CATEGORY_LABEL[s.category], s.account].filter(Boolean).join(', ')
       return (
@@ -111,7 +112,7 @@ export function ServiceRows({ list, d, hideApp }: { list: Rec<Service>[]; d: Dat
             <span className="hidden md:block">{s.appIds.length ? <AppIcons ids={s.appIds} d={d} except={hideApp} /> : <Tag tone="warn">Not used</Tag>}</span>
             <span className="text-right tabular-nums">{s.cost?.amount ? <>{money(s.cost.amount, s.cost.currency)} <span className="text-ink2 max-md:block max-md:max-w-24 max-md:text-[0.85rem]">{INTERVAL[s.cost.interval]}</span></> : <span className="text-ink3">{s.cost ? 'Free' : 'No price'}</span>}</span>
           </a>
-          {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${s.name} dashboard`} title="Open dashboard" className="ml-3 grid size-9 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={18} /></a> : <span className="ml-3 size-9" />}
+          {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${s.name} dashboard${other ? ` at ${other}` : ''}`} title={`Open ${other ?? 'dashboard'}`} className="ml-3 grid size-9 place-items-center rounded-lg text-ink3 transition-colors hover:bg-ink/8 hover:text-ink"><ArrowUpRight size={18} /></a> : <span className="ml-3 size-9" />}
         </li>
       )
     })}</ul>

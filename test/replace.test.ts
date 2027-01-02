@@ -4,6 +4,8 @@ import { createVault } from '../shared/auth.ts'
 import { newId } from '../shared/crypto.ts'
 import type { App, Connection, Environment, Leak, Live, Rec, Secret, Service } from '../shared/model.ts'
 import { readVariables, setVariables } from '../shared/ops.ts'
+import { actionsPage, settingsPage, type LiveRow } from '../shared/live.ts'
+import { otherHost } from '../shared/providers.ts'
 import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf } from '../shared/replace.ts'
 import { startServer } from './helpers.ts'
 
@@ -89,4 +91,22 @@ test('a key that is only in the history of a repository is no news once it is re
   assert.deepEqual(left(), ['repo MAIL_KEY', 'history MAIL_KEY,PAY_KEY', 'history MAIL_KEY'])
   await replaceValue(vault, [...live(), ...test()], 'one-value-for-both')
   assert.deepEqual(left(), ['repo MAIL_KEY', 'history PAY_KEY'])
+})
+
+test('a link that names a service leads there, whatever an AI tool saved, and any other one says where it goes', () => {
+  const github = (repo?: string) => actionsPage({ provider: 'github', repo } as LiveRow)
+  assert.equal(github('https://github.com/ana/shop/'), 'https://github.com/ana/shop/settings/secrets/actions')
+  for (const x of ['https://github.com.sign-in.example/ana/shop', 'http://github.com/ana/shop', 'https://github.com@sign-in.example/ana', 'https://sign-in.example/github.com/ana', 'https://github.com:8443/ana', 'javascript:alert(1)', undefined]) assert.equal(github(x), undefined, x)
+  const host = (provider: 'vercel' | 'netlify', adminUrl: string) => settingsPage({ provider, adminUrl } as LiveRow)
+  assert.equal(host('vercel', 'https://vercel.com/ana/shop'), 'https://vercel.com/ana/shop/settings/environment-variables')
+  assert.equal(host('vercel', 'https://vercel.com/dashboard'), 'https://vercel.com/dashboard')
+  assert.equal(host('netlify', 'https://app.netlify.com/projects/shop'), 'https://app.netlify.com/projects/shop/configuration/env')
+  assert.deepEqual([host('vercel', 'https://vercel.com.sign-in.example/ana'), host('netlify', 'https://shop.netlify.app/')], [undefined, undefined])
+
+  assert.equal(otherHost('https://eu-west-1.console.aws.amazon.com/iam', 'aws'), undefined)
+  assert.equal(otherHost('dashboard.stripe.com/apikeys', 'stripe'), undefined)
+  assert.equal(otherHost('https://stripe.com.sign-in.example/apikeys', 'stripe'), 'stripe.com.sign-in.example')
+  assert.equal(otherHost('https://notstripe.com/', 'stripe'), 'notstripe.com')
+  assert.equal(otherHost('https://panel.ana.example', 'something-of-mine'), 'panel.ana.example')
+  assert.equal(otherHost(undefined, 'stripe'), undefined)
 })
