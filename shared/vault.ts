@@ -69,6 +69,8 @@ export class Vault {
   private newest = new Map<string, number>()
   /** Items that the server gave an older copy of than it did before. */
   older = new Set<string>()
+  /** Called as soon as something turns out to be older than it should be, and before anybody gets a value that is. */
+  onOlder: (() => void) | null = null
   /** Set when the server has fewer changes than it had at this time. */
   wentBack: number | null = null
   /** The vault has other encryption keys than this device saw, and does not say that it had those before. */
@@ -135,6 +137,7 @@ export class Vault {
   }
   private async pull(): Promise<boolean> {
     let changed = false
+    const known = this.older.size
     // In pages, so that opening a large vault stays light for the server.
     for (let more = true; more; ) {
       const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean; ai?: AiAccess }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
@@ -175,6 +178,7 @@ export class Vault {
       // A server from before version 0.6 sends everything at once.
       more = !!res.more
     }
+    if (this.older.size > known) this.onOlder?.()
     return changed
   }
 
@@ -208,6 +212,10 @@ export class Vault {
       return
     }
     if (this.seq < seen.seq) this.wentBack ??= seen.at
+    this.learn(seen)
+  }
+  /** Notes items of which a newer copy was seen than the one we have. */
+  private learn(seen: Seen): void {
     for (const [id, at] of Object.entries(seen.items)) {
       if (at <= (this.newest.get(id) ?? 0)) continue
       this.newest.set(id, at)
@@ -217,9 +225,15 @@ export class Vault {
   /**
    * What to keep on this device for the next time, encrypted, so that nobody can read or change it there. After a warning,
    * that is what the server has now. `before` is what is kept already: another page may have seen more than this one.
+   * Look at `isOlder` afterwards: when this page is further and still has an older copy of an item, the server went back.
    */
   async memory(before?: string | null): Promise<string> {
-    if (before && !this.isOlder && ((await this.recall(before))?.seq ?? 0) > this.seq) return before
+    const kept = before && !this.isOlder ? await this.recall(before) : null
+    if (kept && kept.seq > this.seq) return before!
+    if (kept) {
+      this.learn(kept)
+      if (this.isOlder) this.onOlder?.()
+    }
     const items = [...(this.isOlder ? this.saved : this.newest)].sort((a, b) => b[1] - a[1]).slice(0, SEEN_ITEMS)
     return `${await this.metaBox.seal(JSON.stringify({ seq: this.seq, at: Date.now(), items: Object.fromEntries(items) } satisfies Seen), 'seen')}#${await keyName(this.keys.meta)}`
   }
@@ -235,9 +249,9 @@ export class Vault {
   }
 
   /** `print` is the one of the encrypted value that belongs to it. */
-  private sealMeta(id: string, data: Entity, print: string | undefined): Promise<string> {
+  private sealMeta(id: string, data: Entity, print: string | undefined, after = 0): Promise<string> {
     // Always later than the copy before it, also when the clock of this device is behind.
-    const sealedAt = Math.max(Date.now(), (this.newest.get(id) ?? 0) + 1)
+    const sealedAt = Math.max(Date.now(), (this.newest.get(id) ?? 0) + 1, after)
     // With the time again, because a version from before 0.7.95 keeps what it does not know, also when it saves another value.
     return this.metaBox.seal(JSON.stringify({ ...data, sealedAt, sealed: print && [print, sealedAt] }), `meta/${id}`)
   }
@@ -389,6 +403,7 @@ export class Vault {
       odd = await wrong(odd)
       // Still handed out: it may be the only copy there is. But nobody uses it without knowing.
       for (const id of odd) this.older.add(id)
+      if (odd.length) this.onOlder?.()
     }
     return out
   }
@@ -410,7 +425,7 @@ export class Vault {
     let { sealed, odd } = await read()
     // As in readSecrets: somebody may have replaced it this very moment.
     if (odd) await this.sync(), ({ sealed, odd } = await read())
-    if (odd) this.older.add(id)
+    if (odd) this.older.add(id), this.onOlder?.()
     if (!sealed) return { old: false }
     const token = await this.box.open(sealed, `connection/${id}`).catch(() => null)
     if (token !== null) return { token, old: false }
@@ -439,8 +454,9 @@ export class Vault {
   /** Brings back earlier versions. Each is sealed again with the time of now, so that no device takes it for an old copy. */
   async restore(versions: Pick<Revision, 'recordId' | 'rev' | 'meta'>[]): Promise<void> {
     const items = await Promise.all(versions.map(async (r) => {
-      const { data, print } = await this.openMeta(r.recordId, r.meta)
-      return { id: r.recordId, rev: r.rev, meta: await this.sealMeta(r.recordId, data, print) }
+      const { data, at, print } = await this.openMeta(r.recordId, r.meta)
+      // Other devices count one that was deleted as a little newer. This device may never have seen it, and its clock may be behind.
+      return { id: r.recordId, rev: r.rev, meta: await this.sealMeta(r.recordId, data, print, (at ?? 0) + 2) }
     }))
     await this.api.json('POST', '/revisions/restore', { items })
     await this.sync()

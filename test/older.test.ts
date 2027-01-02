@@ -15,6 +15,7 @@ import { olderText } from '../shared/text.ts'
 import { Vault } from '../shared/vault.ts'
 import { cli, startServer } from './helpers.ts'
 
+const realNow = Date.now
 const secret = (key: string) => ({ kind: 'secret', appId: 'a', environmentId: 'e', key, order: 0, changedAt: 1 }) as const
 
 async function start(t: TestContext) {
@@ -216,6 +217,66 @@ test('what people do themselves is never called an old copy', async (t) => {
   const next = await unlock(s.url, 'first words')
   await next.lookBack(before)
   for (const v of [vault, elsewhere, next, await again(vault)]) assert.equal(v.isOlder, false, olderText(v, 'x'))
+})
+
+test('a second page that was open all the time notices it too, and does not hide it from the next sign-in', async (t) => {
+  const { s, vault, copy, put } = await start(t)
+  const id = await vault.create(secret('STRIPE_KEY'), 'the first value')
+  const tab = await unlock(s.url, 'first words')
+  const old = (await copy()).find((r) => r.id === id)!
+  await vault.commit([{ id, put: secret('STRIPE_KEY'), secret: 'the second value' }])
+  const kept = await vault.memory()
+  assert.equal(await tab.memory(kept), kept, 'it is only behind')
+  assert.equal(tab.isOlder, false)
+
+  await put([{ ...old, seq: 99, rev: 99 }])
+  let told = 0
+  tab.onOlder = () => told++
+  await tab.sync()
+  await tab.memory(kept)
+  assert.deepEqual([[...tab.older], told], [[id], 1])
+  const next = await unlock(s.url, 'first words')
+  await next.lookBack(kept)
+  assert.deepEqual([...next.older], [id])
+})
+
+test('something back from the trash is no old copy, whatever the clocks of the devices say', async (t) => {
+  const { s, vault } = await start(t)
+  const clock = t.mock.method(Date, 'now', () => realNow() + 600000)
+  const id = await vault.create(secret('STRIPE_KEY'), 'the first value')
+  const other = await unlock(s.url, 'first words')
+  await vault.commit([{ remove: id }])
+  await other.sync()
+  clock.mock.mockImplementation(() => realNow() - 600000)
+  // This device never had it.
+  const late = await unlock(s.url, 'first words')
+  const [trash] = await late.api.json<Revision[]>('GET', '/revisions')
+  await late.restore([trash!])
+  for (const v of [vault, other]) {
+    await v.sync()
+    assert.equal(v.get(id)?.kind, 'secret')
+    assert.equal(v.isOlder, false)
+  }
+})
+
+test('the command line says so before it uses an older value', async (t) => {
+  const { s, vault, copy, put } = await start(t)
+  const home = mkdtempSync(join(tmpdir(), 'vh-home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const app = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live' })
+  const environment = await vault.create({ kind: 'environment', appId: app, name: 'production', type: 'production' })
+  const key = { ...secret('STRIPE_KEY'), appId: app, environmentId: environment }
+  const id = await vault.create(key, 'the first value')
+  const first = (await copy()).find((r) => r.id === id)!
+  await vault.commit([{ id, put: key, secret: 'the second value' }])
+  const token = await createToken(vault, 'CLI', { write: true, secrets: 'use' }, null)
+  const go = (env: Record<string, string>, ...args: string[]) => cli(args, { VIBEHANGAR_HOME: home, VIBEHANGAR_TOKEN: '', VIBEHANGAR_URL: '', ...env })
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ url: s.url, token }))
+  const run = ['run', 'shop', 'production', '--', process.execPath, '-e', 'console.error("started")']
+  assert.equal((await go({}, ...run)).err, 'started\n')
+  await put([{ ...(await copy()).find((r) => r.id === id)!, secret: first.secret! }])
+  for (const env of [{}, { VIBEHANGAR_TOKEN: token, VIBEHANGAR_URL: s.url }] as Record<string, string>[]) assert.match((await go(env, ...run)).err, /^WARNING: The server sent an older or different copy of STRIPE_KEY[^\n]+\n\nstarted\n$/)
+  assert.match((await go({}, 'env', 'pull', 'shop', 'production', '-o', join(home, '.env'))).err, /^WARNING: .*STRIPE_KEY/)
 })
 
 test('the command line warns once, and an AI tool is asked to tell the owner', async (t) => {

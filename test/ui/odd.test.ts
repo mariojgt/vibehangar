@@ -8,9 +8,10 @@ let ui: Ui
 let p: Page
 let url: string
 let vault: Awaited<ReturnType<typeof demo>>['vault']
+let db: Awaited<ReturnType<typeof demo>>['db']
 before(async () => {
   ui = await startUi()
-  ;({ url, vault } = await demo(ui))
+  ;({ url, vault, db } = await demo(ui))
   p = await ui.page()
 })
 after(() => ui.stop())
@@ -82,4 +83,20 @@ test('a page that breaks leaves the others alone', async () => {
   await p.getByRole('button', { name: 'Try again' }).click()
   await p.getByLabel('Find a key, file or login').waitFor()
   assert.ok(ui.problems.splice(start).every((x) => /made up|Crash|error/i.test(x)))
+})
+
+test('an older value that the server sends is called that the moment it is shown', async () => {
+  const s = vault.data.secrets.find((x) => x.key === 'RESEND_API_KEY')!
+  const app = vault.data.apps.find((a) => a.id === s.appId)!
+  const [before] = await db.all<{ secret: string }>('SELECT secret FROM records WHERE id = ?', s.id)
+  await vault.commit([{ id: s.id, put: s, secret: 'another value of this key' }])
+  await open(p, `/apps/${app.slug}/variables`)
+  // The page has to know the newer one first.
+  await Promise.all([p.waitForResponse(async (r) => r.url().includes('/records?since=') && (await r.text()).includes(s.id)), look()])
+  await db.run('UPDATE records SET secret = ? WHERE id = ?', before!.secret, s.id)
+  const warning = p.getByRole('alert').filter({ hasText: 'older or different copy of RESEND_API_KEY' })
+  assert.equal(await warning.count(), 0)
+  await p.getByRole('button', { name: 'Show all' }).first().click()
+  await warning.waitFor()
+  assert.deepEqual(ui.problems, [])
 })

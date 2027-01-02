@@ -45,7 +45,7 @@ export async function demo(ui: Ui) {
   await addDemoData(vault)
   await addDemoLive(vault)
   await addDemoHistory(s.db, vault)
-  return { url: s.url, vault }
+  return { url: s.url, vault, db: s.db }
 }
 
 export async function unlock(p: Page, url: string, password = PASSWORD): Promise<void> {
