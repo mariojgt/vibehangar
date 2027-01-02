@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import type { EnvPair } from '../shared/dotenv.ts'
@@ -43,6 +43,8 @@ export const read = (path: string, max = 2_000_000): string | undefined => {
     return undefined
   }
 }
+/** A folder with a repository of its own is a project of its own, also when it lies inside another one. A submodule has a file there, and belongs to the project. */
+export const ownRepo = (dir: string): boolean => !!lstatSync(join(dir, '.git'), { throwIfNoEntry: false })?.isDirectory()
 export const json = (path: string): Record<string, unknown> => {
   try {
     const j: unknown = JSON.parse(read(path) ?? '{}')
@@ -129,7 +131,7 @@ function usesIn(dir: string): Map<string, Use> {
   const visit = (at: string, depth: number) => {
     for (const e of ls(at)) {
       if (e.isDirectory()) {
-        if (depth && !e.name.startsWith('.') && !SKIP.has(e.name) && !TESTS.test(e.name)) visit(join(at, e.name), depth - 1)
+        if (depth && !e.name.startsWith('.') && !SKIP.has(e.name) && !TESTS.test(e.name) && !ownRepo(join(at, e.name))) visit(join(at, e.name), depth - 1)
       } else if (e.isFile() && CODE.has(extname(e.name)) && !/\.(test|spec|min|d)\.\w+$/.test(e.name) && left-- > 0) {
         const path = join(at, e.name)
         if (statSync(path).size > 400_000) continue

@@ -13,7 +13,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { computerName, expand, folderOf, readEnd, readSmallFile, within } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findAi } from './ai.ts'
-import { findNeeds, inside, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
+import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, texts } from './needs.ts'
 
 export interface ScanEnv {
   file: string
@@ -49,13 +49,34 @@ const MARKERS = ['.git', 'package.json', 'composer.json', 'Cargo.toml', 'pyproje
 const isEnvFile = (n: string) => /^\.env(\.[\w.-]+)?$/.test(n) && !/\.(example|sample|template|dist|vault|keys|schema)$/.test(n)
 const isProject = (dir: string) => MARKERS.some((m) => existsSync(join(dir, m))) || ls(dir).some((f) => f.isFile() && isEnvFile(f.name))
 
-/** The folder itself when it is a project, otherwise the projects up to two levels inside it. */
-export function findProjects(root: string, depth = 2): string[] {
-  if (isProject(root)) return [root]
-  if (depth === 0) return []
-  return ls(root)
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name))
-    .flatMap((e) => findProjects(join(root, e.name), depth - 1))
+/** Folders of a person in which nobody keeps projects. A Mac also asks for permission before a program may look into some of them. */
+const PERSONAL = new Set(['Library', 'Applications', 'AppData', 'Music', 'Movies', 'Pictures', 'Videos', 'Public', 'Templates'])
+/** How many levels of folders below a project are read. */
+const PROJECT_DEPTH = 5
+/** So that a search through a folder with very much in it comes to an end. */
+const MAX_FOLDERS = 30_000
+
+/**
+ * The folder itself when it is a repository, otherwise the projects up to four levels inside it. Inside a project, a
+ * folder is only another one when it is a repository of its own. The home folder is never a project, whatever lies in it.
+ */
+export function findProjects(root: string, depth = 4): string[] {
+  const home = existsSync(homedir()) ? realpathSync(homedir()) : ''
+  const out: string[] = []
+  let left = MAX_FOLDERS
+  const look = (dir: string, depth: number, within: boolean): void => {
+    const isHome = (dir === root ? realpathSync(dir) : dir) === home
+    const repo = !isHome && ownRepo(dir)
+    const project = repo || (!isHome && !within && isProject(dir))
+    if (project) out.push(dir)
+    // What a scan of this project leaves out has to be found here.
+    if (project) depth = Math.max(depth, PROJECT_DEPTH)
+    if (!depth || (repo && dir === root)) return
+    for (const e of ls(dir))
+      if (e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name) && !(isHome && PERSONAL.has(e.name)) && left-- > 0) look(join(dir, e.name), isHome ? depth : depth - 1, within || project)
+  }
+  if (existsSync(root)) look(root, depth, false)
+  return out
 }
 
 /**
@@ -88,7 +109,7 @@ function walk(dir: string, depth: number, folders: string[], visit: (path: strin
   for (const e of ls(dir)) {
     const path = join(dir, e.name)
     if (e.isDirectory()) {
-      if (depth > 0 && !e.name.startsWith('.') && !SKIP.has(e.name)) walk(path, depth - 1, folders, visit, left)
+      if (depth > 0 && !e.name.startsWith('.') && !SKIP.has(e.name) && !ownRepo(path)) walk(path, depth - 1, folders, visit, left)
     } else if (e.isFile()) visit(path, e.name)
     else if (e.isSymbolicLink() && isEnvFile(e.name) && existsSync(path)) {
       const to = envLink(path, folders)
@@ -205,7 +226,7 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
 
   const left: Scan['left'] = []
 
-  walk(dir, 5, folders, (path, name) => {
+  walk(dir, PROJECT_DEPTH, folders, (path, name) => {
     const at = rel(path)
     paths.push(at)
     if (!seen.has(name) || at.split('/').length < seen.get(name)!.split('/').length) seen.set(name, at)
