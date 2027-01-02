@@ -133,6 +133,9 @@ export const LEAK_TEXT: Record<Leak['where'], { title: string; risk: string; fix
   browser: { title: 'Sent to every visitor', risk: 'A variable with a name like this is copied into the page or the app, where anybody can read it.', fix: 'Make a new key, save it under a name without that beginning, and use it only on the server.' },
   next: { title: 'Would go into the next commit', risk: 'Git does not ignore this file yet.', fix: 'Add it to .gitignore before you commit.' },
 }
+/** Kinds of places that everybody can read when the repository is public. */
+export const IN_REPO: Leak['where'][] = ['repo', 'history', 'code']
+export const PUBLIC_RISK = 'The repository is public, and programs search GitHub for keys all day. So take these as stolen, and turn them off at their service first.'
 export const LEAK_ORDER = Object.keys(LEAK_TEXT) as Leak['where'][]
 
 const TASK: Record<Leak['where'], string> = {

@@ -92,6 +92,13 @@ test('GitHub: keys that only its builds have are found, and are on the list when
     assert.equal(findIssues(vault.data, NOW).find((i) => i.title.includes('GitHub Actions'))?.title, 'Shop: 1 key is only on GitHub Actions')
     const left = elsewhere(vault.data, placesOf(vault.data, vault.data.secrets[0]!.id))
     assert.deepEqual(left.map((x) => [x.kind, 'url' in x && x.url]), [['actions', 'https://github.com/ana/shop/settings/secrets/actions']])
+    // A key in a public repository comes before everything else.
+    const leaks = () => findIssues(vault.data, NOW).filter((i) => i.title.includes('Git')).map((i) => i.title)
+    await vault.patch<App>(shop, { needs: { at: 1, phones: {}, ai: { servers: [], guides: [], skills: [], exposed: [] }, tools: [], local: [], keys: [], commands: [], files: [], optional: [], leaks: [{ where: 'repo', file: '.env', what: ['MAIL_KEY'] }] } })
+    assert.equal(leaks()[0], 'Shop: a key is in the Git repository')
+    await refresh(vault, gh, { now: NOW, fetch: fake(github([repo('shop', { isPrivate: false }), repo('blog')])) })
+    assert.equal(findIssues(vault.data, NOW)[0]!.title, 'Shop: a key is in the Git repository, and everybody can read it')
+    await vault.patch<App>(shop, { needs: undefined })
     await vault.patch<App>(shop, { notNeeded: [hostMark('DEPLOY_SSH_KEY')] })
     assert.deepEqual(actionsSecrets(vault.data, app())[0]!.extra, [])
     const no = await readAccount('github', 't', { now: NOW, fetch: fake({ ...github([repo('shop')]), 'https://api.github.com/repos/ana/shop/actions/secrets': refuse(403) }) })

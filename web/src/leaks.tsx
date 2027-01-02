@@ -1,12 +1,13 @@
 import { Check, ClipboardCopy, ShieldAlert } from 'lucide-react'
-import { allLeaks, LEAK_ORDER, LEAK_TEXT, leakIds, leaksOf, leakTask } from '../../shared/leaks.ts'
+import { allLeaks, IN_REPO, LEAK_ORDER, LEAK_TEXT, leakIds, leaksOf, leakTask, PUBLIC_RISK } from '../../shared/leaks.ts'
+import { isPublic } from '../../shared/live.ts'
 import { variablesOf } from '../../shared/lookup.ts'
 import type { App, Data, Rec } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import { AppIcon } from './icons.tsx'
 import { ReplaceButton } from './replace.tsx'
 import { act } from './store.ts'
-import { Button, Card, copy, cx } from './ui.tsx'
+import { Button, Card, copy, cx, Tag } from './ui.tsx'
 
 /** The same for one app, and a way back for what was marked as fine. */
 export function AppLeaks({ app, d }: { app: Rec<App>; d: Data }) {
@@ -25,18 +26,20 @@ export function Leaks({ list, apps, d }: { list: ReturnType<typeof allLeaks>; ap
   return (
     <Card title="Keys that others may see" flush action={<Button small look="quiet" icon={ClipboardCopy} onClick={() => void copy(leakTask(list), 'Copied. Paste it into your AI tool.')}>Copy as a task for AI</Button>}>
       {LEAK_ORDER.map((where) => {
-        const mine = list.filter((x) => x.leak.where === where)
+        const open = (app: Rec<App>) => !!d && IN_REPO.includes(where) && isPublic(d, app)
+        const mine = list.filter((x) => x.leak.where === where).sort((a, b) => Number(open(b.app)) - Number(open(a.app)))
         const { title, risk, fix } = LEAK_TEXT[where]
         const bad = where !== 'next'
         return mine.length > 0 && (
           <section key={where} aria-label={title} className="border-t border-line px-5 py-4 first-of-type:border-0 first-of-type:pt-1">
             <div className="flex gap-3">
               <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg', bad ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn')}><ShieldAlert size={18} aria-hidden /></span>
-              <div className="min-w-0"><h3 className="font-semibold">{title}</h3><p className="max-w-[75ch] text-ink2">{risk} {fix}</p></div>
+              <div className="min-w-0"><h3 className="font-semibold">{title}</h3><p className="max-w-[75ch] text-ink2">{risk} {fix}</p>{mine.some((x) => open(x.app)) && <p className="mt-1 max-w-[75ch] font-medium text-danger">{PUBLIC_RISK}</p>}</div>
             </div>
             <ul className="mt-2 sm:ml-11">{mine.map(({ app, leak }) => (
               <li key={app.id + leak.file + leak.what.join()} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                 {apps && <a href={`#/apps/${app.slug}/variables`} className="flex items-center gap-2 font-medium hover:underline"><AppIcon app={app} size={22} />{app.name}</a>}
+                {open(app) && <Tag tone="bad">Public repository</Tag>}
                 <span className="min-w-0 flex-1 basis-60 font-mono text-[0.88rem] [overflow-wrap:anywhere]">{leak.what.join(', ')}<span className="text-ink2"> in {leak.file}{leak.line ? `:${leak.line}` : ''}</span></span>
                 {d && leak.what.slice(0, 2).map((k) => {
                   const saved = variablesOf(d, app.id).filter((s) => s.key === k)
