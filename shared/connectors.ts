@@ -662,7 +662,15 @@ async function fly(c: Ctx, secret: string): Promise<LiveResult> {
     const org = encodeURIComponent(slug)
     const apps = (await ask<{ apps?: FlApp[] }>(`/apps?org_slug=${org}`)).apps ?? []
     const machines = new Map<string, FlMachine[]>()
-    for (const m of (await optional(out, 'The machines could not be read.', () => pages<FlMachine>(`/orgs/${org}/machines`, 'machines', 1000))) ?? []) machines.set(m.app_name, [...(machines.get(m.app_name) ?? []), m])
+    try {
+      for (const m of await pages<FlMachine>(`/orgs/${org}/machines`, 'machines', 1000)) machines.set(m.app_name, [...(machines.get(m.app_name) ?? []), m])
+    } catch (e) {
+      if (e instanceof Refused && e.status === 401) throw e
+      // For some organizations Fly.io cannot answer this ("misfired replay"), and does when each app is asked.
+      await sixAtATime(apps.filter((a) => a.machine_count !== 0).slice(0, 100), async (a) => {
+        machines.set(a.name, (await optional(out, 'Some machines could not be read.', () => ask<FlMachine[]>(`/apps/${encodeURIComponent(a.name)}/machines`))) ?? [])
+      })
+    }
     for (const a of apps) {
       const all = (machines.get(a.name) ?? []).filter((m) => !/^destroy/.test(m.state))
       // Databases and the like, which Fly.io made for an app.

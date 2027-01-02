@@ -26,6 +26,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { ApiError } from '../shared/api.ts'
 import { type AiClient, clientLabel, whoIs } from '../shared/clients.ts'
 import { signingIn } from './signin.ts'
+import { oldProgram } from './update.ts'
 import { readQuietly, syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, checkWrite, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
@@ -111,6 +112,8 @@ export function createMcpServer(open: Open, version: string, o: { readAccounts?:
             content.push({ type: 'text', text: `Tell the owner: ${olderText(v, 'this computer')}` })
             v.acceptOlder()
           }
+          const old = oldProgram(v, version)
+          if (old) content.push({ type: 'text', text: `Tell the owner: ${old}` })
           return { content }
         } catch (e) {
           return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }

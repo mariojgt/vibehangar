@@ -48,6 +48,8 @@ export interface SessionInfo {
   name: string
   scopes: Scopes
   keys: WrappedKeys
+  /** Of the server, so that a program notices when it is an old one. Since 0.7.131. */
+  version?: string
 }
 export interface TokenInfo {
   id: string

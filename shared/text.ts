@@ -1,6 +1,12 @@
 import type { Entity } from './model.ts'
 
 /** `3 apps`, and `1 app`. */
+/** Whether version `a`, such as 0.7.130, is newer than `b`. */
+export function isNewer(a: string | undefined, b: string): boolean {
+  const [x, y] = [a ?? '', b].map((v) => v.split('.').map(Number))
+  const i = [0, 1, 2].find((n) => (x![n] ?? 0) !== (y![n] ?? 0))
+  return i !== undefined && (x![i] ?? 0) > (y![i] ?? 0)
+}
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.kind === 'icon' ? 'icon' : r.name)

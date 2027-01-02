@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { Api, ApiError } from '../shared/api.ts'
 import { ask, askingHash, checkCode, type Handed } from '../shared/handoff.ts'
+import { isNewer } from '../shared/text.ts'
 import { Vault } from '../shared/vault.ts'
 import { lastAddress, type Config } from './config.ts'
 
@@ -122,11 +123,8 @@ interface How {
   tools?: string[]
   allowHttp?: boolean
 }
-/** Since this version the page understands which AI tool asks, and lets the owner choose some. */
-const knowsTools = (version = '') => {
-  const [a = 0, b = 0, c = 0] = version.split('.').map(Number)
-  return a * 1e6 + b * 1e3 + c >= 7130
-}
+/** Since 0.7.130 the page understands which AI tool asks, and lets the owner choose some. */
+const knowsTools = (version?: string) => isNewer(version, '0.7.129')
 
 /** Opens the web app, waits until the owner has agreed there, and gives back what the page sent to this computer. */
 export async function askBrowser(given: string | undefined, { asked, done: finish, by, tools, allowHttp }: How): Promise<Config & { vault: Vault }> {

@@ -13,6 +13,7 @@ import { findApp } from '../shared/ops.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import { looksSensitive, providerForKey, providerForPackage, providerOfServer, PROVIDERS } from '../shared/providers.ts'
 import { changeCurrency, costReport, datesBetween, daysUntil, findIssues, readAmount, yearAhead } from '../shared/report.ts'
+import { isNewer } from '../shared/text.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
 const rec = (r: object) => ({ ...base, ...r }) as Rec
@@ -398,4 +399,10 @@ test('services are known by the names of their variables, and an ordinary word i
   assert.equal(providerForPackage('@arcjet/next')?.id, 'arcjet')
   assert.equal(providerOfServer({ name: 'web-socket-tools' }), undefined)
   assert.equal(providerOfServer({ name: 'honeycomb' })?.id, 'honeycomb')
+})
+
+test('which of two versions is newer', () => {
+  for (const [a, b] of [['0.7.131', '0.7.130'], ['0.8.0', '0.7.999'], ['1.0.0', '0.9.9'], ['0.7.100', '0.7.99']] as const) assert.deepEqual([isNewer(a, b), isNewer(b, a), isNewer(a, a)], [true, false, false])
+  // A server from before this was sent, and one that says something odd.
+  for (const odd of [undefined, '', 'x', 'x.y.z', '<b>']) assert.equal(isNewer(odd, '0.7.1'), false)
 })

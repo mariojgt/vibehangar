@@ -11,7 +11,7 @@ import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { showDay } from '../log.tsx'
 import { refreshNow, useBusy } from '../refresh.ts'
 import { act, go, useData } from '../store.ts'
-import { CLI } from './connect.tsx'
+import { CLI, getProgram } from './connect.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Empty, Ext, IconButton, Input, Page, Segmented, Select, Tag } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 
@@ -67,7 +67,7 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
         <p className="text-ink2">{busy ? 'Reading it now.' : l?.at ? `Read ${ago(l.at)}${facts.length ? `: ${facts.join(', ')}` : ''}.` : program ? 'Nothing was read with this token so far.' : 'Nothing was read so far.'}</p>
         {twin && <p className="text-[0.92rem] text-ink2">This is the same account as {twin.name}, so you can disconnect one of them.</p>}
         {program && (!l?.at || l.error) && (
-          <div><p className="mb-2 text-[0.92rem] text-ink2">{CONNECTOR_NAME[c.provider]} does not answer web pages, so your computer asks it. That happens by itself when an AI tool uses Vibehangar, or right now with this command. <a href="#/connect" className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">Set up the program</a> first if you have not yet.</p><CodeBlock wrap code={`${CLI} sync ${c.provider} --now`} /></div>
+          <div><p className="mb-2 text-[0.92rem] text-ink2">{CONNECTOR_NAME[c.provider]} does not answer web pages, so your computer asks it. That happens by itself when an AI tool uses Vibehangar, or right now with this command, which also gets the newest program. <a href="#/connect" className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">Set up the program</a> first if you have not yet.</p><CodeBlock wrap code={`${getProgram()} && ${CLI} sync ${c.provider} --now`} /></div>
         )}
         {l?.notes.map((n) => <p key={n} className="text-[0.92rem] text-ink2">{n}</p>)}
         {c.provider === 'aws' && <p className="text-[0.92rem] text-ink2">AWS charges $0.01 each time you refresh.</p>}

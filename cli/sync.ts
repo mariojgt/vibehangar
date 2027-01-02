@@ -12,7 +12,7 @@ export async function readQuietly(vault: Vault, o: { fetch?: typeof fetch } = {}
 export async function syncAccounts(vault: Vault, o: { account?: string; now?: boolean } = {}): Promise<string[]> {
   const q = o.account?.toLowerCase()
   const list = vault.data.connections.filter((c) => !q || c.id === o.account || c.name.toLowerCase() === q || c.provider === q)
-  if (!list.length) throw new Error(q ? `No connected account is called "${o.account}".` : 'No accounts are connected yet. Connect them in the web app under Accounts.')
+  if (!list.length) throw new Error(q ? `No connected account is called "${o.account}". ${vault.data.connections.length ? `There is ${vault.data.connections.map((c) => c.name).join(', ')}.` : 'None is connected yet.'} Connect it in the web app under Accounts.` : 'No accounts are connected yet. Connect them in the web app under Accounts.')
   const out: string[] = []
   // One after another, so two refreshes never write at the same time.
   for (const c of list) {

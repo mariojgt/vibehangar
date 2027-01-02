@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { createToken } from '../../shared/auth.ts'
 import { cli } from '../helpers.ts'
 import { demo, open, startUi, unlock } from './browser.ts'
 
@@ -98,6 +99,44 @@ test('a token made in the page connects the downloaded program, and the open pag
     await p.getByText(/\(My computer\)/).first().waitFor()
     await p.getByText('turned off AI access').waitFor()
     assert.deepEqual(ui.problems, [])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    await ui.stop()
+  }
+})
+
+test('an old program says that it is old, and gets the new one only when it is told to', async () => {
+  const ui = await startUi()
+  const home = mkdtempSync(join(tmpdir(), 'vibehangar-old-'))
+  try {
+    const { url, vault } = await demo(ui)
+    const now = (await (await fetch(`${url}/api/status`)).json() as { version: string }).version
+    const program = join(home, 'cli.mjs')
+    const newest = await (await fetch(`${url}/cli.mjs`)).text()
+    writeFileSync(program, newest.replaceAll(now, '0.7.100'))
+    const env = { PATH: process.env.PATH!, VIBEHANGAR_HOME: home, VIBEHANGAR_URL: url, VIBEHANGAR_TOKEN: await createToken(vault, 'Old', { write: true, secrets: 'use' }, null), BROWSER: 'none' }
+    const run = (...args: string[]) => cli(args, env, '', program)
+    const hint = `This program is 0.7.100, and your server has ${now}. Get the new one with: node `
+    assert.equal((await run('--version')).out.trim(), '0.7.100')
+
+    // To an AI tool it says so once a day, and next to an answer that is otherwise the same.
+    const ask = async () => {
+      const client = new Client({ name: 'test', version: '1' })
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [program, 'mcp'], env, cwd: home }))
+      const said = [0, 1].map(async () => ((await client.callTool({ name: 'overview', arguments: {} })) as { content: { text: string }[] }).content.map((c) => c.text))
+      return Promise.all(said).then(async (x) => (await client.close(), x.flat().filter((t) => t.includes(hint)).length))
+    }
+    assert.deepEqual([await ask(), await ask()], [1, 0])
+    // When something is not there, that may be the reason.
+    assert.match((await run('sync', 'fly', '--now')).err, /No connected account is called "fly"\. There is [^]*update/)
+    assert.ok((await run('status')).err.includes(hint))
+    assert.equal(readFileSync(program, 'utf8').includes('0.7.100'), true, 'nothing is replaced by itself')
+
+    assert.match((await run('update')).out, new RegExp(`^Updated from 0\\.7\\.100 to ${now.replaceAll('.', '\\.')}\\.`))
+    assert.equal(readFileSync(program, 'utf8'), newest)
+    assert.match((await run('update')).out, /^This is the newest one/)
+    assert.equal((await run('status')).err, '')
+    assert.deepEqual(readdirSync(home).filter((f) => f.endsWith('.mjs')), ['cli.mjs'])
   } finally {
     rmSync(home, { recursive: true, force: true })
     await ui.stop()
