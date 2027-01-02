@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto'
-import { basename, join } from 'node:path'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { holdsKey, inBrowser, keysIn, LEAK_ORDER, looksReal, madeForAll, sentToBrowser } from '../shared/leaks.ts'
 import type { Leak, Needs } from '../shared/model.ts'
-import { readAtMost } from './files.ts'
-import { git } from './git.ts'
+import { basename, join } from './disk.ts'
+import { blobId, ignoredIn, trackedIn, versions, versionsOf } from './git.ts'
 
 /** Files with settings of an app that are meant to be in the repository. */
 const SHIPS_WITH_APP = /^(google-services\.json|GoogleService-Info\.plist)$|\.(mobileprovision)$/
@@ -82,11 +80,9 @@ export function findLeaks(dir: string, o: Project): Leak[] {
   const code = o.keys.found.filter((x) => !o.named.has(x.file))
   const all = [...secret.map((x) => x.path), ...code.map((x) => x.file)]
   if (!all.length) return sorted(out)
-  const list = git(dir, ['--literal-pathspecs', 'ls-files', '-z', '--', ...all])
-  if (!list.ok) return sorted([...out, ...code])
-
-  const tracked = new Set(list.out.toString('utf8').split('\0'))
-  const ignored = ignoredBy(dir, all.filter((x) => !tracked.has(x)))
+  const tracked = trackedIn(dir, all)
+  if (!tracked) return sorted([...out, ...code])
+  const ignored = ignoredIn(dir, all.filter((x) => !tracked.has(x)))
   for (const x of secret) {
     if (tracked.has(x.path)) say('repo', x.path, x.what)
     else if (!ignored.has(x.path)) say('next', x.path, x.what)
@@ -97,49 +93,22 @@ export function findLeaks(dir: string, o: Project): Leak[] {
 }
 const sorted = (list: Leak[]): Leak[] => list.sort((a, b) => LEAK_ORDER.indexOf(a.where) - LEAK_ORDER.indexOf(b.where)).slice(0, 100)
 
-/** The ones git leaves out. A file git cannot say anything about counts as left out, such as one in a submodule. */
-function ignoredBy(dir: string, paths: string[]): Set<string> {
-  if (!paths.length) return new Set()
-  const all = git(dir, ['check-ignore', '-z', '--stdin'], paths.join('\0') + '\0')
-  if (all.status === 0 || all.status === 1) return new Set(all.out.toString('utf8').split('\0'))
-  return new Set(paths.filter((p) => git(join(dir, p, '..'), ['check-ignore', '-q', '--', basename(p)]).status !== 1))
-}
-
 /** Keys that are in an older version of a settings file, or a key file that was there once, when they are the ones in use now. */
 function inHistory(dir: string, o: Project, now: string[]): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const { mine } = o.keys
   const files = new Map(o.files.filter((f) => now.includes(f.path)).map((f) => [blobId(join(dir, f.path)), f.purpose]))
-  const like = [':(glob)**/.env*', ...new Set([...files.keys()].length ? o.files.map((f) => `:(glob)**/*${/\.\w+$/.exec(f.path)?.[0] ?? basename(f.path)}`) : [])]
-  // Every commit that changed such a file, and what the file became.
-  const commits = git(dir, ['rev-list', '--all', '--full-history', '--', ...like])
-  if (!commits.ok || !commits.out.length) return out
-  const changes = git(dir, ['diff-tree', '--stdin', '--no-commit-id', '--root', '-r', '-m', '--raw', '--no-abbrev', '-z', '--', ...like], commits.out).out.toString('utf8').split('\0')
-  const blobs = new Map<string, string>()
-  for (let i = 0; i + 1 < changes.length; i += 2) {
-    const id = changes[i]!.split(' ')[3]
-    const path = changes[i + 1]!
-    if (!id || /^0+$/.test(id)) continue
+  const like = ['**/.env*', ...new Set(files.size ? o.files.map((f) => `**/*${/\.\w+$/.exec(f.path)?.[0] ?? basename(f.path)}`) : [])]
+  const old = new Map<string, string>()
+  for (const { id, path } of versionsOf(dir, like)) {
     const purpose = files.get(id)
     if (purpose) out.set(path, [purpose])
-    else if (mine.size && o.isEnvFile(basename(path)) && blobs.size < MAX_OLD) blobs.set(id, path)
+    else if (mine.size && o.isEnvFile(basename(path)) && old.size < MAX_OLD) old.set(id, path)
   }
-  if (!blobs.size) return out
-  const { out: all } = git(dir, ['cat-file', '--batch'], [...blobs.keys()].join('\n') + '\n')
-  let at = 0
-  for (const path of blobs.values()) {
-    const eol = all.indexOf(10, at)
-    if (eol < 0) break
-    const size = Number(/ blob (\d+)$/.exec(all.toString('utf8', at, eol))?.[1])
-    if (!Number.isFinite(size)) { at = eol + 1; continue }
-    const names = parseDotenv(all.toString('utf8', eol + 1, eol + 1 + size)).flatMap((p) => mine.get(p.value) ?? [])
+  for (const [id, text] of versions(dir, [...old.keys()])) {
+    const path = old.get(id)!
+    const names = parseDotenv(text).flatMap((p) => mine.get(p.value) ?? [])
     if (names.length) out.set(path, [...new Set([...(out.get(path) ?? []), ...names])])
-    at = eol + 1 + size + 1
   }
   return out
-}
-/** What git calls a file with this content. */
-function blobId(path: string): string {
-  const bytes = readAtMost(path, 5_000_000) ?? Buffer.alloc(0)
-  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
 }
