@@ -8,6 +8,39 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { cli } from '../helpers.ts'
 import { demo, open, startUi, unlock } from './browser.ts'
 
+test('the page explains the setup, and the text for an AI never contains the token', async () => {
+  const ui = await startUi()
+  try {
+    const { url } = await demo(ui)
+    const p = await ui.page()
+    await unlock(p, url)
+    await open(p, '/connect')
+    await p.getByText('Not connected yet').waitFor()
+    await p.getByText('They connect through MCP').waitFor()
+
+    // The choice reaches the token, by keyboard as well.
+    await p.getByRole('radio', { name: /^Use, without showing them/ }).focus()
+    await p.keyboard.press('ArrowRight')
+    assert.equal(await p.getByRole('radio', { name: /^No access/ }).isChecked(), true)
+    await p.getByRole('button', { name: 'Create token' }).click()
+    const token = (await p.getByRole('dialog').locator('code').first().innerText()).trim()
+    await p.getByRole('button', { name: 'Done' }).click()
+    await p.getByText(/Secrets: no access/).waitFor()
+
+    await p.getByRole('button', { name: 'My AI does it' }).click()
+    const text = await p.locator('code', { hasText: 'Set up Vibehangar for yourself' }).innerText()
+    assert.match(text, /Never ask me for the token/)
+    assert.ok(text.includes(`${new URL(url).origin}/cli.mjs`))
+    assert.ok(!(await p.locator('main').innerText()).includes(token), 'the token is gone from the page once the dialog is closed')
+
+    // The examples name an app of this vault.
+    await p.getByText('What does Invoice Fox need before it runs on this computer?').waitFor()
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    await ui.stop()
+  }
+})
+
 test('a token made in the page connects the downloaded program, and the open page shows what the AI changes', async () => {
   const ui = await startUi()
   const home = mkdtempSync(join(tmpdir(), 'vibehangar-home-'))
@@ -17,7 +50,7 @@ test('a token made in the page connects the downloaded program, and the open pag
     await unlock(p, url)
     await open(p, '/connect')
     await p.getByRole('button', { name: 'Create token' }).click()
-    const token = (await p.getByRole('dialog').locator('code').last().innerText()).trim()
+    const token = (await p.getByRole('dialog').locator('code').first().innerText()).trim()
     await p.getByRole('button', { name: 'Done' }).click()
 
     // The single file the server hands out, run from an empty folder: it must need nothing else.
