@@ -111,8 +111,92 @@ test('values come out as they were written', () => {
   assert.deepEqual(read(JSON.stringify({ Parameters: [{ Name: '/shop/API_KEY', Value: 'abc' }] })), ['JSON', { API_KEY: 'abc' }], 'AWS Parameter Store')
 })
 
+const PEM = '-----BEGIN X-----\nabc=\nA=b\n-----END X-----'
+const partsOf = (text: string) => Object.fromEntries((readPasted(text).parts ?? []).map((p) => [p.name, Object.fromEntries(p.pairs.map((x) => [x.key, x.value]))]))
+
+test('JSON with comments keeps the environments apart, and is never read as something else', () => {
+  const text = `{
+  // settings, for "all"
+  "name": "shop",
+  "vars": { "API_URL": "https://dev.example", },
+  "env": {
+    /* { "API_URL": "no" } */
+    "production": { "vars": { "API_URL": "https://live.example", "PORT_A": 3000 } },
+    "staging": { "vars": { "API_URL": "https://staging.example//x", "PORT_A": 4000, } },
+  }
+}`
+  const parts = partsOf(text)
+  assert.deepEqual([parts.production, parts.staging], [{ API_URL: 'https://live.example', PORT_A: '3000' }, { API_URL: 'https://staging.example//x', PORT_A: '4000' }])
+  assert.equal(readPasted(text).as, 'JSON')
+  assert.deepEqual(read(`{ API_KEY: 'abc', DB_URL: "${DB}" }`), ['JSON', both], 'as in JavaScript')
+  const broken = readPasted('{\n  "API_KEY": "abc",\n  "env": { "production": { "API_KEY": "live" \n')
+  assert.deepEqual(broken.pairs.filter((p) => p.key === 'API_KEY' && p.value !== 'abc'), [], 'cut off in the middle')
+  assert.deepEqual(read(JSON.stringify({ containerDefinitions: [{ name: 'WEB', environment: [{ name: 'PORT_A', value: '80' }] }, { name: 'worker', environment: [{ name: 'QUEUE', value: 'q' }] }] })), ['JSON', { PORT_A: '80', QUEUE: 'q' }], 'a container with a name like a variable')
+})
+
+test('YAML: text over several lines, anchors, maps on one line, and name and value in any order', () => {
+  const pem = PEM.replaceAll('\n', '\n      ')
+  assert.deepEqual(read(`env:\n  - name: PEM_A\n    value: |\n      ${pem}\n  - value: x\n    name: FIRST\n  - name: OTHER\n    value: y`), ['YAML', { PEM_A: PEM, FIRST: 'x', OTHER: 'y' }])
+  assert.deepEqual(read('services:\n  - type: web\n    name: shop\n    envVars:\n      - key: API_KEY\n        value: abc\n      - key: PORT_A\n        value: 3000\n      - key: ELSEWHERE\n        sync: false'), ['YAML', { API_KEY: 'abc', PORT_A: '3000' }], 'Render')
+  assert.deepEqual(read('a: &common\n  LOG_A: info\nservices:\n  web:\n    environment:\n      <<: *common\n      API_KEY: &key abc\n      SAME_KEY: *key'), ['YAML', { LOG_A: 'info', API_KEY: 'abc', SAME_KEY: 'abc' }])
+  assert.deepEqual(read('services:\n  web:\n    environment: { API_KEY: abc, PORT_A: "3000" } # mine'), ['YAML', { API_KEY: 'abc', PORT_A: '3000' }])
+  assert.deepEqual(read('env:\n  LONG_A: "first\n    second\\\n    third"\n  PLAIN_A: one\n    two\n  NEXT_A: \'it\'\'s\n\n    y\''), ['YAML', { LONG_A: 'first secondthird', PLAIN_A: 'one two', NEXT_A: "it's\ny" }])
+  const odd = readPasted('env:\n  API_KEY: !vault |\n    abc\n  DB_URL: *nowhere\n  PORT_A: 1')
+  assert.deepEqual([odd.pairs, odd.unread], [[{ key: 'PORT_A', value: '1' }], ['API_KEY', 'DB_URL']], 'what only another program understands is said, and not guessed')
+})
+
+test('commands: several on a line, values over several lines, and the environment that each is for', () => {
+  const two = { A_KEY: 'x', B_KEY: 'y' }
+  for (const text of ['$env:A_KEY="x"; $env:B_KEY="y"', 'export A_KEY=x; export B_KEY=y', 'export A_KEY=x B_KEY=y', 'netlify env:set A_KEY x\nnetlify env:set B_KEY y', 'eas env:create --name A_KEY --value x && eas env:create --name B_KEY --value "y"']) assert.deepEqual(read(text), ['commands', two], text)
+  assert.deepEqual(read(`fly secrets set PEM_A="${PEM}" \\\n  B_KEY='it'"'"'s'`), ['commands', { PEM_A: PEM, B_KEY: "it's" }])
+  assert.deepEqual(partsOf('gh secret set API_KEY --env production --body "live"\ngh secret set API_KEY --env staging --body "test"'), { production: { API_KEY: 'live' }, staging: { API_KEY: 'test' } })
+  assert.deepEqual(partsOf('heroku config:set API_KEY=live -a shop-live\nheroku config:set API_KEY=test -a shop-staging'), { 'shop-live': { API_KEY: 'live' }, 'shop-staging': { API_KEY: 'test' } })
+  assert.deepEqual(readPasted('fly secrets set B_KEY=y A_KEY="never ends').unread, ['A_KEY'])
+})
+
+test('a table without values gives none, and only clear names stand for an environment', () => {
+  assert.deepEqual(readPasted('| Variable | Description |\n|---|---|\n| API_KEY | Your key |\n| PORT_A | Where it listens |').pairs, [])
+  assert.deepEqual(readPasted('| Name | Type | Default |\n|---|---|---|\n| PORT_A | number | 3000 |').pairs, [])
+  assert.deepEqual(read('| Variable | Description | Value |\n|---|---|---|\n| API_KEY | Your key | abc |'), ['a table', { API_KEY: 'abc' }])
+  const pick = (names: string[], type: 'production' | 'staging' | 'local') => partFor(names.map((name) => ({ name, pairs: [] })), { name: 'Main', type })?.name
+  for (const name of ['pre-prod', 'live-chat', 'non-prod', 'products']) assert.equal(pick([name, 'x'], 'production'), undefined, name)
+  assert.equal(pick(['pre-prod', 'prod'], 'staging'), 'pre-prod')
+  assert.equal(pick(['shop-production', 'shop-staging'], 'production'), 'shop-production')
+  assert.deepEqual(read(`[vars]\nPEM_A = """\n${PEM}"""\nPATH_A = '''C:\\x'''\nSIGN_A = "\\u20ac"`), [undefined, { PEM_A: PEM, PATH_A: 'C:\\x', SIGN_A: '€' }], 'TOML')
+})
+
+test('whatever is in a value, each format gives it back as it was', () => {
+  // Always the same numbers, so that a failure can be repeated.
+  let seed = 7
+  const pick = <T>(list: T[]) => list[(seed = (seed * 48271) % 2147483647) % list.length]!
+  const bits = [...'abcXYZ019 -_.:/@#&*!|>%\'"`$\\{}[](),;=?+~^<', '\n', '  ', ': ', ' #', 'é', '€', '--', ' && ', "''", '""', '\\n', '://', PEM, 'A=b', '\nAPI_KEY=no\n']
+  const sh = (s: string) => `'${s.replaceAll("'", `'"'"'`)}'`
+  const formats: Record<string, (d: [string, string][]) => string> = {
+    JSON: (d) => JSON.stringify(Object.fromEntries(d), null, 2),
+    'JSON with comments': (d) => `// it's "mine" {\n{ /* " */\n${d.map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}, // { A_B: "x" }`).join('\n')}\n}`,
+    export: (d) => d.map(([k, v]) => `export ${k}=${sh(v)}`).join('\n'),
+    'export on a line': (d) => d.map(([k, v]) => `export ${k}=${sh(v)}`).join('; '),
+    fly: (d) => `fly secrets set ${d.map(([k, v]) => `${k}=${sh(v)}`).join(' ')}`,
+    docker: (d) => `docker run ${d.map(([k, v]) => `-e ${sh(`${k}=${v}`)}`).join(' \\\n  ')} app`,
+    gh: (d) => d.map(([k, v]) => `gh secret set ${k} --body ${sh(v)}`).join('\n'),
+    PowerShell: (d) => d.map(([k, v]) => `$env:${k} = '${v.replaceAll("'", "''")}'`).join('\n'),
+    TOML: (d) => `[vars]\n${d.map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join('\n')}`,
+    YAML: (d) => `env:\n${d.map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`).join('\n')}`,
+    Kubernetes: (d) => `env:\n${d.map(([k, v]) => `  - name: ${k}\n    value: |-\n      ${v.replaceAll('\n', '\n      ')}`).join('\n')}`,
+    CSV: (d) => `name,value\n${d.map(([k, v]) => `${k},"${v.replaceAll('"', '""')}"`).join('\n')}`,
+  }
+  for (let i = 0; i < 1200; i++) {
+    const d = ['API_KEY', 'DB_URL', 'PORT_A'].map((k): [string, string] => [k, Array.from({ length: 1 + (i % 9) }, () => pick(bits)).join('').trim() || 'x'])
+    const [name, write] = Object.entries(formats)[i % 12]!
+    const r = readPasted(write(d))
+    assert.deepEqual(Object.fromEntries(r.pairs.map((p) => [p.key, p.value])), Object.fromEntries(d), `${name}\n${write(d)}`)
+  }
+})
+
 test('large and odd texts are read quickly', () => {
   const t = performance.now()
-  for (const x of ['"', "'", '""', 'A"', '"\n', "'\n", '\\', 'A: |\n', '$env:A=', ' ', 'A ', '- "A=', '|', ',"', '"a""b"\n', 'A=b ', '{"A":', 'setx ', '\t', 'data:\n', '- kind: Secret\n  data:\n', '[a]\n', '[a]\nA=1\n', 'set A=^&', '|\\', ' - name: x\n', '$env:A="`']) readPasted(x.repeat(40000))
-  assert.ok(performance.now() - t < 15000, `${Math.round(performance.now() - t)} ms`)
+  const odd = ['"', "'", '""', 'A"', '"\n', "'\n", '\\', 'A: |\n', '$env:A=', ' ', 'A ', '- "A=', '|', ',"', '"a""b"\n', 'A=b ', '{"A":', 'setx ', '\t', 'data:\n', '- kind: Secret\n  data:\n', '[a]\n', '[a]\nA=1\n', 'set A=^&', '|\\', ' - name: x\n', '$env:A="`',
+    'A: "x\n', "A: 'x\n", ' <<: *a\n A: 1\n', 'a: {A: \n', 'a: [A=\n', 'A="""', "A='''\n", '=@"\n', '/*', ', ', '{ A: x,', 'export A=b;', 'export A=x B="\n', 'A: a\n  b\n', '- value: x\n', 'a: &a\n  A: 1\n', '|\n', 'fly set A="\n']
+  for (const x of odd) for (const before of ['', '{']) readPasted(before + x.repeat(40000))
+  assert.ok(performance.now() - t < 20000, `${Math.round(performance.now() - t)} ms`)
 })
