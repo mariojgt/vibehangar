@@ -53,7 +53,7 @@ test('filters say how many there are, and lead back when theirs is empty', async
   await box(p).getByRole('button', { name: 'Add it as a service' }).click()
   assert.equal(await p.getByRole('dialog').getByLabel('Name', { exact: true }).inputValue(), 'zzzzzz')
   await p.keyboard.press('Escape')
-  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' })
   assert.deepEqual(ui.problems, [])
 })
 

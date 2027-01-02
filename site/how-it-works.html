@@ -22,14 +22,18 @@
 <link rel="preload" href="/site/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site/site.css">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Vibehangar", "item": "https://vibehangar.com/"}, {"@type": "ListItem", "position": 2, "name": "How it works", "item": "https://vibehangar.com/how-it-works"}]}</script>
+<link rel="stylesheet" href="/site/story.css">
+<script src="/site/story.js" type="module"></script>
 </head>
 <body>
 <div class="wrap">
   <header><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="210" height="36"></a><a href="/how-it-works" aria-current="page">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a class="keep" href="/login">Sign in</a><a class="button" href="/login#/new">Create an account</a></header>
-  <main class="top">
+</div>
+<main>
+<div class="wrap top">
     <h1>How Vibehangar works</h1>
     <p>You point it at your projects. It finds the keys, services and domains, locks them on your computer, and keeps one record that you and your AI tools can use.</p>
-  </main>
+    <p class="cue"><span class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>Scroll down and follow one app</p>
 </div>
 
 <section class="light" id="problem"><div class="wrap">
@@ -48,14 +52,41 @@
   </table>
 </div></section>
 
-<section id="steps"><div class="wrap">
+<section class="story" id="steps"><div class="wrap">
   <h2>From scattered to sorted</h2>
-  <ol class="steps">
-    <li><span class="sign">1</span><h3>Create your vault</h3><p class="dust">Choose a master password. It encrypts everything, and only you know it. You also get a recovery key, in case you forget the password.</p></li>
-    <li><span class="sign">2</span><h3>Let it read your projects</h3><div><p class="dust">Choose your projects folder, and the page finds every project in it, with its .env files, services, domains and signing keys. Your files stay on your computer while it looks. It shows what it found, and saves it only when you say so. The same works in a terminal:</p><pre>node ~/.vibehangar/cli.mjs scan ~/code</pre></div></li>
-    <li><span class="sign">3</span><h3>Connect your AI</h3><div><p class="dust">One command opens your browser. You choose which AI tools on your computer to connect and what they may do. From then on they can look up an app, write its .env file, and record what they add.</p><pre>npx vibehangar@latest login</pre></div></li>
-    <li><span class="sign">4</span><h3>Keep an eye on everything</h3><p class="dust">Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS, Sentry, Google Analytics, Search Console, Microsoft Clarity or Stripe to see releases, failed builds, errors, visitors, income and real costs next to each app. It only reads from them.</p></li>
-  </ol>
+  <div class="follow">
+    <div class="stage" data-step="2" aria-hidden="true">
+        <svg class="hangar" viewBox="0 0 560 560"><path pathLength="1" d="M30 560V281A250 250 0 0 1 530 281V560"/></svg>
+        <div class="side mine">Your computer</div><div class="border"></div><div class="side theirs">The server</div>
+        <div class="chip c1"><b data-locked="q9Xk2vB7mZr0LhT4…">STRIPE_SECRET_KEY</b><em>Key</em><small>in an old chat</small></div>
+        <div class="chip c2"><b data-locked="Zt1uE6nPaf3RjK…">OPENAI_API_KEY</b><em>Key</em><small>on the old laptop</small></div>
+        <div class="chip c3"><b data-locked="H7gVb2xNwM9o…">DATABASE_URL</b><em>Key</em><small>in a folder called new-2</small></div>
+        <div class="chip c4"><b data-locked="yWc8Kd5sQeR1uT…">upload-key.jks</b><em>File</em><small>in a cloud drive</small></div>
+        <div class="chip c5"><b data-locked="eY1uCi4lo0sQx…">tidewatch.app</b><em>Domain</em><small>at some registrar</small></div>
+        <div class="chip c6"><b data-locked="Lp3aVn8Ju6R…">Vercel, $20</b><em>Cost</em><small>on a card statement</small></div>
+        <div class="whose">Tidewatch</div>
+        <svg class="bolt" viewBox="0 0 48 56"><path d="M12 26V16A12 12 0 0 1 36 16V26" fill="none" stroke="#ffc61a" stroke-width="7"/><rect x="2" y="24" width="44" height="32" rx="5" fill="#ffc61a"/><circle cx="24" cy="40" r="5" fill="#16181b"/></svg>
+        <div class="pass">Master password ••••••••</div>
+        <div class="talk"><div class="you">Write the production .env of Tidewatch.</div><div class="tool">write_env_file</div><div class="ai">Done. I wrote 3 keys to .env and got only their names back.</div><div class="file">STRIPE_SECRET_KEY=••••••
+OPENAI_API_KEY=••••••
+DATABASE_URL=••••••</div></div>
+        <div class="tiles">
+          <div class="tile"><strong>$63</strong><span>this month, all apps</span><svg viewBox="0 0 120 40" preserveAspectRatio="none"><rect x="0" y="26" width="12" height="14" rx="1"/><rect x="18" y="23" width="12" height="17" rx="1"/><rect x="36" y="24" width="12" height="16" rx="1"/><rect x="54" y="17" width="12" height="23" rx="1"/><rect x="72" y="11" width="12" height="29" rx="1"/><rect x="90" y="13" width="12" height="27" rx="1"/><rect x="108" y="4" width="12" height="36" rx="1"/></svg></div>
+          <div class="tile late"><strong>12 days</strong><span>until tidewatch.app runs out</span><code>Auto-renew is off</code></div>
+          <div class="tile fail"><strong>Failed</strong><span>the last release of Tidewatch</span><code>main: Fix cart</code></div>
+          <div class="tile"><strong>1,204</strong><span>visits in 14 days</span><svg viewBox="0 0 120 40"><path pathLength="1" d="M2 34L14 30L26 32L38 22L50 25L62 16L74 19L86 10L98 13L118 3"/></svg></div>
+        </div>
+    </div>
+    <ol class="beats">
+      <li class="beat"><span class="sign">1</span><h3>It starts like this</h3><p class="dust">A key in an old chat, a .env file on the old laptop, a domain at some registrar. You know where everything is, until the tenth app.</p></li>
+      <li class="beat"><span class="sign">2</span><h3>Create your vault</h3><p class="dust">Choose a master password. It encrypts everything, and only you know it. You also get a recovery key, in case you forget the password.</p></li>
+      <li class="beat"><span class="sign">3</span><h3>Let it read your projects</h3><p class="dust">Choose your projects folder, and the page finds every project in it, with its .env files, services, domains and signing keys. It shows what it found, and saves it only when you say so. Once step 6 is done, the same works in a terminal:</p><pre>npx vibehangar@latest scan ~/code</pre></li>
+      <li class="beat"><span class="sign">4</span><h3>Your browser locks it</h3><p class="dust">Your files stay on your computer while it looks. What you save is encrypted there too, before anything is sent. Names and notes are locked the same way as the keys.</p></li>
+      <li class="beat"><span class="sign">5</span><h3>The server gets only this</h3><p class="dust">It keeps the locked version, so all your computers can use it. Your password never goes there, so the server cannot open what it holds.</p></li>
+      <li class="beat"><span class="sign">6</span><h3>Connect your AI</h3><p class="dust">One command opens your browser. You choose which AI tools on your computer to connect and what they may do. From then on they can look up an app, write its .env file, and record what they add.</p><pre>npx vibehangar@latest login</pre></li>
+      <li class="beat"><span class="sign">7</span><h3>Keep an eye on everything</h3><p class="dust">Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS, Sentry, Google Analytics, Search Console, Microsoft Clarity or Stripe to see releases, failed builds, errors, visitors, income and real costs next to each app. It only reads from them.</p></li>
+    </ol>
+  </div>
 </div></section>
 
 <section class="apron" id="encryption"><div class="wrap">
@@ -78,7 +109,7 @@ H7gVb2xNwM9oCi4l…eY1u</pre></div>
 </div></section>
 
 <section class="light" id="ai"><div class="wrap">
-  <div class="split"><div><h2>You decide what AI can do</h2><p>Your AI tools sign in with a token, and you choose what each token may do. The server enforces it, and a log shows what each tool read or changed.</p><p>One switch turns all AI access off at once. You can also turn it on for an hour, and it switches itself off again.</p></div><img src="/site/connect.webp" alt="The Connect AI page, with steps for each AI tool" width="1440" height="1060" loading="lazy"></div>
+  <div class="split"><div><h2>You decide what AI can do</h2><p>Your AI tools sign in with a token, and you choose what each token may do. The server enforces it, and a log shows what each tool read or changed.</p><p>One switch turns all AI access off at once. You can also turn it on for an hour, and it switches itself off again.</p></div><img src="/site/connect.webp" alt="The Connect AI page, with steps for each AI tool" width="1440" height="900" loading="lazy"></div>
   <table class="compare">
     <thead><tr><th scope="col">Level</th><th scope="col">What the AI gets</th></tr></thead>
     <tbody>
@@ -108,6 +139,7 @@ H7gVb2xNwM9oCi4l…eY1u</pre></div>
     <div><h3>On your own server</h3><p>Free and open source under the MIT license. It runs in Docker, on your computer or on a server you rent.</p><a class="button" href="https://github.com/mariojgt/vibehangar">Get it on GitHub</a></div>
   </div>
 </div></section>
+</main>
 <div class="wrap"><footer><a href="/"><img src="/site/logo.svg" alt="Vibehangar" width="170" height="29"></a><a href="/how-it-works">How it works</a><a href="/how-it-works#encryption">Encryption</a><a href="/help">Help</a><a href="https://github.com/mariojgt/vibehangar">GitHub</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/security">Security</a><a href="/login">Sign in</a><p class="dust">vibehangar.com is run by THEDEVREALM LIMITED, registered in England and Wales under number 15762855. Registered office: 2 Brookdale Farm, Broadstone, Dorset, BH18 9BH, England.</p></footer></div>
 </body>
 </html>
