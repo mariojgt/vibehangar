@@ -8,6 +8,7 @@ test('only the program that asked can open the token, and only as the answer to 
   const handed = { address: 'https://vault.example/v/u-1', token: 'a made-up token' }
   const sealed = await seal(mine.asking, handed)
   assert.deepEqual(await mine.open(sealed), handed)
+  assert.deepEqual(await mine.open(await seal(mine.asking, { ...handed, tools: ['cursor'] })), { ...handed, tools: ['cursor'] })
   assert.ok(!sealed.includes('made-up') && !atob(sealed.split('v1.')[1]!.replace(/-/g, '+').replace(/_/g, '/')).includes('made-up'))
   await assert.rejects(other.open(sealed))
   // Locked with the right key, but for another moment or another port.
@@ -19,6 +20,9 @@ test('only the program that asked can open the token, and only as the answer to 
 test('the address says who asks and where to answer, and nothing else gets through', async () => {
   const { asking } = await ask(50123, "Ana's Mac / 2")
   assert.deepEqual(readAsking(askingHash(asking)), asking)
+  const more = { ...asking, by: 'claude-code', tools: ['cursor', 'lm-studio'] }
+  for (const a of [more, { ...asking, by: 'cursor' }, { ...asking, tools: ['cursor'] }]) assert.deepEqual(readAsking(askingHash(a)), a)
+  for (const odd of ['/x', '/a~b/c', '/<b>~', '/~../x', `/${'x'.repeat(31)}~`]) assert.equal(readAsking(askingHash(asking) + odd), null, odd)
   assert.match(await checkCode(asking), /^[A-Z2-9]{3}-[A-Z2-9]{3}$/)
   assert.notEqual(await checkCode(asking), await checkCode({ ...asking, port: 50124 }))
   const as = (port: string, name = 'Mac') => readAsking(`#/computer/${port}/${asking.state}/${asking.key}/${name}`)

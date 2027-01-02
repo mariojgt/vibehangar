@@ -23,8 +23,9 @@ import { CONNECTOR_NAME } from '../shared/connectors.ts'
 import { actuals, allVisits, type AppVisits, appLive, liveAlerts, liveEvents, liveRows, type LiveRow, isPublic } from '../shared/live.ts'
 import { appMonthly, costReport, dayOf, findIssues, keyReview, lastWorked, money, renewals } from '../shared/report.ts'
 import type { Change, Vault } from '../shared/vault.ts'
-import { clientLabel } from '../shared/clients.ts'
-import { connect } from './config.ts'
+import { ApiError } from '../shared/api.ts'
+import { type AiClient, clientLabel, whoIs } from '../shared/clients.ts'
+import { signingIn } from './signin.ts'
 import { readQuietly, syncAccounts } from './sync.ts'
 import { checkFolderForTools, checkReadForTools, checkWrite, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
@@ -52,18 +53,31 @@ More:
 const tellLeak = (x: Leak): string => `${LEAK_TEXT[x.where].title}: ${sayLeak(x)}. ${LEAK_TEXT[x.where].fix}`
 const clean = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 
-export function createMcpServer(open: () => Promise<Vault>, version: string, o: { readAccounts?: boolean } = {}): McpServer {
+/** Opens the vault for an AI tool. `again` when the access of the one from before has ended. */
+export type Open = (by?: AiClient, again?: boolean) => Promise<Vault>
+
+export function createMcpServer(open: Open, version: string, o: { readAccounts?: boolean } = {}): McpServer {
   let vault: Promise<Vault> | null = null
   let lookedAt = 0
   /** Connects on first use, so a stopped tracker gives a clear message instead of a dead MCP server. */
   const ready = async (): Promise<Vault> => {
-    vault ??= open().catch((e: unknown) => {
+    const said = server.server.getClientVersion()
+    const opened = (again?: boolean) => (vault ??= open(whoIs(said), again).catch((e: unknown) => {
       vault = null
       throw e
+    }))
+    const synced = async (v: Vault) => {
+      v.api.client = clientLabel(said) ?? v.api.client
+      await v.sync()
+      return v
+    }
+    const first = opened()
+    const v = await synced(await first).catch((e: unknown) => {
+      // Its access ended while this was running. There may be a new one by now.
+      if (!(e instanceof ApiError) || e.status !== 401) throw e
+      if (vault === first) vault = null
+      return opened(true).then(synced)
     })
-    const v = await vault
-    v.api.client = clientLabel(server.server.getClientVersion()) ?? v.api.client
-    await v.sync()
     // Some accounts can only be read from here, and this is the moment when the vault is open. It is not waited for.
     if (o.readAccounts && Date.now() - lookedAt > 3600000) {
       lookedAt = Date.now()
@@ -624,5 +638,5 @@ export function randomPassword(length: number): string {
 }
 
 export async function runMcp(version: string): Promise<void> {
-  await createMcpServer(connect, version, { readAccounts: true }).connect(new StdioServerTransport())
+  await createMcpServer(signingIn(), version, { readAccounts: true }).connect(new StdioServerTransport())
 }

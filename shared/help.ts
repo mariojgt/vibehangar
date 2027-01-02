@@ -57,7 +57,8 @@ export const HELP: LegalDoc = {
       'For a service that cannot be connected, add it under **Services** once for each login. **Your other logins** on the **Accounts** page then shows which apps are in which account.',
     ]],
     ['Connect an AI tool', [
-      'Open **Connect AI** and paste the one command it shows into a terminal. Your browser opens, you sign in and choose **Connect**. Then it sets up every AI tool it finds on your computer: Claude, Codex, Cursor, Copilot, Gemini and others. Or choose **My AI does it**, and let your AI run the setup. Only you can agree in the browser.',
+      'Open **Connect AI** and paste the one command it shows into a terminal. Your browser opens, you sign in, choose which AI tools on your computer to set up, such as Claude, Codex, Cursor, Copilot or Gemini, and choose **Connect**. Or choose **My AI does it**, and let your AI run the setup. Only you can agree in the browser.',
+      'When the access of a computer ends, you need no terminal. The next time an AI tool wants to use Vibehangar, your browser opens and asks you, and the tool tells you the code that the page shows.',
       'They connect through MCP, the standard way to give an AI more tools. The MCP server is a small program on your computer. Your vault is only opened there, so the website never sees what is in it. What an AI tool reads, such as names and costs, does go to the company behind that AI.',
       'You choose what they may do. With **Use, without showing them**, an AI can save keys and write `.env` files, and only gets names back. The switch **AI access** in the side bar stops all of them at once.',
       'Then ask it: “Scan my projects folder with Vibehangar, show me what you found, then save it.”',

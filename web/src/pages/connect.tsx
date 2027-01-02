@@ -2,7 +2,7 @@ import { ArrowRight, Check, LockKeyhole, TerminalSquare } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { createToken } from '../../../shared/auth.ts'
-import { CLIENTS } from '../../../shared/clients.ts'
+import { CLIENTS, shortName, type AiClient } from '../../../shared/clients.ts'
 import { checkCode, seal, type Asking } from '../../../shared/handoff.ts'
 import { AiCard } from '../ai.tsx'
 import { AiIcon } from '../icons.tsx'
@@ -31,9 +31,8 @@ const setupPrompt = () => `Set up Vibehangar for yourself. It is my private reco
 1. Check that Node 22 or newer is installed.
 2. Run: ${getProgram()}
 3. Run: ${signIn} --browser
-   It opens my browser, where I sign in and agree. It waits for me for up to 10 minutes, so do not stop it early. Show me the code that it prints.
-4. Run: ${CLI} connect --all
-5. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.
+   It opens my browser, where I sign in, choose my AI tools and agree. It waits for me for up to 10 minutes, so do not stop it early. Show me the code that it prints.
+4. Tell me to restart you. After that, call the Vibehangar tool "overview" and tell me in one sentence what you see.
 
 Never ask me for a password or a token, and never read ~/.vibehangar/config.json.`
 
@@ -145,8 +144,8 @@ function SetUp({ again, onMade }: { again: boolean; onMade: (token: string) => v
           <Segmented label="Who does it" value={by} onChange={setBy} options={[{ value: 'me', label: 'I paste one command' }, { value: 'ai', label: 'My AI does it' }]} />
           <div className="mt-3 max-w-[78ch]">{by === 'me' ? (
             <>
-              <p className="mb-2 text-ink2">Paste this into a terminal. Your browser opens, you sign in and choose what AI tools may do. Then it connects every AI tool that it finds on this computer. It needs Node 22 or newer.</p>
-              <CodeBlock wrap code={`${getProgram()} && ${signIn} && ${CLI} connect --all`} label="Copy the command" />
+              <p className="mb-2 text-ink2">Paste this into a terminal. Your browser opens, and you choose which AI tools on this computer to connect and what they may do. It needs Node 22 or newer.</p>
+              <CodeBlock wrap code={`${getProgram()} && ${signIn}`} label="Copy the command" />
             </>
           ) : (
             <>
@@ -164,10 +163,29 @@ function SetUp({ again, onMade }: { again: boolean; onMade: (token: string) => v
   )
 }
 
-/** The whole page, when `login` on this computer opened it. Nothing is made before the owner agrees. */
+/** What `login` found on this computer. It connects the chosen ones, so that there is nothing else to run. */
+const FoundTools = ({ found, chosen, onChange }: { found: AiClient[]; chosen: string[]; onChange: (ids: string[]) => void }) => (
+  <fieldset className="mt-6">
+    <legend className="mb-2 text-ink2">Which AI tools on it should use Vibehangar?</legend>
+    <div className="flex flex-wrap gap-2">{found.map((c) => {
+      const on = chosen.includes(c.id)
+      return (
+        <label key={c.id} className={cx('flex min-h-12 cursor-pointer items-center gap-2.5 rounded-xl py-2 pr-3.5 pl-2.5 font-medium transition-[background-color,box-shadow] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent-ink', on ? 'bg-soft shadow-[inset_0_0_0_2px_var(--color-accent-ink)]' : 'shadow-card hover:bg-ink/4')}>
+          <input type="checkbox" checked={on} onChange={() => onChange(on ? chosen.filter((x) => x !== c.id) : [...chosen, c.id])} className="sr-only" />
+          <AiIcon id={c.id} name={c.name} size={28} />{shortName(c)}<Check size={18} className={cx('text-accent-ink', !on && 'invisible')} aria-hidden />
+        </label>
+      )
+    })}</div>
+  </fieldset>
+)
+
+/** The whole page, when `login` or an AI tool on this computer opened it. Nothing is made before the owner agrees. */
 export function ConnectComputer({ asking }: { asking: Asking }) {
   const [code, setCode] = useState('')
   const [answer, setAnswer] = useState<['box' | 'no', string] | null>(null)
+  const by = asking.by ? CLIENTS.find((c) => c.id === asking.by) : undefined
+  const found = CLIENTS.filter((c) => asking.tools?.includes(c.id))
+  const [chosen, setChosen] = useState(() => found.map((c) => c.id))
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => void checkCode(asking).then(setCode), [asking])
   useEffect(() => {
@@ -179,15 +197,19 @@ export function ConnectComputer({ asking }: { asking: Asking }) {
   return (
     <main className="grid min-h-dvh place-items-center overflow-y-auto px-5 py-10">
       <div className="rise w-full max-w-[760px]">
-        <img src="./app-icon.svg" alt="" width={56} height={56} className="mb-6" />
-        <h1 className="font-display text-[2.3rem] leading-[1.05] font-semibold tracking-[-0.03em]">Connect this computer?</h1>
-        <p className="mt-3 max-w-[62ch] text-ink2">The Vibehangar program on <strong className="font-semibold break-words text-ink">{asking.name}</strong> asks for access to your vault. Your AI tools there use it too.</p>
+        <div className="mb-6 flex items-center gap-3">
+          <img src="./app-icon.svg" alt="" width={56} height={56} />
+          {by && <><span aria-hidden className="h-0.5 w-10 rounded-full bg-accent" /><AiIcon id={by.id} name={by.name} size={56} /></>}
+        </div>
+        <h1 className="font-display text-[2.3rem] leading-[1.05] font-semibold tracking-[-0.03em]">{by ? `Let ${shortName(by)} use your vault?` : 'Connect this computer?'}</h1>
+        <p className="mt-3 max-w-[62ch] text-ink2">{by ? shortName(by) : 'The Vibehangar program'} on <strong className="font-semibold break-words text-ink">{asking.name}</strong> asks for access to your vault. {by ? 'The access is for this computer, so your other AI tools there use it too.' : 'Your AI tools there use it too.'}</p>
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl bg-surface p-5 shadow-card">
           <p className="font-mono text-[1.7rem] font-semibold tracking-[0.06em]" aria-label="Code">{code}</p>
-          <p className="min-w-0 flex-1 basis-64 text-ink2">Your terminal shows the same code. If it does not, or if you did not start this yourself, choose Cancel.</p>
+          <p className="min-w-0 flex-1 basis-64 text-ink2">{by ? `${shortName(by)} tells you the same code. If it does not, or if you did not ask it for anything, choose Cancel.` : 'Your terminal shows the same code. If it does not, or if you did not start this yourself, choose Cancel.'}</p>
         </div>
+        {!!found.length && <FoundTools found={found} chosen={chosen} onChange={setChosen} />}
         <div className="mt-6">
-          <NewToken computer={asking.name} button="Connect" onMade={async (token) => setAnswer(['box', await seal(asking, { address: ADDRESS, token })])}>
+          <NewToken computer={asking.name} button="Connect" onMade={async (token) => setAnswer(['box', await seal(asking, { address: ADDRESS, token, ...(found.length && { tools: chosen }) })])}>
             <Button onClick={() => setAnswer(['no', asking.state])}>Cancel</Button>
           </NewToken>
         </div>

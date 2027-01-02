@@ -18,7 +18,8 @@ import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { askBrowser, askToken, hasBrowser, vaultAddress } from './login.ts'
+import { signingIn } from './signin.ts'
+import { askBrowser, askToken, hasBrowser, MINUTES, vaultAddress } from './login.ts'
 import { checkWrite, computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
 import { keepReplaced } from './keep.ts'
 import { runMcp } from './mcp.ts'
@@ -36,14 +37,15 @@ import { findComputer, importComputer } from './computer.ts'
 import { runBackup, setUpBackup } from './backup.ts'
 import { LEAK_TEXT, sayLeak, sayUnseen } from '../shared/leaks.ts'
 import { allNeeds } from '../shared/needs.ts'
-import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
+import { CLIENTS, findClient, shortName, snippet } from '../shared/clients.ts'
 import { plural } from '../shared/text.ts'
 import { calendarFile, datesAhead, sayDate } from '../shared/calendar.ts'
 
 const VERSION = pkg.version
 const HELP = `Vibehangar ${VERSION}
 
-  login [address]                 Connect this computer. Your browser opens, and you agree there
+  login [address]                 Connect this computer and your AI tools. Your browser opens, and
+                                  you choose there
   login <address> --token         The same with a token, for a computer without a browser
   connect                         Show the AI tools on this computer
   connect <tool>                  Connect one, e.g. connect cursor. --print only shows what to paste
@@ -123,7 +125,7 @@ async function main(argv: string[]): Promise<void> {
       if (!o.http) return runMcp(VERSION)
       const port = Number(o.port ?? 7421)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('The port is a number up to 65535.')
-      const { url } = await serveHttp(connect, VERSION, port).catch((e: NodeJS.ErrnoException) => {
+      const { url } = await serveHttp(signingIn(), VERSION, port).catch((e: NodeJS.ErrnoException) => {
         throw e.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use. Choose another with --port.`) : e
       })
       say(`MCP server running. Press Ctrl+C to stop it.\n\n  Address   ${url}\n  Header    Authorization: Bearer ${httpKey()}\n`)
@@ -192,8 +194,43 @@ async function main(argv: string[]): Promise<void> {
         if (!token) throw new Error('No token was given. Run login --browser to sign in with your browser instead.')
         return { url, token, vault: await Vault.fromToken(url, token) }
       }
-      const { url, token, vault: v } = withToken || (!o.browser && !hasBrowser()) ? await byToken() : await askBrowser(p[1], say, o['allow-http'])
-      saveConfig({ url, token })
+      const byBrowser = async () => {
+        // Only ones that are here and not connected yet. The owner chooses on the page.
+        const found = connectable().filter((c) => stateOf(c) === 'found')
+        const told: string[] = []
+        const r = await askBrowser(p[1], {
+          tools: found.map((c) => c.id), allowHttp: o['allow-http'],
+          asked: ({ site, guessed, link, code }) => {
+            say(`Opening ${site} in your browser.${guessed ? ' If your vault is on your own server, stop this and run login <its address>.' : ''}`)
+            say(`If nothing opens, go to ${link}\n`)
+            say(`Sign in there and check that it shows this code:  ${code}\n`)
+            say(`Waiting for you, for up to ${MINUTES} minutes...`)
+          },
+          done: (login, tools) => {
+            saveConfig(login)
+            const connected: string[] = []
+            for (const c of found.filter((x) => tools.includes(x.id))) {
+              try {
+                const one = connectTo(c, launch())
+                told.push(`${one.message}${one.paste ? `\n\n${one.paste}\n` : ''}`)
+                if (one.done) connected.push(shortName(c))
+              } catch (e) {
+                told.push(`${c.name} could not be connected: ${e instanceof Error ? e.message : e}`)
+              }
+            }
+            const left = told.length - connected.length
+            return [
+              connected.length && `${new Intl.ListFormat('en').format(connected)} can use it from now on. Restart ${connected.length > 1 ? 'them' : 'it'} first.`,
+              left && `${plural(left, 'AI tool')} could not be connected. Your terminal says why.`, 'You can close this tab.',
+            ].filter(Boolean).join(' ')
+          },
+        })
+        for (const x of told) say(`\n${x}`)
+        if (told.length) say()
+        return r
+      }
+      const { url, token, vault: v } = withToken || (!o.browser && !hasBrowser()) ? await byToken() : await byBrowser()
+      if (withToken || (!o.browser && !hasBrowser())) saveConfig({ url, token })
       return say(`Connected to ${url}. ${v.data.apps.length} apps, ${v.scopes.write ? 'can edit' : 'read-only'}, secrets: ${v.scopes.secrets}.`)
     }
 

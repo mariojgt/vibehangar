@@ -107,10 +107,14 @@ A token for daily backups can download the encrypted backup and nothing else. It
 `login` lets the program on your computer in through your browser, so that nobody has to copy a token:
 
 1. The program makes a key pair for this one time, listens on `127.0.0.1`, and opens the web app with the public half behind the `#` of the address. Browsers do not send that part to a server.
-2. You sign in as always. The page shows which computer asks, and a code that your terminal shows as well. Nothing is made until you choose **Connect**.
+2. You sign in as always. The page shows which computer asks, and a code that your terminal shows as well. If the program found AI tools that are not connected yet, you choose which ones it may set up. Nothing is made or changed until you choose **Connect**.
 3. The page makes the token, encrypts it so that only that program can open it (ECDH P-256, HKDF, AES-256-GCM), and sends it to the program on the same computer. The server gets the same as for any other token: a hashed sign-in value and wrapped keys.
 
 The page sends the answer to `127.0.0.1` and nowhere else, so a link from a stranger leads nowhere. The link in your terminal works once. An answer is refused if it belongs to another request, or names another site than the one that was opened. What is left: a program that already runs on your computer under your name can do what you can, here as everywhere.
+
+An AI tool can start the same when this computer is not connected, or its access ended. The page then names the tool, and the tool tells you the code. It gets an answer only after you agreed with your password or passkey. After **Cancel** it does not open the browser again until you restart it, so it cannot wear you down. On a computer without a browser, or with a login from a variable, it only says what is wrong.
+
+Vibehangar has no MCP address on the internet to sign in to, as some other services have. Such a server would have to open your vault to answer, and then it could read your keys.
 
 - `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.vibehangar/http-key`, readable only by you.
 - The owner can turn off one token, or everything that uses a token. The server checks this on every request, before anything else, and only the owner's own session can change it. A token that is off gets the same answer for every request.

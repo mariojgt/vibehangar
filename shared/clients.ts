@@ -110,9 +110,13 @@ export function addTo(c: AiClient, text: string, l: Launch): string | null {
   return JSON.stringify(root, null, /\n([ \t]+)"/.exec(text)?.[1] ?? 2) + '\n'
 }
 
+/** Short enough to show next to other words. */
+export const shortName = (c: AiClient): string => c.name.replace(/ (and|\().*$/, '')
+/** Which tool it is, from what it says when it connects. */
+export const whoIs = (said?: { name: string }): AiClient | undefined => said && CLIENTS.find((c) => c.says.test(said.name))
 /** The name to show in the log for what a tool says it is, e.g. "codex-mcp-client" is Codex. */
 export function clientLabel(said?: { name: string; title?: string }): string | undefined {
   if (!said) return undefined
-  const known = CLIENTS.find((c) => c.says.test(said.name))
-  return (known ? known.name.replace(/ (and|\().*$/, '') : (said.title || said.name)).replace(/[^\w .-]/g, '').trim().slice(0, 40) || undefined
+  const known = whoIs(said)
+  return (known ? shortName(known) : (said.title || said.name)).replace(/[^\w .-]/g, '').trim().slice(0, 40) || undefined
 }

@@ -25,10 +25,15 @@ const saved = (): Partial<Config> => (existsSync(configFile()) ? (JSON.parse(rea
 /** Where this computer signed in the last time. */
 export const lastAddress = (): string | undefined => env('URL') || saved().url
 
+/** This computer has no login, which a browser can change. */
+export class NotConnected extends Error {}
+/** A login from a variable belongs to whoever set it, such as a pipeline. */
+export const fromVariable = (): boolean => !!env('TOKEN')
+
 export function loadConfig(): Config {
   const url = lastAddress()
   const token = env('TOKEN') || saved().token
-  if (!url || !token) throw new Error('Not connected yet. Run login, and agree in your browser.')
+  if (!url || !token) throw new NotConnected('Not connected yet. Run login, and agree in your browser.')
   return { url, token }
 }
 
@@ -40,8 +45,8 @@ export function saveConfig(c: Config): void {
 export async function connect(): Promise<Vault> {
   const c = loadConfig()
   const vault = await Vault.fromToken(c.url, c.token)
-  // A login from a variable belongs to a pipeline or a container, which starts with an empty folder every time.
-  if (!env('TOKEN')) await compareWithLast(c.url, vault)
+  // A pipeline or a container starts with an empty folder every time.
+  if (!fromVariable()) await compareWithLast(c.url, vault)
   // Some of it only shows when a value is read. This is said before anything is done with the value.
   let said = false
   vault.onOlder = () => void (said || (said = true, warn(vault)))
