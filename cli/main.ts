@@ -6,7 +6,7 @@ import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { newId } from '../shared/crypto.ts'
 import { onlyInFile, updateDotenv } from '../shared/dotenv.ts'
-import { readPasted } from '../shared/paste.ts'
+import { partFor, readPasted } from '../shared/paste.ts'
 import { variables } from '../shared/lookup.ts'
 import { findApp, findEnvironment, readVariables, renderDotenv, setVariables } from '../shared/ops.ts'
 import { find, findable, FOUND } from '../shared/find.ts'
@@ -55,7 +55,8 @@ const HELP = `Vibehangar ${VERSION}
   env pull <app> <environment>    Write the .env file. Options: -o <file>, --overwrite
   env update <app> <environment>  Put new values into the .env file that is there, and leave the
                                   rest of it alone. Option: -o <file>
-  env push <app> <environment>    Save a .env file. Options: -f <file>, --replace
+  env push <app> <environment>    Save a .env file. Options: -f <file>, --replace, and
+                                  --part <name> for a text with several environments
                                   JSON, YAML and tables work too, and -f - reads what another
                                   program prints
   keys [app]                      Ask each service whether your keys still work, and save the
@@ -108,7 +109,7 @@ async function main(argv: string[]): Promise<void> {
     options: {
       http: { type: 'boolean' }, port: { type: 'string' }, all: { type: 'boolean' }, print: { type: 'boolean' },
       save: { type: 'boolean' }, files: { type: 'boolean' }, now: { type: 'boolean' }, path: { type: 'boolean' }, overwrite: { type: 'boolean' }, replace: { type: 'boolean' }, 'allow-http': { type: 'boolean' },
-      output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
+      output: { type: 'string', short: 'o' }, file: { type: 'string', short: 'f' }, part: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
     },
   })
   // Names of files and projects may come from somebody else, and a terminal takes orders.
@@ -440,8 +441,14 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
       if (p[1] === 'push') {
         const source = o.file === '-' ? '-' : o.file ? expand(o.file) : envFileOf(app, env)
         if (!source || (source !== '-' && !existsSync(source))) throw new Error('No .env file found. Say which one with -f <file>.')
-        const { pairs, as, kind } = readPasted(readFileSync(source === '-' ? 0 : source, 'utf8'))
+        const found = readPasted(readFileSync(source === '-' ? 0 : source, 'utf8'))
+        const { as, kind, parts, twice } = found
         if (kind) throw new Error('This is a key without a name. Write it as NAME=value.')
+        const part = parts && (o.part ? parts.find((x) => x.name.toLowerCase() === o.part!.toLowerCase()) : partFor(parts, env))
+        if (parts && !part) throw new Error(`The text has different values for ${parts.map((x) => `"${x.name}"`).join(', ')}. Say which ones with --part <name>.`)
+        if (part) say(`Took the values of "${part.name}".`)
+        if (twice) say(`${twice.join(', ')}: more than one value, and the last one counts.`)
+        const pairs = part?.pairs ?? found.pairs
         if (as) say(`Read as ${as}: ${pairs.map((x) => x.key).join(', ')}`)
         // With --replace an empty file would delete everything.
         if (!pairs.length) throw new Error(`${source === '-' ? 'The text' : source} has no variables.`)

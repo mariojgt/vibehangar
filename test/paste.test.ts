@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
-import { readPasted } from '../shared/paste.ts'
+import { partFor, readPasted } from '../shared/paste.ts'
 import { providerForKey } from '../shared/providers.ts'
 
 /** Made of pieces, so that tools that look for passwords in code do not take it for a real one. */
@@ -72,8 +72,47 @@ test('a key alone is known by its look, and gets the name that its service uses'
   for (const x of ['', 'hello', 'Please use the new key from Ana.', '{}', '[1, 2]', '{"a": {"b": "c"}}', 'https://example.com/a?b=c', '| a | b |']) assert.deepEqual(readPasted(x), { pairs: [] }, x)
 })
 
+test('a text with several environments says which values belong to which', () => {
+  const parts = (text: string) => {
+    const r = readPasted(text)
+    assert.deepEqual(r.pairs, [], 'nothing is saved before somebody chose')
+    return Object.fromEntries(r.parts!.map((p) => [p.name, Object.fromEntries(p.pairs.map((x) => [x.key, x.value]))]))
+  }
+  const two = { production: { API_KEY: 'live', URL_A: 'x' }, development: { API_KEY: 'test' } }
+  assert.deepEqual(parts(JSON.stringify(two)), two)
+  assert.deepEqual(parts(JSON.stringify({ envs: [{ key: 'API_KEY', value: 'live', target: ['production', 'preview'] }, { key: 'API_KEY', value: 'test', target: ['development'] }, { key: 'URL_A', value: 'x', target: ['production'] }] })), { ...two, preview: { API_KEY: 'live' } }, 'Vercel')
+  assert.deepEqual(parts(JSON.stringify([{ key: 'API_KEY', values: [{ context: 'production', value: 'live' }, { context: 'dev', value: 'test' }] }, { key: 'URL_A', values: [{ context: 'all', value: 'x' }] }])), { production: two.production, dev: { URL_A: 'x', API_KEY: 'test' } }, 'Netlify')
+  assert.deepEqual(parts('name = "x"\n\n[vars]\nAPI_KEY = "live"\nURL_A = "x"\n\n[env.staging.vars] # try\nAPI_KEY = "test"'), { 'not in a section': two.production, staging: { API_KEY: 'test', URL_A: 'x' } }, 'Cloudflare')
+  assert.deepEqual(parts('services:\n  web:\n    environment:\n      - API_KEY=live\n      - URL_A=x\n  worker:\n    environment:\n      API_KEY: test'), { web: two.production, worker: two.development }, 'Compose')
+  assert.deepEqual(parts(`kind: Secret\nmetadata:\n  name: shop\nstringData:\n  API_KEY: live\n---\nkind: Secret\ndata:\n  API_KEY: ${btoa('test')}\nmetadata:\n  name: blog`), { shop: { API_KEY: 'live' }, blog: { API_KEY: 'test' } }, 'Kubernetes')
+  assert.deepEqual(parts('Name,Value,Environment\nAPI_KEY,live,production\nURL_A,x,production\nAPI_KEY,test,development'), two)
+  assert.deepEqual(parts('| Name | production | development |\n|---|---|---|\n| API_KEY | live | test |\n| URL_A | x | |'), two)
+  assert.deepEqual(read('services:\n  web:\n    environment:\n      API_KEY: abc\n  worker:\n    environment:\n      API_KEY: abc\n      DB_URL: x'), ['YAML', { API_KEY: 'abc', DB_URL: 'x' }], 'one value is enough when they agree')
+
+  const list = (...names: string[]) => names.map((name) => ({ name, pairs: [] }))
+  assert.equal(partFor(list('prod', 'dev'), { name: 'Main', type: 'production' })?.name, 'prod')
+  assert.equal(partFor(list('web', 'Staging', 'test'), { name: 'staging', type: 'staging' })?.name, 'Staging')
+  assert.equal(partFor(list('qa', 'test'), { name: 'try', type: 'staging' }), undefined, 'two could be meant')
+  assert.equal(partFor(list('web', 'products'), { name: 'production', type: 'production' }), undefined)
+  assert.deepEqual(readPasted('A_KEY=1\nB_KEY=2\nA_KEY=3\nB_KEY=2'), { pairs: [{ key: 'A_KEY', value: '3' }, { key: 'B_KEY', value: '2' }], twice: ['A_KEY'] })
+})
+
+test('values come out as they were written', () => {
+  const items = `apiVersion: v1\nkind: List\nitems:\n- apiVersion: v1\n  data:\n    API_KEY: ${btoa('abc')}\n    DB_URL: ${btoa(DB)}\n  kind: Secret\n  metadata:\n    name: shop\n`
+  assert.deepEqual(read(items), ['YAML', both], 'kubectl get secrets -o yaml')
+  for (const kind of ['"Secret"', 'Secret # mine']) assert.deepEqual(read(`kind: ${kind}\ndata:\n  API_KEY: ${btoa('abc')}`), ['YAML', { API_KEY: 'abc' }])
+  assert.deepEqual(read(`kind: ConfigMap\ndata:\n  LOG_LEVEL: debug\n  MODE: test\n---\nkind: Secret\ndata:\n  API_KEY: ${btoa('abc')}`), ['YAML', { LOG_LEVEL: 'debug', MODE: 'test', API_KEY: 'abc' }])
+  assert.deepEqual(read('$env:TOOL_DIR = "C:\\temp\\new"\n$env:QUOTE = "a`"b""c`nd" # mine\n$env:PLAIN = abc;'), ['commands', { TOOL_DIR: 'C:\\temp\\new', QUOTE: 'a"b"c\nd', PLAIN: 'abc' }])
+  assert.deepEqual(read('{"GUILD_ID": 1234567890123456789, "VERSION_A": 1.10, "TEXT_A": "1.10, \\"2\\""}'), ['JSON', { GUILD_ID: '1234567890123456789', VERSION_A: '1.10', TEXT_A: '1.10, "2"' }])
+  assert.deepEqual(read('| Name | Value |\n|---|---|\n| DB_PASS | `ab\\|cd` |\n| API_KEY | x |'), ['a table', { DB_PASS: 'ab|cd', API_KEY: 'x' }])
+  assert.deepEqual(read('set API_KEY=abc && set "DB_URL=a&b" & npm start'), ['commands', { API_KEY: 'abc', DB_URL: 'a&b' }])
+  assert.deepEqual(read(JSON.stringify([{ Config: { Env: ['API_KEY=abc', 'DB_URL=a=b'] } }])), ['JSON', { API_KEY: 'abc', DB_URL: 'a=b' }], 'docker inspect')
+  assert.deepEqual(read(JSON.stringify({ Name: 'shop', SecretString: '{"API_KEY":"abc"}' })), ['JSON', { API_KEY: 'abc' }], 'AWS Secrets Manager')
+  assert.deepEqual(read(JSON.stringify({ Parameters: [{ Name: '/shop/API_KEY', Value: 'abc' }] })), ['JSON', { API_KEY: 'abc' }], 'AWS Parameter Store')
+})
+
 test('large and odd texts are read quickly', () => {
   const t = performance.now()
-  for (const x of ['"', "'", '""', 'A"', '"\n', "'\n", '\\', 'A: |\n', '$env:A=', ' ', 'A ', '- "A=', '|', ',"', '"a""b"\n', 'A=b ', '{"A":', 'setx ', '\t']) readPasted(x.repeat(40000))
+  for (const x of ['"', "'", '""', 'A"', '"\n', "'\n", '\\', 'A: |\n', '$env:A=', ' ', 'A ', '- "A=', '|', ',"', '"a""b"\n', 'A=b ', '{"A":', 'setx ', '\t', 'data:\n', '- kind: Secret\n  data:\n', '[a]\n', '[a]\nA=1\n', 'set A=^&', '|\\', ' - name: x\n', '$env:A="`']) readPasted(x.repeat(40000))
   assert.ok(performance.now() - t < 15000, `${Math.round(performance.now() - t)} ms`)
 })

@@ -34,6 +34,17 @@ export function parseDotenv(text: string): EnvPair[] {
   return [...out.values()]
 }
 
+/** Names that the file has more than once, with different values. The last one counts. */
+export function repeated(text: string): string[] {
+  const seen = new Map<string, string>()
+  const out = new Set<string>()
+  for (const { key, value } of readLines(plainLines(text))) {
+    if ((seen.get(key) ?? value) !== value) out.add(key)
+    seen.set(key, value)
+  }
+  return [...out]
+}
+
 const plainLines = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 
 /** Every variable in the order of the file, with the place of its value. */

@@ -8,7 +8,7 @@ import { isDead } from '../../../shared/alive.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type FileEntry, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
-import { readPasted } from '../../../shared/paste.ts'
+import { partFor, readPasted } from '../../../shared/paste.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
@@ -502,10 +502,14 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
 function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Environment>; d: Data; onClose: () => void }) {
   const [text, setText] = useState('')
   const [name, setName] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
   const [busy, run] = useBusy()
   const found = useMemo(() => readPasted(text), [text])
-  useEffect(() => void (open || (setText(''), setName(null))), [open])
-  const pairs = found.kind ? found.pairs.map((p) => ({ ...p, key: name ?? p.key })) : found.pairs
+  const write = (s: string) => (setText(s), setName(null), setPicked(null))
+  useEffect(() => void (open || write('')), [open])
+  const part = found.parts && (found.parts.find((p) => p.name === picked) ?? partFor(found.parts, env))
+  const pairs = found.kind ? found.pairs.map((p) => ({ ...p, key: name ?? p.key })) : (part?.pairs ?? found.pairs)
+  const twice = found.twice?.filter((k) => pairs.some((p) => p.key === k)) ?? []
   const saved = new Set(variables(d, env.id).map((s) => s.key))
   const fine = pairs.length > 0 && pairs.every((p) => VARIABLE_NAME.test(p.key))
   const save = async () => {
@@ -522,15 +526,21 @@ function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Enviro
   return (
     <Dialog kind="modal" className="wide" open={open} typed={() => !!text.trim()} onClose={onClose} title={`Paste into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${plural(pairs.length, 'variable')} found${found.as ? `, read as ${found.as}` : ''}` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!fine} busy={busy} onClick={() => void run(save)}>Save {pairs.length === 1 ? 'variable' : 'variables'}</Button></>}>
       <p className="mb-2 text-[0.95rem] text-ink2">A .env file, JSON, YAML, a table, the output of a host's tool, or just one key. You can also drop a file here.</p>
-      <Textarea aria-label="Names and values" value={text} onChange={(e) => (setText(e.target.value), setName(null))} rows={pairs.length ? 7 : 11} autoFocus spellCheck={false} autoComplete="off" className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
+      <Textarea aria-label="Names and values" value={text} onChange={(e) => write(e.target.value)} rows={pairs.length || found.parts ? 7 : 11} autoFocus spellCheck={false} autoComplete="off" className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
         const f = e.dataTransfer.files[0]
-        if (f) (e.preventDefault(), void f.text().then(setText))
+        if (f) (e.preventDefault(), void f.text().then(write))
       }} />
+      {found.parts && (
+        <Field label={`Which values are for ${env.name}?`} hint={part ? undefined : 'This text has different values for each of these.'} className="mt-4">
+          <Select value={part?.name ?? ''} onChange={(e) => setPicked(e.target.value)}>{!part && <option value="">Choose…</option>}{found.parts.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.pairs.length})</option>)}</Select>
+        </Field>
+      )}
       {found.kind ? (
         <Field label="Name" hint={`This looks like a ${found.kind}. Use the name that your code reads.`} className="mt-4"><Input value={pairs[0]!.key} onChange={(e) => setName(e.target.value.trim())} spellCheck={false} className="font-mono text-[0.9rem]" /></Field>
       ) : pairs.length > 0 ? (
         <ul aria-label="Found" className="mt-3 flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">{pairs.map((p) => <li key={p.key} className={cx('rounded-md px-2 py-1 font-mono text-[0.84rem] [overflow-wrap:anywhere]', p.value ? 'bg-sunken' : 'bg-warn-soft text-warn')}><Breaks>{p.key}</Breaks>{!p.value && <span className="font-sans"> is empty</span>}</li>)}</ul>
-      ) : text.trim() ? <p role="status" className="mt-3">No names with values found. Write them as NAME=value, one on each line.</p> : null}
+      ) : text.trim() && !found.parts ? <p role="status" className="mt-3">No names with values found. Write them as NAME=value, one on each line.</p> : null}
+      {twice.length > 0 && <p role="status" className="mt-3 text-[0.95rem] text-warn">{twice.join(', ')}: more than one value is in this text, and the last one counts.</p>}
       {pairs.some((p) => saved.has(p.key)) && <p className="mt-3 text-[0.95rem] text-ink2">{pairs.length === 1 ? `${pairs[0]!.key} is` : `${plural(pairs.filter((p) => saved.has(p.key)).length, 'of them is', 'of them are')}`} saved already and will get the new value. The old one stays under Earlier versions.</p>}
     </Dialog>
   )

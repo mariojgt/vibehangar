@@ -129,6 +129,11 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   // What the tool of a host prints comes in without a file.
   const piped = (text: string) => cli(['env', 'push', 'shop', 'production', '-f', '-'], { VIBEHANGAR_HOME: join(project.root, 'home-full') }, text)
   assert.deepEqual((await piped('=== shop Config Vars\n\nFROM_HOST:   one\nOTHER_ONE:   two\n')).out.trim().split('\n'), ['Read as YAML: FROM_HOST, OTHER_ONE', '2 added, 0 changed, 0 the same, 0 removed'])
+  // Another part than production's own is taken only when somebody says so, and none when it is not clear.
+  const parts = (...more: string[]) => cli(['env', 'push', 'shop', 'production', '-f', '-', ...more], { VIBEHANGAR_HOME: join(project.root, 'home-full') }, JSON.stringify({ [more.length ? 'red' : 'prod']: { FROM_HOST: 'one' }, blue: { FROM_HOST: 'other' } }))
+  assert.deepEqual((await parts()).out.trim().split('\n'), ['Took the values of "prod".', 'Read as JSON: FROM_HOST', '0 added, 0 changed, 1 the same, 0 removed'])
+  assert.match((await parts('--part', 'green')).err, /different values for "red", "blue"\. Say which ones with --part/)
+  assert.match((await parts('--part', 'Blue')).out, /0 added, 1 changed/)
   assert.match((await piped(`sk_${'test'}_${'aZ3kQ9xV7mB2'.repeat(2)}`)).err, /a key without a name/)
   assert.match((await piped('')).err, /The text has no variables/)
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).code, 0)
