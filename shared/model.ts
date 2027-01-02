@@ -210,6 +210,8 @@ export interface Settings {
   terms?: string
   /** A new recovery key was shown, and nobody has said yet that it is saved somewhere. */
   recoveryUnsaved?: boolean
+  /** Names of the encryption keys this vault had before. A device that saw it with one of them knows that this copy is newer. */
+  keysBefore?: string[]
 }
 
 // ---- accounts at other providers, and what was last read from them

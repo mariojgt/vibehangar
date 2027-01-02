@@ -172,6 +172,11 @@ export function parseToken(token: string): { id: string; secret: Bytes } {
   return { id: m[1]!, secret: fromB64(m[2]!) }
 }
 
+/** Tells keys apart without saying anything about them. */
+export const keyName = async (key: Bytes): Promise<string> => toB64((await hkdf(key, `${LABEL}/name`)).slice(0, 12))
+/** Tells two encrypted texts apart. It says nothing about what is inside, because no two are ever encrypted to the same one. */
+export const printOf = async (sealed: string): Promise<string> => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(sealed))).slice(0, 12))
+
 /** Keyed fingerprint: lets the UI spot one key reused in several apps without storing the key. */
 export async function fingerprint(secretKey: Bytes, value: string): Promise<string> {
   const raw = await hkdf(secretKey, `${LABEL}/fingerprint`)

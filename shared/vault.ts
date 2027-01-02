@@ -1,5 +1,5 @@
 import { Api, ApiError, type AiAccess, type Revision, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
-import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
+import { Box, fingerprint, keyName, newId, parseToken, printOf, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
 import { endOfFile, endOfValue } from './ends.ts'
 import { mend } from './mend.ts'
 import { toData, type Data, type Entity, type Rec } from './model.ts'
@@ -71,6 +71,10 @@ export class Vault {
   older = new Set<string>()
   /** Set when the server has fewer changes than it had at this time. */
   wentBack: number | null = null
+  /** The vault has other encryption keys than this device saw, and does not say that it had those before. */
+  otherKeys = false
+  /** What the encrypted value of each item looks like. Like the time, it is inside the encrypted part. */
+  private prints = new Map<string, string>()
   private metaBox: Box
   private secretBox: Box | null
   private seq = 0
@@ -128,6 +132,7 @@ export class Vault {
         this.wentBack ??= Date.now()
         this.seq = 0
         this.records.clear()
+        this.prints.clear()
         this.unreadable.clear()
         this.cached = null
         changed = true
@@ -135,13 +140,15 @@ export class Vault {
       }
       const opened = await Promise.all(
         // Each on its own, so that one damaged item does not keep the owner from all the others.
-        res.records.map(async (w) => ({ w, ...(w.deleted ? { data: null } : await this.openMeta(w.id, w.meta).catch(() => ({ data: undefined }))) }) as { w: WireRecord; data?: Entity | null; at?: number }),
+        res.records.map(async (w) => ({ w, ...(w.deleted ? { data: null } : await this.openMeta(w.id, w.meta).catch(() => ({ data: undefined }))) }) as { w: WireRecord; data?: Entity | null; at?: number; print?: string }),
       )
-      for (const { w, data, at } of opened) {
+      for (const { w, data, at, print } of opened) {
         if (this.sought?.metas.has(w.meta)) this.sought.found = true
         if (data && data.kind !== 'live') this.compare(w.id, at)
         // So that a copy from before it was deleted is an older one.
         else if (data === null && this.newest.has(w.id)) this.newest.set(w.id, Math.max(this.newest.get(w.id)!, (this.saved.get(w.id) ?? 0) + 1))
+        if (data && print) this.prints.set(w.id, print)
+        else this.prints.delete(w.id)
         if (data === undefined) this.unreadable.set(w.id, w.rev)
         else this.unreadable.delete(w.id)
         if (data) this.records.set(w.id, { ...data, id: w.id, rev: w.rev, updatedAt: w.updatedAt, hasSecret: w.hasSecret } as Rec)
@@ -177,12 +184,18 @@ export class Vault {
   }
   /** Opens what `memory` made. A vault that got new keys starts over. */
   private async recall(text: string | null | undefined): Promise<Seen | null> {
-    return text ? this.metaBox.open(text, 'seen').then((x) => JSON.parse(x) as Seen, () => null) : null
+    return text ? this.metaBox.open(text.split('#')[0]!, 'seen').then((x) => JSON.parse(x) as Seen, () => null) : null
   }
   /** Compares the vault with what this device saw the last time. */
   async lookBack(text: string | null | undefined): Promise<void> {
     const seen = await this.recall(text)
-    if (!seen) return
+    if (!seen) {
+      // Only a copy from after the change of the keys can know the ones from before. Older versions did not write down their name.
+      const before = this.data.settings.keysBefore ?? []
+      const name = text?.split('#')[1]
+      if (text && !(name ? before.includes(name) : before.length)) this.otherKeys = true
+      return
+    }
     if (this.seq < seen.seq) this.wentBack ??= seen.at
     for (const [id, at] of Object.entries(seen.items)) {
       if (at <= (this.newest.get(id) ?? 0)) continue
@@ -197,21 +210,25 @@ export class Vault {
   async memory(before?: string | null): Promise<string> {
     if (before && !this.isOlder && ((await this.recall(before))?.seq ?? 0) > this.seq) return before
     const items = [...(this.isOlder ? this.saved : this.newest)].sort((a, b) => b[1] - a[1]).slice(0, SEEN_ITEMS)
-    return this.metaBox.seal(JSON.stringify({ seq: this.seq, at: Date.now(), items: Object.fromEntries(items) } satisfies Seen), 'seen')
+    return `${await this.metaBox.seal(JSON.stringify({ seq: this.seq, at: Date.now(), items: Object.fromEntries(items) } satisfies Seen), 'seen')}#${await keyName(this.keys.meta)}`
   }
   /** The owner knows why the vault is older, for example because a backup was put back. */
   acceptOlder(): void {
     this.older.clear()
     this.wentBack = null
+    this.otherKeys = false
     this.newest = new Map(this.saved)
   }
   get isOlder(): boolean {
-    return this.wentBack !== null || this.older.size > 0
+    return this.wentBack !== null || this.otherKeys || this.older.size > 0
   }
 
-  private sealMeta(id: string, data: Entity): Promise<string> {
+  /** `print` is the one of the encrypted value that belongs to it. */
+  private sealMeta(id: string, data: Entity, print: string | undefined): Promise<string> {
     // Always later than the copy before it, also when the clock of this device is behind.
-    return this.metaBox.seal(JSON.stringify({ ...data, sealedAt: Math.max(Date.now(), (this.newest.get(id) ?? 0) + 1) }), `meta/${id}`)
+    const sealedAt = Math.max(Date.now(), (this.newest.get(id) ?? 0) + 1)
+    // With the time again, because a version from before 0.7.95 keeps what it does not know, also when it saves another value.
+    return this.metaBox.seal(JSON.stringify({ ...data, sealedAt, sealed: print && [print, sealedAt] }), `meta/${id}`)
   }
 
   /** Applies all changes or none. Returns the ids in the order given. */
@@ -220,6 +237,7 @@ export class Vault {
     const ids: string[] = []
     const ops: WireOp[] = []
     const sent = new Map<string, Entity>()
+    const prints = new Map<string, string | undefined>()
     // Opening and locking values takes a moment, in which a newer copy may arrive.
     const from = changes.map((c) => ('remove' in c ? c.rev : c.id ? (c.rev ?? ('id' in c.put && c.put.id === c.id ? (c.put as Rec).rev : this.records.get(c.id)?.rev)) : 0))
     for (const [i, c] of changes.entries()) {
@@ -249,7 +267,8 @@ export class Vault {
       }
       // Everything else that is saved about a variable may come from a form. This follows from the values it had.
       if (data.kind === 'secret') data.was = earlier(this.records.get(id), c.secret === undefined ? undefined : (data.fp ?? ''))
-      op.meta = await this.sealMeta(id, data)
+      prints.set(id, op.secret ? await printOf(op.secret) : op.secret === null ? undefined : this.prints.get(id))
+      op.meta = await this.sealMeta(id, data, prints.get(id))
       ops.push(op)
       sent.set(id, data)
     }
@@ -272,6 +291,9 @@ export class Vault {
     } catch {
       for (const [i, c] of changes.entries()) {
         const { id, baseRev } = ops[i]!
+        const print = prints.get(id)
+        if (print) this.prints.set(id, print)
+        else this.prints.delete(id)
         if ('remove' in c) this.records.delete(id)
         else this.records.set(id, { ...sent.get(id)!, id, rev: revs?.[id] ?? baseRev + 1, updatedAt: Date.now(), hasSecret: c.secret === undefined ? !!this.records.get(id)?.hasSecret : ops[i]!.op === 'put' && !!(ops[i] as { secret?: string | null }).secret } as Rec)
       }
@@ -325,11 +347,13 @@ export class Vault {
   async readSecrets(ids: string[], damaged?: string[]): Promise<Map<string, string>> {
     const box = this.box
     const out = new Map<string, string>()
+    const got = new Map<string, string>()
     const read = async (ids: string[]) => {
       for (let i = 0; i < ids.length; i += 500) {
         const res = await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: ids.slice(i, i + 500) })
         await Promise.all(Object.entries(res).map(async ([id, ct]) => {
           const r = this.records.get(id)
+          got.set(id, await printOf(ct))
           const value = await box.open(ct, `${lockFor(r?.kind)}/${id}`).catch(() => {
             if (damaged) return void damaged.push(id)
             throw new Error(`The value of ${r?.kind === 'secret' ? r.key : r?.kind === 'connection' ? r.name : 'one item'} is damaged. Open it in Vibehangar and bring back an earlier version.`)
@@ -341,6 +365,7 @@ export class Vault {
     /** Values that are not the ones these items were saved with. */
     const wrong = async (ids: Iterable<string>) => (await Promise.all([...ids].map(async (id) => {
       const r = this.records.get(id)
+      if (r && this.prints.has(id)) return this.prints.get(id) !== got.get(id) && !damaged?.includes(id) ? [id] : []
       return r?.kind === 'secret' && r.fp && out.has(id) && (await fingerprint(this.secretKey, out.get(id)!)) !== r.fp ? [id] : []
     }))).flat()
     await read(ids)
@@ -365,7 +390,15 @@ export class Vault {
 
   /** The token of a connected account. `old` means that it has to be saved again, to get its own lock. */
   async readToken(id: string): Promise<{ token?: string; old: boolean }> {
-    const sealed = (await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: [id] }))[id]
+    const read = async () => {
+      const sealed = (await this.api.json<Record<string, string>>('POST', '/secrets/read', { ids: [id] }))[id]
+      const right = this.prints.get(id)
+      return { sealed, odd: !!right && right !== (sealed && (await printOf(sealed))) }
+    }
+    let { sealed, odd } = await read()
+    // As in readSecrets: somebody may have replaced it this very moment.
+    if (odd) await this.sync(), ({ sealed, odd } = await read())
+    if (odd) this.older.add(id)
     if (!sealed) return { old: false }
     const token = await this.box.open(sealed, `connection/${id}`).catch(() => null)
     if (token !== null) return { token, old: false }
@@ -383,16 +416,20 @@ export class Vault {
     return this.box.openBytes(await this.api.getBytes(`/files/${id}`), `file/${id}`)
   }
 
-  private async openMeta(id: string, meta: string): Promise<{ data: Entity; at?: number }> {
-    const { sealedAt, ...raw } = JSON.parse(await this.metaBox.open(meta, `meta/${id}`)) as { sealedAt?: unknown }
-    return { data: mend(raw), at: Number.isFinite(sealedAt) ? (sealedAt as number) : undefined }
+  private async openMeta(id: string, meta: string): Promise<{ data: Entity; at?: number; print?: string }> {
+    const { sealedAt, sealed, ...raw } = JSON.parse(await this.metaBox.open(meta, `meta/${id}`)) as { sealedAt?: unknown; sealed?: unknown }
+    const at = Number.isFinite(sealedAt) ? (sealedAt as number) : undefined
+    return { data: mend(raw), at, print: Array.isArray(sealed) && typeof sealed[0] === 'string' && sealed[1] === at ? sealed[0] : undefined }
   }
   async openRevision(r: { recordId: string; meta: string }): Promise<Entity> {
     return (await this.openMeta(r.recordId, r.meta)).data
   }
   /** Brings back earlier versions. Each is sealed again with the time of now, so that no device takes it for an old copy. */
   async restore(versions: Pick<Revision, 'recordId' | 'rev' | 'meta'>[]): Promise<void> {
-    const items = await Promise.all(versions.map(async (r) => ({ id: r.recordId, rev: r.rev, meta: await this.sealMeta(r.recordId, await this.openRevision(r)) })))
+    const items = await Promise.all(versions.map(async (r) => {
+      const { data, print } = await this.openMeta(r.recordId, r.meta)
+      return { id: r.recordId, rev: r.rev, meta: await this.sealMeta(r.recordId, data, print) }
+    }))
     await this.api.json('POST', '/revisions/restore', { items })
     await this.sync()
   }

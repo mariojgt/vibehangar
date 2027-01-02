@@ -99,6 +99,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     const r = await createVault(BASE, code, password, TERMS_VERSION)
     // From here on the recovery key must be seen, whatever goes wrong after it.
     setCreated(r)
+    seen.clear()
     await (currencySaved.current = saveCurrency(r.vault))
   })
   const currencySaved = useRef<Promise<unknown>>(Promise.resolve())

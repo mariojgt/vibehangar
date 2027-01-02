@@ -12,7 +12,8 @@ export const nameOf = (r: Entity | undefined): string | undefined => (!r ? undef
 export const plain = (name: string, max = 300): string => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').slice(0, max)
 
 /** What to tell people when the server came back with something older than `here` saw before. */
-export function olderText(v: { older: Set<string>; wentBack: number | null; get: (id: string) => Entity | undefined }, here: string): string {
+export function olderText(v: { older: Set<string>; wentBack: number | null; otherKeys?: boolean; get: (id: string) => Entity | undefined }, here: string): string {
+  if (v.otherKeys) return `This vault has other encryption keys than the one ${here} saw at this address before. That is normal after you started a new vault here. If you did not, somebody may have put back a copy from before you changed the keys, which an old token or password still opens: do not use or save keys until you know why.`
   const names = [...v.older].map((id) => nameOf(v.get(id)) ?? 'a deleted item')
   const list = new Intl.ListFormat('en').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names)
   const what = v.wentBack !== null ? `The server sent an older copy of this vault than ${here} saw before${list && `, for example of ${list}`}.` : `The server sent an older or different copy of ${list} than ${here} saw before.`

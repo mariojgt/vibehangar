@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createMcpServer } from '../cli/mcp.ts'
 import type { Revision } from '../shared/api.ts'
 import { createToken, createVault, unlock } from '../shared/auth.ts'
+import { Box } from '../shared/crypto.ts'
 import { restoreDeleted } from '../shared/ops.ts'
 import { changeLocks } from '../shared/rekey.ts'
 import { olderText } from '../shared/text.ts'
@@ -110,6 +111,81 @@ test('an item that comes back from before it was deleted, and a value that belon
   assert.deepEqual([...vault.older], [other])
 })
 
+test('the value from before is noticed however short it is, and so are the token of an account and a value that is gone', async (t) => {
+  const { vault, copy, put, again } = await start(t)
+  const id = await vault.create(secret('PIN'), 'old-9182')
+  const account = await vault.create({ kind: 'connection', provider: 'github', name: 'GitHub', projects: {} }, 'made-up-1')
+  const before = await copy()
+  await vault.commit([{ id, put: secret('PIN'), secret: 'new-9182' }, { id: account, put: { ...vault.get(account)! }, secret: 'made-up-2' }])
+  const now = await copy()
+  const mixed = (change: (r: (typeof now)[number]) => string | null) => put(now.map((r) => ({ ...r, secret: change(r) })))
+
+  await mixed((r) => before.find((b) => b.id === r.id)!.secret as string)
+  const v = await again(vault)
+  assert.equal(v.isOlder, false)
+  await v.readToken(account)
+  assert.deepEqual([...v.older], [account])
+  await v.readSecrets([id])
+  assert.deepEqual([...v.older], [account, id])
+
+  await mixed(() => null)
+  const empty = await again(vault)
+  await empty.readSecrets([id])
+  await empty.readToken(account)
+  assert.deepEqual([...empty.older], [id, account])
+
+  await mixed((r) => r.secret as string)
+  const right = await again(vault)
+  assert.equal((await right.readSecrets([id])).get(id), 'new-9182')
+  assert.equal((await right.readToken(account)).token, 'made-up-2')
+  assert.equal(right.isOlder, false)
+})
+
+test('a program from before 0.7.95 that saves another value causes no warning', async (t) => {
+  const { vault } = await start(t)
+  const id = await vault.create(secret('PIN'), 'one')
+  const box = new Box(vault.keys.meta)
+  const [row] = (await vault.api.json<{ records: { id: string; rev: number; meta: string }[] }>('GET', '/records?since=0')).records.filter((r) => r.id === id)
+  const meta = JSON.parse(await box.open(row!.meta, `meta/${id}`)) as { sealedAt: number; sealed: [string, number] }
+  assert.equal(meta.sealed[1], meta.sealedAt)
+  // It keeps what it does not know, and writes down a new time.
+  const op = { op: 'put', id, baseRev: row!.rev, meta: await box.seal(JSON.stringify({ ...meta, sealedAt: meta.sealedAt + 5 }), `meta/${id}`), secret: await new Box(vault.keys.secret!).seal('two', `secret/${id}`) }
+  await vault.api.json('POST', '/batch', { ops: [op] })
+  await vault.sync()
+  assert.equal((await vault.readSecrets([id])).get(id), 'two')
+  assert.equal(vault.isOlder, false)
+})
+
+test('a vault from before it got new keys is noticed, because whoever had the old ones could read it again', async (t) => {
+  const { s, vault, again } = await start(t)
+  const id = await vault.create(secret('PIN'), 'one')
+  const all = async () => Object.fromEntries(await Promise.all(['vault', 'records'].map(async (x) => [x, await s.db.all<Record<string, string | number | null>>(`SELECT * FROM ${x}`)] as const)))
+  const then = await all()
+  const first = await vault.memory()
+  await changeLocks(vault, 'first words', () => {})
+  await vault.commit([{ id, put: secret('PIN'), secret: 'two' }])
+  const second = await vault.memory()
+  // Forwards, also over two changes, and when this device was last used with a version that did not write down which keys it saw.
+  await changeLocks(vault, 'first words', () => {})
+  for (const x of [first, second, first.split('#')[0]!]) {
+    const v = await unlock(s.url, 'first words')
+    await v.lookBack(x)
+    assert.equal(v.isOlder, false)
+    assert.equal((await v.readSecrets([id])).get(id), 'two')
+    assert.equal(v.isOlder, false, 'every value still belongs to its item')
+  }
+
+  for (const [table, rows] of Object.entries(then)) {
+    await s.db.run(`DELETE FROM ${table}`)
+    for (const r of rows) await s.db.run(`INSERT INTO ${table} (${Object.keys(r).join(', ')}) VALUES (${Object.keys(r).map(() => '?').join(', ')})`, ...(Object.values(r) as string[]))
+  }
+  const back = await again(vault)
+  assert.ok(back.otherKeys && back.isOlder)
+  assert.match(olderText(back, 'this browser'), /other encryption keys than the one this browser saw at this address before.*do not use or save keys/)
+  back.acceptOlder()
+  assert.equal((await again(back)).isOlder, false)
+})
+
 test('what people do themselves is never called an old copy', async (t) => {
   const { s, vault, again } = await start(t)
   const app = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live' })
@@ -153,7 +229,7 @@ test('the command line warns once, and an AI tool is asked to tell the owner', a
   const old = (await copy()).find((r) => r.id === id)!
   await vault.commit([{ id, put: { kind: 'app', name: 'Shop', slug: 'shop', status: 'paused' } }])
   assert.deepEqual([(await apps()).err, (await apps()).err], ['', ''])
-  assert.match(readFileSync(join(home, 'seen.json'), 'utf8'), /^\{"http:[^"]+":"v1\.[\w+/=-]+"\}$/, 'encrypted')
+  assert.match(readFileSync(join(home, 'seen.json'), 'utf8'), /^\{"http:[^"]+":"v1\.[\w+/=-]+#[\w-]{16}"\}$/, 'encrypted')
 
   const server = createMcpServer(() => Vault.fromToken(s.url, token), 'test')
   const client = new Client({ name: 'test', version: '1' })
