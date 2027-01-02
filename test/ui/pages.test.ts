@@ -85,4 +85,38 @@ describe('every page', { concurrency: 3 }, () => {
       assert.deepEqual(found, [])
       assert.deepEqual(ui.problems, [])
     })
+
+  // Takes away what iOS 16.4 does not have. The newest functions are in the browser of whoever builds this, but not in everybody's.
+  test('every page works in the browser of an older phone', async () => {
+    const p = await ui.page({ viewport: { width: 390, height: 800 }, hasTouch: true })
+    await p.addInitScript(() => {
+      const newer: [object, string[]][] = [
+        [URL, ['parse', 'canParse']], [Promise, ['withResolvers', 'try']], [Object, ['groupBy']], [Map, ['groupBy']], [RegExp, ['escape']], [AbortSignal, ['any']], [ArrayBuffer.prototype, ['transfer', 'transferToFixedLength']],
+        [Set.prototype, ['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom']], [Uint8Array, ['fromBase64', 'fromHex']], [Uint8Array.prototype, ['toBase64', 'toHex', 'setFromBase64', 'setFromHex']],
+        [Object.getPrototypeOf(Object.getPrototypeOf([].values())), ['map', 'filter', 'take', 'drop', 'flatMap', 'reduce', 'toArray', 'forEach', 'some', 'every', 'find']],
+        [HTMLElement.prototype, ['showPopover', 'hidePopover', 'togglePopover', 'popover']], [Element.prototype, ['checkVisibility', 'setHTMLUnsafe', 'moveBefore']], [HTMLDialogElement.prototype, ['requestClose', 'closedBy']], [Document.prototype, ['startViewTransition']],
+        [DataTransferItem.prototype, ['getAsFileSystemHandle']], [window, ['requestIdleCallback', 'cancelIdleCallback', 'scheduler', 'trustedTypes', 'Iterator', 'showOpenFilePicker', 'showDirectoryPicker', 'showSaveFilePicker', 'navigation']],
+      ]
+      for (const [on, names] of newer) for (const n of names) delete (on as Record<string, unknown>)[n]
+      const { matches } = Element.prototype
+      Element.prototype.matches = function (this: Element, selector: string) {
+        if (/:popover-open|:open\b/.test(selector)) throw new SyntaxError(`'${selector}' is not a valid selector`)
+        return matches.call(this, selector)
+      } as typeof matches
+    })
+    await unlock(p, url)
+    assert.equal(await p.evaluate(() => 'parse' in URL || 'showPopover' in document.body || 'map' in [].values()), false)
+    for (const page of PAGES) {
+      await open(p, page)
+      await p.locator('main h1').first().waitFor()
+    }
+    // A message at the bottom of the page.
+    await open(p, '/keys')
+    await p.getByRole('button', { name: /^Copy login of/ }).first().click()
+    await p.getByText('Login copied').waitFor()
+    await p.keyboard.press('ControlOrMeta+k')
+    await p.getByRole('dialog').getByLabel(/^Find a key/).fill('cloud')
+    await p.getByRole('dialog').getByText('Cloudflare').first().waitFor()
+    assert.deepEqual(ui.problems, [])
+  })
 })

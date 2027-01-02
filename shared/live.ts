@@ -1,6 +1,6 @@
 import { CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
-import { LEVELS, slugify } from './model.ts'
+import { LEVELS, parseUrl, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { setVariables, uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
@@ -115,7 +115,7 @@ export interface HostKeys {
 }
 /** Somebody puts a new key into the page that opens. So a link with the name of a service only leads to that service, whatever is saved. */
 const onlyAt = (host: string, url?: string): string | undefined => {
-  const x = url ? URL.parse(url) : null
+  const x = parseUrl(url)
   return x?.protocol === 'https:' && x.hostname === host && !x.port && !x.username ? `${x.origin}${x.pathname.replace(/\/+$/, '')}` : undefined
 }
 /** Where the secrets of GitHub Actions are set. */

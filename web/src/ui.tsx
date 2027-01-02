@@ -208,6 +208,8 @@ export function Toasts() {
   // Re-opening the popover lifts it above any dialog opened in the meantime.
   useEffect(() => {
     const el = ref.current!
+    // Before iOS 17 there is no such layer, and even the question whether it is open fails.
+    if (!el.showPopover) return
     if (el.matches(':popover-open')) el.hidePopover()
     if (toasts.length) el.showPopover()
   }, [toasts])
