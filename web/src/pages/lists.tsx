@@ -8,6 +8,7 @@ import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { go, useData } from '../store.ts'
+import { FirstSteps } from '../first.tsx'
 import { Breaks, Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 
@@ -43,7 +44,7 @@ export function AppsPage() {
   return (
     <Page title="Apps" actions={d.apps.length > 0 && <><Button icon={FolderSearch} onClick={() => go('scan')}>Scan a folder</Button><Button look="primary" icon={Plus} onClick={add}>Add app</Button></>}>
       {d.apps.length === 0 ? (
-        <Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('scan')}>Scan a folder</Button><Button onClick={() => go('connect')}>Connect an AI tool</Button><Button onClick={add}>Add one by hand</Button></>}>Choose the folder that has your projects in it, and this page finds them.</Empty></Card>
+        <Card><Empty title="No apps yet" action={<FirstSteps />}>Choose the folder that has your projects in it, pick them from GitHub or Vercel, or add one by hand.</Empty></Card>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -90,7 +91,7 @@ export function MapPage() {
   const colors = useMemo(() => new Map(d.apps.map((a) => [a.id, a.color])), [d])
   return (
     <Page title="Map" sub="Services on the right are shared by several apps, the ones on the left belong to one. Point at a box to see what depends on it." actions={graph.nodes.length > 0 && <Button onClick={() => void copy(toMermaid(graph), 'Diagram copied as Mermaid')}>Copy as Mermaid</Button>}>
-      {graph.nodes.length ? <Canvas graph={graph} height="h-[78vh]" appColors={colors} onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : d.services.some((s) => s.id === n.id) ? go(`services/${n.id}`) : edit(n.id))} /> : <Card><Empty title="Nothing to draw yet">Add an app and a service, and the map draws itself.</Empty></Card>}
+      {graph.nodes.length ? <Canvas graph={graph} height="h-[78vh]" appColors={colors} onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : d.services.some((s) => s.id === n.id) ? go(`services/${n.id}`) : edit(n.id))} /> : <Card><Empty title="Nothing to draw yet" action={<FirstSteps />}>The map draws itself as soon as there are apps with services.</Empty></Card>}
     </Page>
   )
 }

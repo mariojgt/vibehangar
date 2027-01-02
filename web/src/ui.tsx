@@ -6,6 +6,8 @@ import { endOfValue } from '../../shared/ends.ts'
 import { safeUrl } from '../../shared/model.ts'
 import { openDialogs, toast, useToasts, type Open } from './store.ts'
 
+/** A device without a mouse, so most likely not the computer that has the projects on it. */
+export const onPhone = (): boolean => matchMedia('(hover: none) and (pointer: coarse)').matches
 export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ')
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger'; icon?: LucideIcon; busy?: boolean; small?: boolean }
