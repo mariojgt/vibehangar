@@ -8,6 +8,12 @@ import type { Vault } from '../../shared/vault.ts'
 /** Where this vault is served: empty for a private server, /v/<name> on a hosted one. Never starts with two slashes, which would be another site. */
 export const BASE = location.pathname.replace(/^\/+/, '/').replace(/\/[^/]*$/, '')
 
+/** Set when this page comes from somebody's own copy of the code, and the vault is on another server. */
+const ELSEWHERE = document.querySelector<HTMLMetaElement>('meta[name="vibehangar-server"]')?.content
+export const isOwnCopy = !!ELSEWHERE
+/** The address of this vault for other programs. */
+export const ADDRESS = (ELSEWHERE ?? location.origin) + BASE
+
 /** The top of a hosted server, where people sign in. */
 export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
 

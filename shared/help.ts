@@ -71,6 +71,7 @@ export const HELP: LegalDoc = {
     ]],
     ['What the server can see', [
       'How many items you have, how big they are, when they changed, and the names of your AI tokens and passkeys. Not what is in them: names of apps, keys, files, notes and costs are encrypted before they leave your browser. The [security page](https://vibehangar.com/security) says what that protects you from, and what it does not.',
+      `The server also sends you the page that you type your password into. If you would rather not trust it with that, run the page from your own copy of the code and leave the vault where it is. The [README](${REPO}#your-own-copy-of-the-page) shows the two commands.`,
     ]],
     ['Something does not work', [
       `Look in the [open issues](${REPO}/issues), or write a new one. Issues are public, so leave out keys, names and addresses. Report a security problem [in private](${REPO}/security/advisories/new).`,

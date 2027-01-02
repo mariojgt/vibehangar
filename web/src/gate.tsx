@@ -11,7 +11,7 @@ import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
-import { account, accountHere, BASE, FRONT, go, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
+import { account, accountHere, ADDRESS, BASE, FRONT, go, isOwnCopy, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
@@ -35,6 +35,7 @@ function Frame({ title, children, intro }: { title: string; intro?: ReactNode; c
         <h1 className="font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.03em]">{title}</h1>
         {intro && <p className="mt-2 text-ink2">{intro}</p>}
         <div className="mt-6">{children}</div>
+        {isOwnCopy && <p className="mt-6 text-[0.95rem] text-ink2">This page comes from your own copy of the code. Your vault stays at <span className="break-words text-ink">{ADDRESS.replace(/^https?:\/\//, '')}</span>, which only gets encrypted data from it.</p>}
         <p className="mt-8 border-t border-line pt-4 text-[0.9rem] text-ink2">Your keys are encrypted on your device before they are saved. You are responsible for them and use Vibehangar at your own risk. <TermsLink newTab />{isShared(hosted) && <> <TermsLink newTab to="privacy">Privacy</TermsLink></>} <TermsLink newTab to="help">Help</TermsLink></p>
       </div>
       </div>

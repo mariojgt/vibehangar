@@ -10,7 +10,7 @@ import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { Leaks } from '../leaks.tsx'
 import { loadCounts, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { ReplaceButton } from '../replace.tsx'
-import { act, getVault, go, useData } from '../store.ts'
+import { act, getVault, go, useData, isOwnCopy } from '../store.ts'
 import { ago, Button, Card, CodeBlock, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
 import { plain, plural } from '../../../shared/text.ts'
 
@@ -70,6 +70,7 @@ export function SecurityPage() {
     [!!second?.on, 'A stolen password', second?.on ? 'Not enough to get in. A new browser needs a code from your phone too.' : second ? 'Would open this vault. Ask for a code from your phone too.' : 'Looking it up.', 'settings'],
     [!open.length, 'AI tools that can show keys', open.length ? `${open.map((t) => t.name).join(', ')} can put keys into a conversation.` : 'None can show a key in a conversation.', 'connect'],
     [!forever.length, 'Tokens that never end', forever.length ? `${forever.map((t) => t.name).join(', ')}. Give them an end date.` : 'Every token has an end date.', 'connect'],
+    ...(isOwnCopy ? [[true, 'This page', 'Comes from your own copy of the code, so the server of your vault cannot change it.', 'help/what-the-server-can-see'] as [boolean, string, string, string]] : []),
     [!wrong, 'Wrong passwords', wrong ? `${plural(wrong, 'wrong try', )} in the last 30 days.`.replace('trys', 'tries') : 'None in the last 30 days.', 'activity'],
   ]
   return (
