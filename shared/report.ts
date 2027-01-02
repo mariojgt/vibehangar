@@ -2,7 +2,7 @@ import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { IN_REPO, keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, PUBLIC_RISK, sayLeak } from './leaks.ts'
-import { actionsSecrets, actuals, appLive, hostKeys, isPublic, usageShares } from './live.ts'
+import { allVisits, wentQuiet, actionsSecrets, actuals, appLive, hostKeys, isPublic, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Environment, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
@@ -278,6 +278,13 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     for (const r of x.rows) if (r.paused) out.push({ level: 'warning', title: `${a.name}: ${r.name} on ${CONNECTOR_NAME[r.provider]} is paused`, detail: r.provider === 'supabase' ? 'Supabase stops a free project when nobody uses it. Open it there to start it again.' : 'It does not run until you start it again there.', appId: a.id, link: `apps/${a.slug}/releases` })
     if (x.check?.check?.state === 'failed') out.push({ level: 'warning', title: `${a.name}: the build on ${x.check.check.branch ?? 'the main branch'} is broken`, detail: x.check.check.title ?? 'The last checks failed.', appId: a.id, link: `apps/${a.slug}/releases` })
     if (x.urgentAlerts) out.push({ level: 'critical', title: `${a.name}: ${x.urgentAlerts} serious security ${x.urgentAlerts === 1 ? 'alert' : 'alerts'}`, detail: 'Vulnerable packages that have a critical or high rating.', appId: a.id, link: 'security' })
+  }
+  for (const a of active) {
+    const x = allVisits(d).get(a.id)
+    if (!x) continue
+    const link = `apps/${a.slug}/visitors`
+    if (wentQuiet(x)) out.push({ level: 'warning', title: `${a.name}: Google Analytics counted nobody for 3 days`, detail: 'People came every day before that. The site may be down, or its script got lost in a release.', appId: a.id, link })
+    if ((x.clarity?.broken ?? 0) >= 10 && (x.clarity?.visits ?? 0) >= 30) out.push({ level: 'warning', title: `${a.name}: a script failed in ${x.clarity!.broken}% of the visits`, detail: `Microsoft Clarity saw that in the last ${x.clarity!.span} days. Its recordings show where.`, appId: a.id, link })
   }
   for (const x of actuals(d, now)) {
     const cost = x.service?.cost

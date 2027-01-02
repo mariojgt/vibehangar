@@ -29,8 +29,9 @@ import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
+import { VisitorsTab } from './visitors.tsx'
 
-const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
+const TABS = { map: 'Map', needs: 'Needs', releases: 'Releases', visitors: 'Visitors', setup: 'Setup', variables: 'Variables', services: 'Services', domains: 'Domains', files: 'Files', tasks: 'Tasks' }
 type Tab = keyof typeof TABS
 
 export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
@@ -90,6 +91,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
       {current === 'map' && <MapTab app={app} d={d} />}
       {current === 'needs' && <NeedsTab app={app} d={d} />}
       {current === 'releases' && <ReleasesTab app={app} d={d} />}
+      {current === 'visitors' && <VisitorsTab app={app} d={d} />}
       {current === 'setup' && <SetupTab app={app} d={d} />}
       {current === 'variables' && <VariablesTab app={app} d={d} />}
       {current === 'services' && <ServicesTab app={app} d={d} />}

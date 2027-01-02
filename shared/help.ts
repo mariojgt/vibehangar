@@ -27,6 +27,11 @@ export const HELP: LegalDoc = {
       'A scan finds the icon of a project by itself: the one for a phone, a home screen or the browser tab. You can also open an app, click **Edit**, and choose, drop or paste a picture.',
       'To take it from a website, tell your AI “give my-app the icon of example.com”, or run `vibehangar icon my-app example.com`. `vibehangar icon --all` does every app that has none. The pictures are kept in your vault, encrypted like the rest.',
     ]],
+    ['See how many people use an app', [
+      'Open **Accounts** and connect **Google Analytics**, which also brings Search Console, or **Microsoft Clarity**. The form shows each step. The numbers are then on the dashboard and under **Visitors** of each app.',
+      'For Google you make a service account, download its key file and allow its address to look at your sites. Clarity has one token for each project, and only tells about the last three days.',
+      'A site finds its app by the id in the code, such as `G-…`, or by its address. If it does not, choose the app under **Accounts**, **Projects found**.',
+    ]],
     ['Save the keys of an app', [
       'Open the app, go to **Variables**, choose the environment and click **Paste**. It takes a whole `.env` file, but also JSON, YAML, a table, or what the command line of your host prints. Each key is linked to the service it belongs to.',
       'To get them back, click **Copy as .env** or **Download**, or run `vibehangar env pull my-app production` in the folder of the project.',

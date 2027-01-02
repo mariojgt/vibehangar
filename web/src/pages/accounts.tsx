@@ -22,7 +22,7 @@ export function AccountsPage() {
   const connections = d.connections.toSorted((a, b) => at(a) - at(b) || a.name.localeCompare(b.name))
   const count = (p: LinkProvider) => connections.filter((c) => c.provider === p).length
   return (
-    <Page title="Accounts" sub="Connect the services you use, and Vibehangar reads releases, builds, alerts, errors and real costs from them. It never changes anything there. Several accounts of the same service are fine.">
+    <Page title="Accounts" sub="Connect the services you use, and Vibehangar reads releases, builds, alerts, errors, visitors and real costs from them. It never changes anything there. Several accounts of the same service are fine.">
       {connections.length > 0 && <div className="grid gap-5 lg:grid-cols-2">{connections.map((c) => <AccountCard key={c.id} c={c} d={d} onToken={() => setForm({ provider: c.provider, existing: c })} />)}</div>}
       {d.live.some((l) => l.projects.length) && <Projects d={d} />}
       <Domains d={d} />
@@ -76,7 +76,7 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-line px-3 py-2.5">
         {!program && <Button look="quiet" small icon={RefreshCw} busy={busy} onClick={() => void refreshNow([c.id])}>Refresh</Button>}
-        <Button look="quiet" small icon={KeyRound} onClick={onToken}>Replace token</Button>
+        <Button look="quiet" small icon={KeyRound} onClick={onToken}>{c.provider === 'google-analytics' ? 'Replace key' : 'Replace token'}</Button>
         <Button look="quiet" small icon={Pencil} onClick={() => setName(c.name)}>Rename</Button>
         <span className="flex-1" />
         <ConfirmButton label="Disconnect" small icon={Trash2} question={`Vibehangar forgets the token and what it read from ${c.name}. Your apps, services and prices stay. Also delete the token at ${CONNECTOR_NAME[c.provider]} if you no longer need it.`} onConfirm={() => void act((v) => deleteRecord(v, c.id), 'Disconnected')} />

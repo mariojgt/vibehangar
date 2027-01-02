@@ -1,5 +1,5 @@
-import { BY_PROGRAM, CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
-import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
+import { BY_PROGRAM, CONNECTOR_NAME, COUNTERS, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
+import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, LiveSearch, LiveVisits, Rec, Service } from './model.ts'
 import { LEVELS, parseUrl, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { setVariables, uniqueSlug } from './ops.ts'
@@ -21,6 +21,9 @@ export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undef
   const repo = repoKey(p.repo)
   const byRepo = repo && d.apps.find((a) => a.repos?.some((r) => repoKey(r.url) === repo))
   if (byRepo) return byRepo
+  // The id of a script is only in the pages of its own app, unless it was copied to another one.
+  const tagged = p.tags?.length ? d.apps.filter((a) => a.needs?.tags?.some((t) => t.id && p.tags!.includes(t.id))) : []
+  if (tagged.length === 1) return tagged[0]
   const names = new Set([host(p.url), ...(p.domains ?? []).map((x) => host(x))].filter((x) => x))
   const byAddress = d.environments.find((e) => e.url && names.has(host(e.url)))?.appId ?? d.domains.find((x) => names.has(x.name))?.appIds[0]
   return d.apps.find((a) => a.id === byAddress) ?? d.apps.find((a) => a.slug === slugify(p.name, '') && !(repo && a.repos?.length))
@@ -77,7 +80,7 @@ export interface AppLive {
   lastAt: number
 }
 export function appLive(d: Data, appId: string): AppLive {
-  const mine = liveRows(d).filter((r) => r.app?.id === appId)
+  const mine = liveRows(d).filter((r) => r.app?.id === appId && !COUNTERS.has(r.provider))
   // An app can be several projects, and a newer success of one does not repair the other. One that nobody touched for months does not count.
   const latest = (f: 'deploy' | 'check') => {
     const all = mine.filter((r) => r[f]).sort((a, b) => b[f]!.at - a[f]!.at)
@@ -93,6 +96,55 @@ export function appLive(d: Data, appId: string): AppLive {
     state: states.includes('failed') ? 'failed' : states.includes('running') ? 'running' : states.includes('ok') ? 'ok' : 'unknown',
     lastAt: Math.max(0, ...mine.map((r) => Math.max(r.deploy?.at ?? 0, r.check?.at ?? 0, r.updatedAt ?? 0))),
   }
+}
+
+// ------------------------------------------------------------------ visitors
+
+export interface AppVisits {
+  /** Everything that counts visitors of this app. */
+  rows: LiveRow[]
+  /** People, with the same number for the time before. Somebody who used two sites of an app is counted for both. */
+  google?: Required<Pick<LiveVisits, 'until' | 'span' | 'people' | 'before' | 'visits' | 'views' | 'days'>>
+  search?: LiveSearch
+  clarity?: LiveVisits
+}
+/** Adds lists of days that may end on different days. The oldest end counts, so that no day is only half there. */
+function addUp(list: { until: string; days: number[] }[]): { until: string; days: number[] } {
+  const until = list.map((x) => x.until).reduce((a, b) => (b < a ? b : a))
+  const length = Math.min(...list.map((x) => x.days.length))
+  const late = (x: { until: string }) => Math.round((Date.parse(x.until) - Date.parse(until)) / (24 * HOUR))
+  return { until, days: Array.from({ length }, (_, i) => list.reduce((n, x) => n + (x.days[x.days.length - late(x) - length + i] ?? 0), 0)) }
+}
+const visitors = new WeakMap<Data, Map<string, AppVisits>>()
+/** What is known about the visitors of each app. Apps that nobody counts are not in it. */
+export function allVisits(d: Data): Map<string, AppVisits> {
+  let out = visitors.get(d)
+  if (out) return out
+  out = new Map()
+  for (const r of liveRows(d)) if (r.app && COUNTERS.has(r.provider)) out.set(r.app.id, { rows: [...(out.get(r.app.id)?.rows ?? []), r] })
+  for (const x of out.values()) {
+    const sum = <T>(l: T[], f: (x: T) => number | undefined) => l.reduce((n, y) => n + (f(y) ?? 0), 0)
+    const sites = x.rows.flatMap((r) => (r.provider === 'google-analytics' && r.visits ? { ...r.visits, days: r.visits.days ?? [] } : []))
+    const found = x.rows.flatMap((r) => r.search ?? [])
+    const clarity = x.rows.flatMap((r) => (r.provider === 'microsoft-clarity' && r.visits) || [])
+    if (sites.length) x.google = { ...addUp(sites), span: sites[0]!.span, people: sum(sites, (y) => y.people), before: sum(sites, (y) => y.before), visits: sum(sites, (y) => y.visits), views: sum(sites, (y) => y.views) }
+    if (found.length) {
+      const shown = sum(found, (y) => y.shown)
+      x.search = { ...addUp(found), span: found[0]!.span, clicks: sum(found, (y) => y.clicks), before: sum(found, (y) => y.before), shown, ...(shown > 0 && { place: Math.round((sum(found, (y) => (y.place ?? 0) * y.shown) / shown) * 10) / 10 }) }
+    }
+    // These are shares of the visits, which do not add up. The busiest site speaks for the app.
+    x.clarity = clarity.toSorted((a, b) => (b.visits ?? 0) - (a.visits ?? 0))[0]
+  }
+  visitors.set(d, out)
+  return out
+}
+/** How much more or less than before, in percent. Nothing when there is too little to compare. */
+export const change = (now: number, before?: number): number | undefined => (before && before >= 10 ? Math.round(((now - before) / before) * 100) : undefined)
+/** People were counted every day, and then nobody for three days. That is rarely true, and mostly a script that got lost. */
+export const wentQuiet = (x: AppVisits): boolean => {
+  const days = x.google?.days ?? []
+  const older = days.slice(-17, -3)
+  return older.length === 14 && days.slice(-3).every((n) => !n) && older.reduce((a, b) => a + b, 0) >= 70 && older.filter((n) => n).length >= 12
 }
 
 // ------------------------------------------------------------------ the variables a host has
@@ -253,7 +305,8 @@ export async function replaceToken(vault: Vault, id: string, secret: string, sco
   if (!saved) throw new Error('This account was disconnected somewhere else.')
   const { id: _, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = saved
   const l = vault.data.live.find((x) => x.connectionId === id)
-  const again = BY_PROGRAM.has(c.provider) && l ? [{ id: l.id, put: { ...bare(l), at: 0 }, live: true as const }] : []
+  // Clarity does not say whose project it is, so what was found out with the old token may be wrong now.
+  const again = l && c.provider === 'microsoft-clarity' ? [{ id: l.id, put: { ...bare(l), at: 0, projects: [] }, live: true as const }] : BY_PROGRAM.has(c.provider) && l ? [{ id: l.id, put: { ...bare(l), at: 0 }, live: true as const }] : []
   await vault.commit([{ id, put: { ...c, scope: scope?.trim() || undefined }, secret }, ...again])
 }
 
@@ -329,9 +382,9 @@ export async function addConnection(vault: Vault, newId: () => string, o: { id?:
   const plain = CONNECTOR_NAME[o.provider]
   const own = o.name?.trim()
   const taken = (n: string) => vault.data.connections.some((c) => c.name === n)
-  let name = own || (o.first && taken(plain) ? `${plain} (${o.first.account})` : plain)
+  let name = own || (o.first?.account && taken(plain) ? `${plain} (${o.first.account})` : plain)
   // Nobody knows yet whose account it is, so it gets a number.
-  for (let n = 2; !own && !o.first && taken(name); n++) name = `${plain} ${n}`
+  for (let n = 2; !own && !o.first?.account && taken(name); n++) name = `${plain} ${n}`
   const changes: Change[] = [{
     id, secret: o.secret,
     put: { kind: 'connection', provider: o.provider, name, scope: o.scope?.trim() || undefined, serviceId, updatePrice: !service?.cost, projects: {} },

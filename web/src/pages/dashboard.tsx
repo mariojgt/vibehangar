@@ -1,5 +1,6 @@
 import { Check as CheckIcon, CircleAlert, Info, Minus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { COUNTERS } from '../../../shared/connectors.ts'
 import { sayDate } from '../../../shared/calendar.ts'
 import type { TokenInfo } from '../../../shared/api.ts'
 import { miniGraph } from '../../../shared/graph.ts'
@@ -15,6 +16,7 @@ import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, 
 import { getVault, go, useData } from '../store.ts'
 import { Button, Card, cx, onPhone, Page } from '../ui.tsx'
 import { TaskRows } from './app.tsx'
+import { VisitorsCard } from './visitors.tsx'
 import { MissingRates, YearChart } from './money.tsx'
 import { plural } from '../../../shared/text.ts'
 
@@ -33,7 +35,8 @@ export function DashboardPage() {
     <Page title="Dashboard" sub={showDay(dayOf(Date.now()), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}>
       <Hero d={d} />
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4"><AppsTile d={d} /><KeysTile d={d} /><ChangesTile counts={counts ?? []} /><NextTile d={d} tokens={tokens} /></div>
-      {d.connections.length ? <><Lanes d={d} />{wall.length > 0 && <div className={WALL}>{wall.map(({ app, x }) => <StateCard key={app.id} app={app} x={x} />)}</div>}</> : <ConnectPrompt />}
+      {d.connections.some((c) => !COUNTERS.has(c.provider)) ? <><Lanes d={d} />{wall.length > 0 && <div className={WALL}>{wall.map(({ app, x }) => <StateCard key={app.id} app={app} x={x} />)}</div>}</> : <ConnectPrompt />}
+      <VisitorsCard d={d} />
       <div className="grid gap-5 lg:grid-cols-[7fr_5fr]">
         {r.lines.some((l) => l.monthly! > 0) ? <MoneyFlowChart d={d} /> : <Card title="Where the money goes"><p className="text-ink2">No costs saved yet. Open a service and add what you pay for it.</p></Card>}
         <div className="flex min-w-0 flex-col gap-5">

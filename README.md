@@ -26,8 +26,9 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Shows each app with its own icon.** A scan takes it from the project, for the web, phones and desktop apps. Or choose a picture, or take it from a website: `vibehangar icon my-app example.com`.
+- **Shows who visits.** Connect Google Analytics, Search Console and Microsoft Clarity, and see next to each app how many people use it, how often Google shows it, and in how many visits a script failed. It warns you when nobody is counted any more, such as after a release that lost the script.
 - **Finds the scripts in your pages.** Google Analytics, Tag Manager, Search Console, Microsoft Clarity, Hotjar, pixels and chat windows are often pasted into a page and written down nowhere. A scan lists them with their ids, so you can search for `G-…` and see which app it belongs to.
-- **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.
+- **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not put a script into your apps, and it does not measure uptime.
 - **Warns you.** Domains about to expire, paid services no app uses, keys missing in production, one key reused in several apps, failed releases, serious security alerts, and bills that are higher than you think.
 - **Reminds you in your own calendar.** One file with the next 12 months of expiring domains, yearly payments and due tasks, for Google Calendar, Apple Calendar or Outlook. `vibehangar dates` lists them too.
 - **Tells you which keys are dead.** `vibehangar keys` asks 25 services, such as OpenAI, Stripe, AWS and GitHub, whether your saved keys still work. Each key goes from your computer to the company that made it, and nowhere else.
@@ -126,6 +127,8 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | Supabase * | Databases, plan, which free ones were paused | | Can be limited to reading |
 | Render * | Services, releases, names of variables, what is suspended | | Can be limited to reading |
 | DigitalOcean | Apps, releases, names of variables, servers, domains | Your invoices | Read only |
+| Google Analytics | People, visits and pages in 28 days, and clicks and places in Google Search from Search Console | | Key file of a service account that may only look |
+| Microsoft Clarity | Visits in the last 3 days, and how many had script errors or angry clicks | | One token for each project, read only |
 | AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
 | Sentry | Open errors, how often and for how many people | | Read only |
 
@@ -133,7 +136,7 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 
 You can connect several accounts of the same service, such as your own GitHub and the one of a client. Give each a name, and every project says which account it is in. If you paste a token of an account that is connected already, it asks before doing anything. Below that, **Your other logins** lists the accounts that are only written down, by service, with the apps in each. That helps when you have three free accounts at one place.
 
-Projects are matched to your apps by repository, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. AWS is asked once a day, because Amazon charges $0.01 for each look at your costs.
+Projects are matched to your apps by repository, the id of a script in the code such as `G-…`, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. AWS is asked once a day, because Amazon charges $0.01 for each look at your costs.
 
 ## Connect your AI tools
 

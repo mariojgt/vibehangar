@@ -10,9 +10,9 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
   const service = (provider: string) => d.services.find((s) => s.provider === provider)?.id
   const month = (back: number) => monthStart(now, back).slice(0, 7)
   const changes: Change[] = []
-  const add = (c: Omit<Connection, 'kind' | 'projects'>, l: Partial<Live>) => {
+  const add = (c: Omit<Connection, 'kind' | 'projects'>, l: Partial<Live>, projects: Connection['projects'] = {}) => {
     const id = newId()
-    changes.push({ id, secret: 'demo-token-that-does-not-work', put: { kind: 'connection', projects: {}, ...c } })
+    changes.push({ id, secret: 'demo-token-that-does-not-work', put: { kind: 'connection', projects, ...c } })
     changes.push({ id: `live${id}`, live: true, put: { kind: 'live', connectionId: id, at: now - 240000, account: 'example', notes: [], projects: [], events: [], costs: [], domains: [], alerts: [], ...l } })
   }
   const costs = (rows: Record<string, number>[], projects: (total: number) => LiveCost['projects'] = () => []): LiveCost[] =>
@@ -77,5 +77,27 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
     ],
     events: [fault('102', 0.6, 'DivisionByZeroError: VAT rate is 0', 58), fault('101', 1, 'TypeError: harbour is undefined', 21), fault('102', 9, 'PDF renderer timed out', 44)],
   })
+
+  // Made-up visitors: quieter on weekends, and the same each time.
+  const today = new Date(now).toISOString().slice(0, 10)
+  const back = (n: number) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10)
+  const days = (size: number, growth: number, late: number) => Array.from({ length: 28 }, (_, i) => Math.round(size * (1 + (growth * i) / 28) * ([0, 6].includes(new Date(back(27 - i + late)).getUTCDay()) ? 0.62 : 1) * (0.86 + ((i * 37) % 29) / 100)))
+  const all = (list: number[]) => list.reduce((a, b) => a + b, 0)
+  const counts = (size: number, growth: number, name: string, tag: string, before: number): LiveProject => {
+    const list = days(size, growth, 1)
+    const people = Math.round(all(list) * 0.71)
+    return { id: `properties/${tag.length}${size}`, name, part: true, description: 'Visitors, Example', tags: [tag], adminUrl: 'https://analytics.google.com', visits: { until: back(1), span: 28, people, before: Math.round(people * before), visits: Math.round(all(list) * 1.3), views: Math.round(all(list) * 3.4), days: list } }
+  }
+  const found = (size: number, name: string, place: number, before: number): LiveProject => {
+    const list = days(size, 0.5, 3)
+    return { id: `sc-domain:${name}`, name, part: true, description: 'Google Search', domains: [name], adminUrl: 'https://search.google.com/search-console', search: { until: back(3), span: 28, clicks: all(list), before: Math.round(all(list) * before), shown: all(list) * 31, place, days: list } }
+  }
+  const by = (slug: string) => d.apps.find((a) => a.slug === slug)?.id
+  const mine = (pairs: [string, string][]) => Object.fromEntries(pairs.flatMap(([project, slug]) => (by(slug) ? [[project, by(slug)!]] : [])))
+  const sites = [counts(118, 0.6, 'Tidewatch', 'G-DEM0T1DE01', 0.78), counts(34, -0.3, 'Invoice Fox', 'G-DEM0F0X001', 1.16), found(41, 'tidewatch.example', 8.4, 0.7)]
+  add({ provider: 'google-analytics', name: 'Google Analytics', updatePrice: false }, { account: 'vibehangar@example.iam.gserviceaccount.com', projects: sites }, mine([[sites[0]!.id, 'tidewatch'], [sites[1]!.id, 'invoice-fox'], [sites[2]!.id, 'tidewatch']]))
+  add({ provider: 'microsoft-clarity', name: 'Microsoft Clarity', updatePrice: false }, {
+    account: 'panela.example', projects: [{ id: 'project', name: 'panela.example', part: true, description: 'Visits, as Microsoft Clarity records them', domains: ['panela.example'], adminUrl: 'https://clarity.microsoft.com/projects', visits: { until: today, span: 3, visits: 214, people: 167, bots: 31, rage: 1.4, dead: 6.1, broken: 2.3 } }],
+  }, mine([['project', 'panela']]))
   await vault.commit(changes)
 }

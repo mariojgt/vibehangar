@@ -1,12 +1,12 @@
-import { ExternalLink } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { BY_PROGRAM, CONNECTOR_NAME, readAccount, type LiveResult } from '../../shared/connectors.ts'
+import { ExternalLink, FileKey } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { BY_PROGRAM, CONNECTOR_NAME, googleKey, readAccount, type LiveResult } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
 import { addConnection, connectedAs, refresh, replaceToken } from '../../shared/live.ts'
 import type { Connection, LinkProvider, Rec } from '../../shared/model.ts'
 import { ProviderIcon } from './icons.tsx'
 import { act, getVault, message } from './store.ts'
-import { Button, CodeBlock, Dialog, Ext, Field, Input, PasswordInput } from './ui.tsx'
+import { Button, CodeBlock, cx, Dialog, Ext, Field, Input, PasswordInput } from './ui.tsx'
 
 const GITHUB = (org: string) => `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
   name: 'Vibehangar', description: 'Reads builds, security alerts and costs', expires_in: '90', ...(org && { target_name: org }),
@@ -15,6 +15,8 @@ const GITHUB = (org: string) => `https://github.com/settings/personal-access-tok
 /** Opens the form with these four filled in. They can only read. */
 const CLOUDFLARE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(['account_settings', 'page', 'workers_scripts', 'zone'].map((key) => ({ key, type: 'read' }))), accountId: '*', zoneId: 'all', name: 'Vibehangar' })}`
 const POLICY = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'ce:GetCostAndUsage', Resource: '*' }] }, null, 2)
+
+const GOOGLE_APIS = `https://console.cloud.google.com/flows/enableapi?${new URLSearchParams({ apiid: 'analyticsdata.googleapis.com,analyticsadmin.googleapis.com,searchconsole.googleapis.com' })}`
 
 interface Guide { gives: string; link: (scope: string) => string; open: string; steps: ReactNode[]; note: string; scope: string; scopeHint: string }
 export const GUIDE: Record<LinkProvider, Guide> = {
@@ -63,6 +65,20 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['Create a user without access to the console, with only the policy below.', 'Open the user, choose "Create access key", and paste both parts here.', 'If you never used Cost Explorer, open it once in the billing console. AWS needs about a day to prepare it.'],
     note: 'AWS charges you $0.01 each time the costs are read. By itself Vibehangar does that once a day at most, and only while it is open.', scope: '', scopeHint: '',
   },
+  'google-analytics': {
+    gives: 'How many people use each app, from Google Analytics, and how often it is shown and clicked in Google Search, from Search Console', link: () => 'https://console.cloud.google.com/iam-admin/serviceaccounts/create', open: 'Create a service account',
+    steps: [
+      'Give the service account a name, such as Vibehangar, and choose "Done". It needs no role.', 'Open it, go to "Keys", and choose "Add key", "Create new key" and JSON. Google downloads a file. Choose that file below.',
+      <><Ext href={GOOGLE_APIS}>Turn on the three APIs</Ext> in the same project. They are free.</>,
+      <>Allow the address of the service account to look. In <Ext href="https://analytics.google.com/analytics/web/#/admin">Google Analytics</Ext>: Admin, Account access management, as Viewer. In <Ext href="https://search.google.com/search-console/users">Search Console</Ext>: Settings, Users and permissions, as Restricted. One of the two is enough.</>,
+    ],
+    note: 'With those roles the key can only read, and only the sites you added it to. Vibehangar reads totals and nothing about single visitors. Delete the downloaded file when you are done.', scope: '', scopeHint: '',
+  },
+  'microsoft-clarity': {
+    gives: 'How many visits a site had in the last three days, and in how many of them something went wrong', link: () => 'https://clarity.microsoft.com/projects', open: 'Open Microsoft Clarity',
+    steps: ['Open your project, then Settings, Data Export, and choose "Generate new API token".', 'Paste it here. Each project has a token of its own, so connect each site once.'],
+    note: 'This token can only read the numbers of that project. Microsoft allows 10 questions a day for each project, and Vibehangar asks about 4 times.', scope: '', scopeHint: '',
+  },
   sentry: {
     gives: 'Open errors, how often they happen and how many people they hit', link: () => 'https://sentry.io/settings/account/api/auth-tokens/', open: 'Create the token on Sentry',
     steps: ['Create a token with these permissions set to "Read": Project, Issue & Event, and Organization.', 'Paste it here.'],
@@ -73,11 +89,12 @@ export const GUIDE: Record<LinkProvider, Guide> = {
 /** Asks for a token and checks it with the provider before anything is saved. With `existing` it replaces the saved one. */
 export function ConnectDialog({ provider, existing, onClose }: { provider: LinkProvider | null; existing?: Rec<Connection>; onClose: () => void }) {
   const name = provider && CONNECTOR_NAME[provider]
-  return <Dialog kind="sheet" open={!!provider} onClose={onClose} title={existing ? `New token for ${existing.name}` : `Connect ${name ?? ''}`}>{provider && <ConnectForm provider={provider} existing={existing} onClose={onClose} />}</Dialog>
+  return <Dialog kind="sheet" open={!!provider} onClose={onClose} title={existing ? `New ${provider === 'google-analytics' ? 'key' : 'token'} for ${existing.name}` : `Connect ${name ?? ''}`}>{provider && <ConnectForm provider={provider} existing={existing} onClose={onClose} />}</Dialog>
 }
 function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; existing?: Rec<Connection>; onClose: () => void }) {
   const g = GUIDE[provider]
   const aws = provider === 'aws'
+  const google = provider === 'google-analytics'
   const program = BY_PROGRAM.has(provider)
   const [token, setToken] = useState('')
   const [keyId, setKeyId] = useState('')
@@ -158,9 +175,34 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
         {aws && <div className="mt-3"><CodeBlock code={POLICY} label="Copy policy" /></div>}
       </div>
       {aws && <Field label="Access key ID"><Input value={keyId} onChange={(e) => setKeyId(e.target.value)} required className="font-mono" /></Field>}
-      <Field label={aws ? 'Secret access key' : 'Token'} error={error}><PasswordInput value={token} onChange={(e) => setToken(e.target.value)} required autoComplete="off" /></Field>
+      {google ? <KeyFile value={token} onChange={setToken} error={error} onError={setError} />
+        : <Field label={aws ? 'Secret access key' : 'Token'} error={error}><PasswordInput value={token} onChange={(e) => setToken(e.target.value)} required autoComplete="off" /></Field>}
       <p className="rounded-xl bg-sunken px-4 py-3 text-[0.95rem] text-ink2">{g.note} It is encrypted here like your other keys, and {program ? `the Vibehangar program on your computer talks to ${CONNECTOR_NAME[provider]} directly, because ${CONNECTOR_NAME[provider]} does not answer web pages` : `your browser talks to ${CONNECTOR_NAME[provider]} directly`}. The Vibehangar server never sees it.</p>
-      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy}>{existing ? 'Replace token' : program ? 'Save and connect' : 'Check and connect'}</Button></div>
+      <div className="flex justify-end gap-2"><Button look="quiet" onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy} disabled={google && !token}>{existing ? (google ? 'Replace key' : 'Replace token') : program ? 'Save and connect' : 'Check and connect'}</Button></div>
     </form>
+  )
+}
+
+/** The key file of a service account. Only the three lines that are needed leave this box. */
+function KeyFile({ value, onChange, error, onError }: { value: string; onChange: (key: string) => void; error: string | null; onError: (text: string | null) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  const key = googleKey(value)
+  const take = async (f?: File) => {
+    if (!f) return
+    const k = f.size < 20000 ? googleKey(await f.text()) : undefined
+    onError(k ? null : `${f.name} is not the key file of a service account. That is the JSON file Google gives you after "Create new key".`)
+    onChange(k ? JSON.stringify(k) : '')
+  }
+  return (
+    <div onDragOver={(e) => (e.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(e) => (e.preventDefault(), setOver(false), void take(e.dataTransfer.files[0]))} className={cx('rounded-xl border border-dashed px-4 py-4', over ? 'border-accent bg-soft' : 'border-ink/25')}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button icon={FileKey} onClick={() => input.current?.click()}>{key ? 'Choose another file' : 'Choose the key file'}</Button>
+        <p className="text-[0.95rem] text-ink2">{key ? 'The key was read.' : 'Or drop it here.'}</p>
+        <input ref={input} type="file" accept=".json,application/json" className="sr-only" tabIndex={-1} aria-label="Key file" onChange={(e) => (void take(e.target.files?.[0]), (e.target.value = ''))} />
+      </div>
+      {key && <div className="mt-3"><p className="mb-1.5 text-[0.95rem]">Add this address in Google Analytics and in Search Console, if you have not yet:</p><CodeBlock code={key.client_email} label="Copy address" wrap /></div>}
+      {error && <p role="alert" className="mt-3 text-danger">{error}</p>}
+    </div>
   )
 }

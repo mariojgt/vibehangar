@@ -226,8 +226,8 @@ export interface Settings {
 
 // ---- accounts at other providers, and what was last read from them
 
-export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'digitalocean' | 'aws' | 'sentry'
-export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'digitalocean', 'aws', 'sentry']
+export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'sentry', 'aws']
 /** A connected account. Its token is in the secret slot, like the value of a variable. */
 export interface Connection {
   kind: 'connection'
@@ -252,6 +252,36 @@ export interface LiveKey {
   at: ('production' | 'preview' | 'local')[]
   /** The host shows the production value to nobody, not even to its owner. */
   hidden?: boolean
+}
+/** What a tool that counts visitors said about one site. Everybody together, and nothing about one person. */
+export interface LiveVisits {
+  /** The last day that is counted (YYYY-MM-DD), and how many days the totals are about. */
+  until: string
+  span: number
+  people?: number
+  /** People in as many days before that. */
+  before?: number
+  visits?: number
+  views?: number
+  /** People on each day, the last one is `until`. */
+  days?: number[]
+  /** Visits by programs, such as those of search engines. */
+  bots?: number
+  /** Out of 100 visits, in how many somebody clicked angrily, clicked on something that does nothing, or a script failed. */
+  rage?: number
+  dead?: number
+  broken?: number
+}
+/** How a site does in Google's search. */
+export interface LiveSearch {
+  until: string
+  span: number
+  clicks: number
+  before: number
+  /** How often it was in a list of results, and on which place on average. */
+  shown: number
+  place?: number
+  days: number[]
 }
 export interface LiveProject {
   id: string
@@ -279,6 +309,10 @@ export interface LiveProject {
   keys?: LiveKey[]
   /** Names of what GitHub Actions can use in this repository. GitHub shows the values to nobody. Not there when they could not be read. */
   secrets?: string[]
+  /** Ids of its scripts, which are also in the code of the app it belongs to. */
+  tags?: string[]
+  visits?: LiveVisits
+  search?: LiveSearch
 }
 export interface LiveEvent {
   type: 'deploy' | 'push' | 'error'
