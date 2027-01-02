@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 
 export const expand = (p: string): string => {
   const full = p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p
-  return isAbsolute(full) ? full : resolve(full)
+  return resolve(full)
 }
 
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
@@ -41,8 +41,8 @@ function wouldBeCommitted(path: string): boolean {
 
 /** The place inside an app's folder that is saved in the vault. Any tool that can write could have saved it, so it must not lead out. */
 export function inFolder(folder: string, saved: string): string {
-  const path = join(folder, saved)
-  if (!within(folder, path)) throw new Error(`"${saved}" is not inside ${folder}. Correct it in Vibehangar, or say where to write.`)
+  const path = join(expand(folder), saved)
+  if (!within(expand(folder), path)) throw new Error(`"${saved}" is not inside ${folder}. Correct it in Vibehangar, or say where to write.`)
   return path
 }
 

@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'node:fs'
-import { basename, join, relative, sep } from 'node:path'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import { newId } from '../shared/crypto.ts'
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
@@ -9,9 +9,9 @@ import { linkProvider, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { PROVIDER, providerForKey, providerForPackage } from '../shared/providers.ts'
 import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
-import { readSmallFile } from './files.ts'
+import { expand, readSmallFile } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
-import { findNeeds, json, ls, packageManager, read, SKIP } from './needs.ts'
+import { findNeeds, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
 
 export interface ScanEnv {
   file: string
@@ -52,11 +52,20 @@ export function findProjects(root: string, depth = 2): string[] {
     .flatMap((e) => findProjects(join(root, e.name), depth - 1))
 }
 
+/** Some projects link their .env to one that several folders share. A link to any other kind of file is left alone. */
+function sharedEnv(path: string, name: string): boolean {
+  try {
+    return isEnvFile(name) && isEnvFile(basename(realpathSync(path))) && statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 function walk(dir: string, depth: number, visit: (path: string, name: string) => void): void {
   for (const e of ls(dir)) {
     if (e.isDirectory()) {
       if (depth > 0 && !e.name.startsWith('.') && !SKIP.has(e.name)) walk(join(dir, e.name), depth - 1, visit)
-    } else if (e.isFile()) visit(join(dir, e.name), e.name)
+    } else if (e.isFile() || (e.isSymbolicLink() && sharedEnv(join(dir, e.name), e.name))) visit(join(dir, e.name), e.name)
   }
 }
 
@@ -107,7 +116,7 @@ function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefin
     const text = lines.slice(heads[at]!.i + 1, end).join('\n').trim()
     if (text.length > 20) return text.slice(0, 6000)
   }
-  const scripts = (pkg.scripts ?? {}) as Record<string, string>
+  const scripts = texts(pkg.scripts)
   const pm = packageManager(dir, pkg)
   const steps = [
     existsSync(join(dir, 'composer.json')) && 'composer install',
@@ -118,8 +127,21 @@ function setupGuide(dir: string, pkg: Record<string, unknown>): string | undefin
 }
 
 function remoteOf(dir: string): string | undefined {
-  const remote = /\[remote "origin"\][^[]*?\n\s*url\s*=\s*(\S+)/.exec(read(join(dir, '.git/config')) ?? '')?.[1]
-  return remote ? repoUrl(remote) : undefined
+  let git = join(dir, '.git')
+  // In a worktree or a submodule .git is a file that says where the real one is.
+  const at = statSync(git, { throwIfNoEntry: false })?.isFile() ? /^gitdir:[ \t]*(.+)$/m.exec(read(git) ?? '')?.[1]?.trim() : undefined
+  if (at) {
+    git = resolve(dir, at)
+    const common = read(join(git, 'commondir'))?.trim()
+    if (common) git = resolve(git, common)
+  }
+  let here = false
+  for (const line of (read(join(git, 'config')) ?? '').split('\n')) {
+    if (/^[ \t]*\[/.test(line)) here = line.trim().startsWith('[remote "origin"]')
+    const url = here && /^[ \t]*url[ \t]*=[ \t]*(\S+)/.exec(line)?.[1]
+    if (url) return repoUrl(url)
+  }
+  return undefined
 }
 
 /** Reads one project folder. Nothing leaves this process until importScan saves it, encrypted. */
@@ -200,6 +222,9 @@ function knownPhones(saved: Phones = {}, found: Phones): Phones {
   return { ...merge('android'), ...merge('ios') }
 }
 
+/** A folder can be typed in with ~ or with a slash at the end. */
+const sameFolder = (saved: string | undefined, dir: string) => !!saved && expand(saved) === dir
+
 /**
  * The app that a folder belongs to. Its name alone says little, since many folders are called "app" or "api": it only
  * counts for an app that was typed in by hand, without a folder, and not when the repositories are different.
@@ -207,7 +232,7 @@ function knownPhones(saved: Phones = {}, found: Phones): Phones {
 function appFor(d: Data, s: Scan): Rec<App> | undefined {
   const byRepo = s.repo ? d.apps.filter((a) => a.repos?.some((r) => r.url === s.repo)) : []
   const name = s.name.toLowerCase()
-  return d.apps.find((a) => a.localPath === s.dir) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
+  return d.apps.find((a) => sameFolder(a.localPath, s.dir)) ?? byRepo[0] ?? d.apps.find((a) => !a.localPath && a.name.toLowerCase() === name && !(s.repo && a.repos?.length))
 }
 
 /**
@@ -295,6 +320,6 @@ export async function checkApp(d: Data, app: Rec<App>): Promise<AppCheck> {
 export function projectsIn(d: Data, root: string): { dir: string; name: string; repo?: string; app?: Rec<App> }[] {
   return findProjects(root).map((dir) => {
     const repo = remoteOf(dir)
-    return { dir, name: basename(dir), repo, app: d.apps.find((a) => a.localPath === dir) ?? (repo ? d.apps.find((a) => a.repos?.some((r) => r.url === repo)) : undefined) }
+    return { dir, name: basename(dir), repo, app: d.apps.find((a) => sameFolder(a.localPath, dir)) ?? (repo ? d.apps.find((a) => a.repos?.some((r) => r.url === repo)) : undefined) }
   })
 }

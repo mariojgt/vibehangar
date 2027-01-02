@@ -27,11 +27,15 @@ export const read = (path: string): string | undefined => {
 }
 export const json = (path: string): Record<string, unknown> => {
   try {
-    return JSON.parse(read(path) ?? '{}') as Record<string, unknown>
+    const j: unknown = JSON.parse(read(path) ?? '{}')
+    return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : {}
   } catch {
     return {}
   }
 }
+
+/** The fields that are text. A project file may hold anything, and only its text is of use here. */
+export const texts = (x: unknown): Record<string, string> => (x && typeof x === 'object' ? (Object.fromEntries(Object.entries(x).filter(([, v]) => typeof v === 'string')) as Record<string, string>) : {})
 
 // ---- variables the code reads
 
@@ -133,7 +137,7 @@ function localServices(dir: string, seen: Map<string, string>, pairs: EnvPair[])
   const out = new Map<string, Needs['local'][number]>()
   for (const f of ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml']) {
     const at = seen.get(f)
-    for (const m of (at ? read(join(dir, at)) ?? '' : '').matchAll(/^\s*image:\s*["']?([\w./-]+)(?::([\w.-]+))?/gm)) {
+    for (const m of (at ? read(join(dir, at)) ?? '' : '').matchAll(/^[ \t]*image:[ \t]*["']?([\w./-]+)(?::([\w.-]+))?/gm)) {
       const name = IMAGES.find(([re]) => re.test(m[1]!))?.[1]
       if (name && !out.has(name)) out.set(name, { name, version: /^v?\d[\d.]*/.exec(m[2] ?? '')?.[0], from: at! })
     }
@@ -180,7 +184,7 @@ function findPhones(dir: string, paths: string[]): Phones {
       id: expoAndroid ?? first(/applicationId\s*=?\s*["']([\w.]+)["']/, gradle?.text) ?? first(/"packageId"\s*:\s*"([\w.]+)"/, twa?.text) ?? appId,
       version: version ?? first(/versionName\s*=?\s*["']([\w.-]+)["']/, gradle?.text) ?? first(/"appVersionName"\s*:\s*"([\w.-]+)"/, twa?.text),
       build: first(/["']?versionCode["']?\s*:\s*(\d+)/, expo) ?? first(/versionCode\s*=?\s*(\d+)/, gradle?.text) ?? pub?.[2] ?? first(/"appVersionCode"\s*:\s*(\d+)/, twa?.text),
-      keystore: first(/^\s*storeFile\s*=\s*(.+)$/m, props) ?? first(/storeFile\s*=?\s*file\(\s*["']([^"']+)["']/, gradle?.text),
+      keystore: first(/^[ \t]*storeFile[ \t]*=[ \t]*(.+)$/m, props) ?? first(/storeFile\s*=?\s*file\(\s*["']([^"']+)["']/, gradle?.text),
     }
   }
   const xcode = open(/\.xcodeproj\/project\.pbxproj$/)
@@ -210,10 +214,10 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
   const tools: Needs['tools'] = []
   const tool = (id: string, name: string, from: string | undefined, version?: string) => void (from && !tools.some((t) => t.id === id) && tools.push({ id, name, version: version || undefined, from }))
   const pin = ['.nvmrc', '.node-version'].find((f) => seen.has(f))
-  tool('node', 'Node.js', pkgAt && (pin ?? pkgAt), pin ? versionIn(text(pin)) : (pkg.engines as { node?: string } | undefined)?.node)
+  tool('node', 'Node.js', pkgAt && (pin ?? pkgAt), pin ? versionIn(text(pin)) : texts(pkg.engines).node)
   const pm = packageManager(pkgDir, pkg)
   if (pkgAt && pm !== 'npm') tool(pm, pm === 'yarn' ? 'Yarn' : pm === 'bun' ? 'Bun' : 'pnpm', pkgAt, (/@(\d[\d.]*)/.exec(String(pkg.packageManager ?? ''))?.[1] ?? '').replace(/^(?=.)/, '>='))
-  tool('php', 'PHP', seen.get('composer.json'), (composer.require as { php?: string } | undefined)?.php)
+  tool('php', 'PHP', seen.get('composer.json'), texts(composer.require).php)
   tool('composer', 'Composer', seen.get('composer.json'))
   tool('rust', 'Rust', seen.get('Cargo.toml'), first(/channel\s*=\s*"([\d.]+)"/, text('rust-toolchain.toml')) ?? first(/^rust-version\s*=\s*"([\d.]+)"/m, text('Cargo.toml')))
   tool('go', 'Go', seen.get('go.mod'), first(/^go\s+([\d.]+)/m, text('go.mod')))
@@ -230,7 +234,7 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
   if (phones.ios) tool('xcode', 'Xcode', at(/\.pbxproj$/) ?? seen.get('app.json') ?? 'ios')
   if (phones.android) tool('android', 'Android SDK', at(/(^|\/)app\/build\.gradle(\.kts)?$/) ?? seen.get('app.json') ?? 'android')
 
-  const laravel = !!(composer.require as Record<string, string> | undefined)?.['laravel/framework']
+  const laravel = !!texts(composer.require)['laravel/framework']
   const set = new Set(o.pairs.map((p) => p.key))
   const uses = usesIn(dir)
   const keys = new Map<string, Needs['keys'][number]>()
@@ -256,7 +260,7 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
     for (const x of or) if (!o.example.has(x)) (keys.delete(x), optional.delete(x))
   }
 
-  const scripts = (pkg.scripts ?? {}) as Record<string, string>
+  const scripts = texts(pkg.scripts)
   const run = (s: string) => (pm === 'npm' && s !== 'start' && s !== 'test' ? `npm run ${s}` : `${pm}${pm === 'bun' ? ' run' : ''} ${s}`)
   const commands: Needs['commands'] = []
   const command = (name: string, line: string | false | undefined) => void (line && !commands.some((c) => c.name === name) && commands.push({ name, run: line }))

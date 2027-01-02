@@ -22,7 +22,7 @@ export const PROVIDERS: Provider[] = [
   p('supabase', 'Supabase', 'database', 'https://supabase.com/dashboard', /SUPABASE/, /^(@?supabase(\/|$|-py$|_flutter$))/),
   p('firebase', 'Firebase', 'database', 'https://console.firebase.google.com', /FIREBASE/, /^(firebase|@react-native-firebase\/|@angular\/fire$)/),
   p('stripe', 'Stripe', 'payments', 'https://dashboard.stripe.com', /STRIPE/, /^(@stripe\/|stripe$|async-stripe$|flutter_stripe$|stripe\/)|^laravel\/cashier$/),
-  p('paddle', 'Paddle', 'payments', 'https://vendors.paddle.com', /PADDLE/, /paddle/),
+  p('paddle', 'Paddle', 'payments', 'https://vendors.paddle.com', /PADDLE/, /^(@paddle\/|paddlehq\/|paddle-(python-sdk|billing|sdk|js)$)|[\w/]-paddle$/),
   p('lemonsqueezy', 'Lemon Squeezy', 'payments', 'https://app.lemonsqueezy.com', /LEMON_?SQUEEZY/, /lemonsqueezy/),
   p('paypal', 'PayPal', 'payments', 'https://developer.paypal.com/dashboard', /PAYPAL/),
   p('polar', 'Polar', 'payments', 'https://polar.sh/dashboard', /(^|_)POLAR_/, /^@polar-sh\//),
@@ -36,7 +36,7 @@ export const PROVIDERS: Provider[] = [
   p('razorpay', 'Razorpay', 'payments', 'https://dashboard.razorpay.com', /RAZORPAY/, /razorpay/),
   p('square', 'Square', 'payments', 'https://developer.squareup.com/apps', /(^|_)SQUARE_/, /^square(up)?$/),
   p('coinbase', 'Coinbase', 'payments', 'https://portal.cdp.coinbase.com', /COINBASE/, /^@coinbase\//),
-  p('resend', 'Resend', 'email', 'https://resend.com/overview', /RESEND/, /^resend/),
+  p('resend', 'Resend', 'email', 'https://resend.com/overview', /(^|_)RESEND(_(API|KEY|TOKEN|SECRET|FROM|AUDIENCE|WEBHOOK|DOMAIN|SENDER|SMTP)|(API_?)?KEY|$)/, /^resend/),
   p('mailgun', 'Mailgun', 'email', 'https://app.mailgun.com', /MAILGUN/, /mailgun/),
   p('sendgrid', 'SendGrid', 'email', 'https://app.sendgrid.com', /SENDGRID/, /sendgrid/),
   p('postmark', 'Postmark', 'email', 'https://account.postmarkapp.com', /POSTMARK/, /postmark/),
@@ -180,7 +180,7 @@ export const PROVIDERS: Provider[] = [
   p('crisp', 'Crisp', 'messaging', 'https://app.crisp.chat', /(^|_)CRISP_/, /^crisp-/),
   p('zendesk', 'Zendesk', 'messaging', 'https://www.zendesk.com/login', /ZENDESK/, /zendesk/),
   p('hubspot', 'HubSpot', 'messaging', 'https://app.hubspot.com', /HUBSPOT/, /hubspot/),
-  p('x', 'X (Twitter)', 'messaging', 'https://developer.x.com/en/portal/dashboard', /TWITTER|(^|_)X_(API|BEARER|CLIENT|ACCESS|CONSUMER)/, /^twitter-api/),
+  p('x', 'X (Twitter)', 'messaging', 'https://developer.x.com/en/portal/dashboard', /TWITTER|(^|_)X_(BEARER|CLIENT_(ID|SECRET)|ACCESS_TOKEN|CONSUMER|API_(KEY_)?SECRET)/, /^twitter-api/),
   p('linkedin', 'LinkedIn', 'messaging', 'https://www.linkedin.com/developers/apps', /LINKEDIN/),
   p('tiktok', 'TikTok', 'messaging', 'https://developers.tiktok.com', /TIKTOK/),
   p('reddit', 'Reddit', 'messaging', 'https://www.reddit.com/prefs/apps', /REDDIT/, /^(snoowrap|praw)$/),
@@ -189,7 +189,7 @@ export const PROVIDERS: Provider[] = [
   p('slack', 'Slack', 'messaging', 'https://api.slack.com/apps', /SLACK/, /^(@slack\/|slack[-_](sdk|bolt))/),
   p('discord', 'Discord', 'messaging', 'https://discord.com/developers/applications', /DISCORD/, /discord/),
   p('telegram', 'Telegram', 'messaging', undefined, /TELEGRAM/, /telegra[fm]/),
-  p('meta', 'Meta (Instagram, Facebook)', 'messaging', 'https://developers.facebook.com/apps', /INSTAGRAM|FACEBOOK|(^|_)(META|IG|FB)_/),
+  p('meta', 'Meta (Instagram, Facebook)', 'messaging', 'https://developers.facebook.com/apps', /INSTAGRAM|FACEBOOK|(^|_)(IG|FB)_|(^|_)META_(APP|PIXEL|ACCESS|API|TOKEN|CLIENT|VERIFY|BUSINESS|ADS?|WHATSAPP|PAGE|GRAPH|WEBHOOK|SYSTEM)_?/),
   p('youtube', 'YouTube', 'media', 'https://studio.youtube.com', /YOUTUBE/),
   p('spotify', 'Spotify', 'media', 'https://developer.spotify.com/dashboard', /SPOTIFY/),
   p('vimeo', 'Vimeo', 'media', 'https://vimeo.com/manage/videos', /VIMEO/),
@@ -216,7 +216,7 @@ export const PROVIDERS: Provider[] = [
   p('docker-hub', 'Docker Hub', 'code', 'https://hub.docker.com', /DOCKER_?HUB|(^|_)DOCKER_(USERNAME|PASSWORD|TOKEN)/),
   p('codecov', 'Codecov', 'code', 'https://app.codecov.io', /CODECOV/),
   p('snyk', 'Snyk', 'code', 'https://app.snyk.io', /SNYK/),
-  p('circleci', 'CircleCI', 'code', 'https://app.circleci.com', /CIRCLE(CI)?_(TOKEN|API)/),
+  p('circleci', 'CircleCI', 'code', 'https://app.circleci.com', /CIRCLECI|(^|_)CIRCLE_TOKEN/),
   p('namecheap', 'Namecheap', 'domain', 'https://ap.www.namecheap.com', /NAMECHEAP/),
   p('porkbun', 'Porkbun', 'domain', 'https://porkbun.com/account', /PORKBUN/),
   p('godaddy', 'GoDaddy', 'domain', 'https://dcc.godaddy.com', /GODADDY/),
@@ -253,8 +253,24 @@ export const keyPage = (p?: Provider): string | undefined => p && (KEY_PAGES[p.i
 
 export const PROVIDER = new Map(PROVIDERS.map((x) => [x.id, x]))
 
-export const providerForKey = (key: string): Provider | undefined =>
-  PROVIDERS.find((x) => x.env?.test(key.toUpperCase()))
+/** What may follow a name directly, as in STRIPEKEY or MONGODB_URI. Anything else is another word, such as NOTIONAL or TIKTOKEN. */
+const GOES_ON = /^(S?_|\d|$|API|APP|KEY|URL|URI|TOKEN|SECRET|ID|CLIENT|HOST|PORT|DSN|WEBHOOK|DB|DATA|AUTH|PUBLIC|USER|PASS|QL|SEARCH|CLOUD|CONFIG|STORE|BOT|CODE|CLI|AI|IO|CACHE)/
+const matches = (re: RegExp, key: string): boolean => {
+  const m = re.exec(key)
+  if (!m) return false
+  const end = m.index + m[0].length
+  return (m.index === 0 || m[0][0] === '_' || key[m.index - 1] === '_') && (m[0].endsWith('_') || GOES_ON.test(key.slice(end)))
+}
+const known = new Map<string, Provider | undefined>()
+/** Pages ask this for every key each time they are drawn, so the answers are kept. */
+export function providerForKey(key: string): Provider | undefined {
+  const k = key.toUpperCase()
+  if (!known.has(k)) {
+    if (known.size > 5000) known.clear()
+    known.set(k, PROVIDERS.find((x) => x.env && matches(x.env, k)))
+  }
+  return known.get(k)
+}
 
 export const providerForPackage = (name: string): Provider | undefined => PROVIDERS.find((x) => x.pkg?.test(name))
 
