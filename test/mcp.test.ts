@@ -215,6 +215,9 @@ test('writing a .env file never throws away a key that is only on disk', async (
     assert.ok(refused.error)
     assert.match(refused.text, /has ONLY_HERE, and keeper local does not/)
     assert.match(readFileSync(file, 'utf8'), /ONLY_HERE=3/)
+    const kept = JSON.parse((await use.call('write_env_file', { app: 'keeper', environment: 'local', update: true })).text)
+    assert.deepEqual([kept.changed, kept.added, kept.onlyInFile], [['B'], [], ['ONLY_HERE', 'EMPTY']])
+    assert.equal(readFileSync(file, 'utf8'), 'A=1\nB=2\nONLY_HERE=3\nEMPTY=\n')
     // Without it the file is replaced, and the tool hears which values were different.
     writeFileSync(file, 'A=1\nB=changed-here\n')
     const done = JSON.parse((await write()).text)

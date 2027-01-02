@@ -26,7 +26,15 @@ export function holdsValue(text: string): boolean {
  */
 export function parseDotenv(text: string): EnvPair[] {
   const out = new Map<string, EnvPair>()
-  const src = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  for (const { key, value, note } of readLines(plainLines(text))) out.set(key, { key, value, ...(note && { note }) })
+  return [...out.values()]
+}
+
+const plainLines = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+
+/** Every variable in the order of the file, with the place of its value. */
+function readLines(src: string): (EnvPair & { from: number; to: number })[] {
+  const out: (EnvPair & { from: number; to: number })[] = []
   const assign = /^[ \t]*(?:export[ \t]+)?((?:[A-Za-z_]|\d+[A-Z]*_)[A-Za-z0-9_.-]*)[ \t]*=[ \t]*/
   let pos = 0
   let comment: string[] = []
@@ -45,10 +53,12 @@ export function parseDotenv(text: string): EnvPair[] {
     let value: string
     let next = eol + 1
     const start = pos + m[0].length
+    let to: number
     const quote = src[start]
     const close = quote === '"' || quote === "'" || quote === '`' ? closingQuote(src, start + 1, quote, eol) : -1
     if (close !== -1) {
       value = src.slice(start + 1, close)
+      to = close + 1
       // In C:\new\temp nothing stands for a new line or a tab.
       if (quote === '"' && !/^[A-Za-z]:\\(?!\\)[^\n]*$/.test(value)) value = value.replace(/\\([nrt"\\$`])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
       const after = src.indexOf('\n', close)
@@ -56,17 +66,47 @@ export function parseDotenv(text: string): EnvPair[] {
     } else if (src.startsWith('-----BEGIN ', start) && PEM.test(src.slice(start, start + 20000))) {
       // A key that was pasted without quotes. Its last line would otherwise look like a variable of its own.
       value = PEM.exec(src.slice(start, start + 20000))![0]
+      to = start + value.length
       const after = src.indexOf('\n', start + value.length)
       next = after === -1 ? src.length : after + 1
     } else {
       value = line.slice(m[0].length).replace(/(^|\s)#.*$/, '').trim()
+      to = start + value.length
     }
     const note = comment.join(' ')
-    out.set(m[1]!, { key: m[1]!, value, ...(note && note.length <= 300 ? { note } : {}) })
+    out.push({ key: m[1]!, value, ...(note && note.length <= 300 ? { note } : {}), from: start, to })
     comment = []
     pos = next
   }
-  return [...out.values()]
+  return out
+}
+
+/**
+ * Puts these values into the text of a .env file and leaves everything else as it is: comments, order, and variables
+ * that only the file has. An empty value never replaces one that is there.
+ */
+export function updateDotenv(text: string, pairs: EnvPair[]): { text: string; changed: string[]; added: string[]; kept: string[] } {
+  const src = plainLines(text)
+  const lines = readLines(src)
+  const want = new Map(pairs.filter((p) => VARIABLE_NAME.test(p.key)).map((p) => [p.key, p]))
+  const names = new Set([...lines.map((l) => l.key), ...want.keys()])
+  const changed = new Set<string>()
+  let out = ''
+  let at = 0
+  for (const l of lines) {
+    const p = want.get(l.key)
+    if (!p || p.value === l.value || !p.value) continue
+    // A file that names one twice gets the value in both places, because readers disagree about which one counts.
+    out += src.slice(at, l.from) + quoteValue(p.value, names)
+    at = l.to
+    changed.add(l.key)
+  }
+  out += src.slice(at)
+  const there = new Set(lines.map((l) => l.key))
+  const added = [...want.values()].filter((p) => !there.has(p.key))
+  if (added.length) out = `${out && !out.endsWith('\n') ? `${out}\n` : out}${formatDotenv(added, undefined, names)}`
+  if (/\r\n/.test(text)) out = out.replace(/\n/g, '\r\n')
+  return { text: (text.startsWith('\uFEFF') ? '\uFEFF' : '') + out, changed: [...changed], added: added.map((p) => p.key), kept: [...there].filter((k) => !want.has(k)) }
 }
 
 const PEM = /^-----BEGIN [A-Z0-9 ]{1,40}-----\n[^-]*-----END [A-Z0-9 ]{1,40}-----/
@@ -100,11 +140,14 @@ export function quoteValue(v: string, names?: Set<string>): string {
   return `"${v.replace(/\$\{([A-Za-z_]\w*)\}|[\\"$`]/g, (x, name?: string) => (name && names?.has(name) ? x : `\\${x}`)).replace(/\n/g, '\\n').replace(/\r/g, '\\r')}"`
 }
 
-export function formatDotenv(pairs: EnvPair[], header?: string): string {
+/** Names of variables with a value in this file that are not among these. */
+export const onlyInFile = (text: string, keys: string[]): string[] => parseDotenv(text).filter((x) => x.value && !keys.includes(x.key)).map((x) => x.key)
+
+export function formatDotenv(pairs: EnvPair[], header?: string, others: Iterable<string> = []): string {
   // Names and notes come from records that other tools can write, so none of them may start a line of its own.
   const oneLine = (s: string) => s.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ')
   const lines = header ? [`# ${oneLine(header)}`, ''] : []
-  const names = new Set(pairs.map((p) => p.key))
+  const names = new Set([...pairs.map((p) => p.key), ...others])
   for (const p of pairs) {
     if (!VARIABLE_NAME.test(p.key)) continue
     if (p.note) lines.push(`# ${oneLine(p.note)}`)

@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { newId, randomBytes } from '../shared/crypto.ts'
-import { holdsValue, parseDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
+import { holdsValue, onlyInFile, parseDotenv, updateDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
 import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
@@ -22,7 +22,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { clientLabel } from '../shared/clients.ts'
 import { connect } from './config.ts'
 import { syncAccounts } from './sync.ts'
-import { checkFolderForTools, checkReadForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
+import { checkFolderForTools, checkReadForTools, checkWriteForTools, computerName, ENV_FILE, envFileOf, expand, folderOf, inFolder, readSmallFile, writeSecretFile } from './files.ts'
 import { checkApp, importScan, projectsIn } from './folders.ts'
 import { scanProject } from './scan.ts'
 import { LEAK_TEXT, leaksOf, sayLeak, sayUnseen } from '../shared/leaks.ts'
@@ -412,8 +412,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     app: AppRef,
     environment: EnvRef,
     path: z.string().optional().describe("Defaults to the environment's own .env path inside the app folder"),
-    overwrite: z.boolean().optional(),
-  }, async ({ app, environment, path, overwrite }, v) => {
+    update: z.boolean().optional().describe('For a file that is there: change only the values that differ, and keep its comments and everything that only it has'),
+    overwrite: z.boolean().optional().describe('Replace the whole file'),
+  }, async ({ app, environment, path, overwrite, update }, v) => {
     const a = appOf(v, app)
     const e = envOf(v, a, environment)
     const target = path ? expand(path) : envFileOf(a, e)
@@ -423,9 +424,15 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const keys = variables(v.data, e.id).map((s) => s.key)
     if (!keys.length) throw new Error(`${a.name} ${e.name} has no variables saved.`)
     // What is only in that file would be gone for good.
-    const there = overwrite && existsSync(target) ? parseDotenv(readFileSync(target, 'utf8')).filter((x) => x.value) : []
-    const lost = there.filter((x) => !keys.includes(x.key)).map((x) => x.key)
-    if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first, or write to a new file.`)
+    const text = (overwrite || update) && existsSync(target) ? (checkWriteForTools(target, folderOf(a)), readFileSync(target, 'utf8')) : ''
+    if (update && text) {
+      const r = updateDotenv(text, await readVariables(v, e.id))
+      if (r.changed.length || r.added.length) writeSecretFile(target, r.text, { overwrite: true, tool: { folder: folderOf(a) } })
+      return clean({ updated: target, changed: r.changed, added: r.added, onlyInFile: r.kept.length ? r.kept : undefined })
+    }
+    const there = parseDotenv(text).filter((x) => x.value)
+    const lost = onlyInFile(text, keys)
+    if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Pass update instead of overwrite to keep ${lost.length === 1 ? 'it' : 'them'}, or save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first.`)
     const saved = new Map((await readVariables(v, e.id)).map((x) => [x.key, x.value]))
     writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool: { folder: folderOf(a) } })
     const other = there.filter((x) => saved.get(x.key) !== x.value).map((x) => x.key)

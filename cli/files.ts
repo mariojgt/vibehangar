@@ -102,6 +102,8 @@ function checkForTools(path: string, folder?: string): void {
 
 const KEY_FILE = /\.(jks|keystore|p8|p12|pfx|cer|pem|mobileprovision|provisionprofile)$/i
 /** A tool could be talked into saving your private files, to read them later. Signing keys in hidden folders are still fine. The name that counts is the one behind a link. */
+/** Asked before a tool may hear anything about a file that it wants to write to. */
+export const checkWriteForTools = (path: string, folder?: string): void => checkForTools(real(path), folder)
 export function checkReadForTools(path: string): void {
   const target = real(path)
   const closed = !KEY_FILE.test(target) && privateFolder(target)
