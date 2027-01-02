@@ -385,3 +385,16 @@ test('a folder is opened by a link, and only a plain folder on this computer', (
   for (const bad of ['//evil.example/share', '\\\\evil.example\\share', '/\\evil.example/share', 'C:\\\\x', '/Users/ana/../bo', 'shop', '~/shop', '', '/a\u202eb', '/a\nb'])
     for (const id of Object.keys(EDITORS) as Editor[]) assert.equal(openLink(id, bad), undefined, bad)
 })
+
+test('services are known by the names of their variables, and an ordinary word is not taken for one', () => {
+  for (const [key, id] of Object.entries({
+    TIGRIS_BUCKET: 'tigris', DOKPLOY_API_KEY: 'dokploy', WP_ENGINE_API_USER: 'wp-engine', ARCJET_KEY: 'arcjet', UNKEY_ROOT_KEY: 'unkey', HATCHET_CLIENT_TOKEN: 'hatchet', BASETEN_API_KEY: 'baseten', RETELL_API_KEY: 'retell',
+    AI_GATEWAY_API_KEY: 'vercel', CONTEXT7_API_KEY: 'context7', HONEYCOMB_API_KEY: 'honeycomb', NEXT_PUBLIC_FLARE_KEY: 'flare', NEXT_PUBLIC_LOGROCKET_APP_ID: 'logrocket', DUB_API_KEY: 'dub', TELNYX_API_KEY: 'telnyx', PLIVO_AUTH_ID: 'plivo',
+    SENDBIRD_APP_ID: 'sendbird', DAILY_API_KEY: 'daily', HMS_ACCESS_KEY: '100ms', IMGIX_DOMAIN: 'imgix', UPLOADCARE_PUBLIC_KEY: 'uploadcare', PRISMIC_ACCESS_TOKEN: 'prismic', SALESFORCE_CLIENT_ID: 'salesforce', ATTIO_API_KEY: 'attio',
+    NANGO_SECRET_KEY: 'nango', X_RAPIDAPI_KEY: 'rapidapi', COINGECKO_API_KEY: 'coingecko', HELIUS_API_KEY: 'helius', QUICKNODE_ENDPOINT: 'quicknode', ETHERSCAN_API_KEY: 'etherscan', WHOP_API_KEY: 'whop', EASYPOST_API_KEY: 'easypost', LOB_API_KEY: 'lob',
+  })) assert.equal(providerForKey(key)?.id, id, key)
+  for (const key of ['SOCKET_URL', 'KERNEL_VERSION', 'DAILY_LIMIT', 'PASS_PHRASE', 'PHRASE_LENGTH', 'LAMBDA_TIMEOUT', 'PERSONA_NAME', 'ARCADE_MODE', 'STACK_NAME', 'LOB', 'VAST_TAG_URL', 'RESTATE_ON_BOOT', 'TALLY_COUNT', 'FLARE_COLOR', 'GLOB_PATTERN']) assert.equal(providerForKey(key), undefined, key)
+  assert.equal(providerForPackage('@arcjet/next')?.id, 'arcjet')
+  assert.equal(providerOfServer({ name: 'web-socket-tools' }), undefined)
+  assert.equal(providerOfServer({ name: 'honeycomb' })?.id, 'honeycomb')
+})

@@ -31,12 +31,14 @@ import {
   siGitea, siGlide, siGoogledrive, siGooglesearchconsole, siGooglesheets, siHashnode, siHere, siInfluxdb, siInstatus, siLine, siMatomo, siMatrix, siMedium,
   siMilvus, siMintlify, siNextcloud, siPlatformdotsh, siPostman, siProducthunt, siReadme, siRetool, siRoblox, siSemrush, siSonar, siSoundcloud, siStackblitz,
   siStatuspage, siStrava, siSubstack, siSumup, siSuno, siTimescale, siUpcloud, siV0, siWarp, siWeblate, siWix, siWoocommerce, siZoho,
+  siBitly, siChatwoot, siCloudways, siCoda, siFormspree, siHelpscout, siKofi, siMaptiler, siNhost, siPrismic, siRoboflow, siSinglestore, siSocket, siSpaceship, siTomtom, siWistia, siWpengine,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
 import { cx } from './ui.tsx'
 
 const ICONS: Record<string, { path: string; hex: string }> = {
+  maptiler: siMaptiler, 'wp-engine': siWpengine, cloudways: siCloudways, spaceship: siSpaceship, singlestore: siSinglestore, nhost: siNhost, socket: siSocket, roboflow: siRoboflow, bitly: siBitly, chatwoot: siChatwoot, 'help-scout': siHelpscout, wistia: siWistia, prismic: siPrismic, formspree: siFormspree, coda: siCoda, tomtom: siTomtom, 'ko-fi': siKofi,
   algolia: siAlgolia, anthropic: siAnthropic, 'apple-developer': siApple, auth0: siAuth0, backblaze: siBackblaze, betterstack: siBetterstack, brevo: siBrevo,
   bunny: siBunnydotnet, clerk: siClerk, cloudflare: siCloudflare, 'cloudflare-r2': siCloudflare, 'cloudflare-turnstile': siCloudflare, cloudinary: siCloudinary,
   convex: siConvex, coolify: siCoolify, datadog: siDatadog, digitalocean: siDigitalocean, discord: siDiscord, elevenlabs: siElevenlabs, expo: siExpo, figma: siFigma,
