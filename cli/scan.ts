@@ -13,7 +13,7 @@ import type { Change, Vault } from '../shared/vault.ts'
 import { computerName, expand, folderOf, readEnd, readSmallFile, within } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
 import { findAi } from './ai.ts'
-import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, texts } from './needs.ts'
+import { findNeeds, inside, json, ls, ownRepo, packageManager, read, SKIP, TESTS, texts } from './needs.ts'
 
 export interface ScanEnv {
   file: string
@@ -130,6 +130,18 @@ const KEY_FILES: [RegExp, string][] = [
   [/^GoogleService-Info\.plist$/, 'Firebase config (iOS)'], [/service[-_]?account.*\.json$/i, 'Google service account'],
   [/^key(store)?\.properties$/, 'Android signing settings'],
 ]
+
+/** Up to two folders down, as in a repository with a folder for the server and one for the site. Tests and examples say nothing about the project. */
+const near = (path?: string): boolean => {
+  const at = path?.split('/') ?? []
+  return at.length > 0 && at.length <= 3 && !at.slice(0, -1).some((x) => TESTS.test(x))
+}
+/** Plugins and themes for WordPress say what they are in the first lines of a file. */
+function wordpressPart(dir: string, paths: string[]): string | undefined {
+  const says = (file: string, what: RegExp) => what.test((read(join(dir, file)) ?? '').slice(0, 8192))
+  if (paths.includes('style.css') && says('style.css', /^[ \t/*]*Theme Name:/im)) return 'wp:theme'
+  return paths.filter((x) => /^[^/]+\.php$/.test(x)).slice(0, 30).some((x) => says(x, /^[ \t/*#@]*Plugin Name:/im)) ? 'wp:plugin' : undefined
+}
 
 function envName(file: string): { name: string; type: EnvType } {
   const suffix = basename(file).replace(/^\.env\.?/, '').replace(/\.?local$/, '')
@@ -276,11 +288,14 @@ function readProject(dir: string, folders: string[]): Omit<Scan, 'repo' | 'worke
     providers.add('github-pages')
   }
 
+  const wordpress = wordpressPart(dir, paths)
+  if (wordpress) packages.add(wordpress)
+
   const have = new Set(envs.flatMap((e) => e.pairs.map((p) => p.key)))
   const description = [pkg.description, composer.description].find((x): x is string => typeof x === 'string' && !!x && !/skeleton application/i.test(x))
 
   return {
-    dir, name: basename(dir), description, left, stack: findFrameworks(packages, (f) => existsSync(join(dir, f))), setup: setupGuide(dir, pkg), envs,
+    dir, name: basename(dir), description, left, stack: findFrameworks(packages, (f) => existsSync(join(dir, f)) || near(seen.get(f)), paths.filter(near)), setup: setupGuide(dir, pkg), envs,
     providers: [...providers], domains: [...domains].map(([name, env]) => ({ name, env })), files,
     missing: needs.keys.filter((k) => ![k.key, ...(k.or ?? [])].some((x) => have.has(x))).map((k) => k.key), needs,
   }
