@@ -54,7 +54,7 @@ export function NeedsPage() {
               <ul className="mt-1 pl-[42px]">{g.keys.map(({ need, app }) => (
                 <li key={app.id + need.id} className="flex flex-wrap items-center gap-x-3 py-0.5">
                   <span className="min-w-0 flex-1 basis-44 truncate font-mono text-[0.88rem]" title={need.title}>{need.title}</span>
-                  <span className="text-[0.92rem] text-ink2">{need.missingIn?.length ? `${app.name}, ${need.missingIn.map((e) => e.name).join(' and ')}` : app.name}</span>
+                  <span className="text-[0.92rem] text-ink2">{need.missingIn?.length ? `${app.name}, ${need.missingIn.map((e) => e.name).join(' and ')}` : app.name}{need.onHost && <>, <a href={`#/apps/${app.slug}/variables`} className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-ink">on {need.onHost}</a></>}</span>
                   <Button small look="quiet" className="ml-auto" onClick={() => setFill({ app, keys: list.find((x) => x.app.id === app.id)!.missing.filter((n) => n.group === 'keys').map((n) => n.title) })} aria-label={`Add ${need.title} to ${app.name}`}>Add</Button>
                 </li>
               ))}</ul>
@@ -200,7 +200,7 @@ function NeedAction({ n, app, onFill }: { n: Need; app: Rec<App>; onFill: (keys:
   const skip = <IconButton icon={Ban} label={`${n.title} does not apply`} onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), n.id])] }), 'Marked as not needed')} />
   const service = () => create('service', { provider: n.provider, name: PROVIDER.get(n.provider!)?.name, category: PROVIDER.get(n.provider!)?.category, dashboardUrl: PROVIDER.get(n.provider!)?.dashboard, appIds: [app.id] })
   let main: React.ReactNode
-  if (n.group === 'keys') main = <>{safeUrl(n.url) && <Ext href={n.url} className="inline-flex h-10 items-center gap-1 px-2 font-medium whitespace-nowrap">Get it<ArrowUpRight size={15} /></Ext>}{button('Add', () => onFill([n.title]))}</>
+  if (n.group === 'keys') main = <>{n.onHost ? button(`Take it from ${n.onHost}`, () => go(`apps/${app.slug}/variables`), Plug) : safeUrl(n.url) && <Ext href={n.url} className="inline-flex h-10 items-center gap-1 px-2 font-medium whitespace-nowrap">Get it<ArrowUpRight size={15} /></Ext>}{button('Add', () => onFill([n.title]))}</>
   else if (part === 'passwords') main = button('Add', () => onFill(SIGNING_KEYS))
   else if (n.group === 'files' || part === 'key') main = <>{button('Upload', () => input.current?.click(), FileUp)}<input ref={input} type="file" hidden aria-label={`File for ${n.title}`} onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} /></>
   else if (n.group === 'accounts' || part === 'account') main = button('Add login', () => (n.recordId ? edit(n.recordId) : service()))

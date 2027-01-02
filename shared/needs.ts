@@ -1,4 +1,6 @@
 import type { App, Data, Environment, Needs, PhoneOs, Phones, Rec } from './model.ts'
+import { CONNECTOR_NAME } from './connectors.ts'
+import { actionsSecrets, hostKeys } from './live.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { keyPage, PROVIDER, providerForKey } from './providers.ts'
 
@@ -21,6 +23,8 @@ export interface Need {
   missingIn?: Rec<Environment>[]
   /** The record that has the gap. */
   recordId?: string
+  /** The host that has this key and shows its value, such as Vercel. */
+  onHost?: string
 }
 export interface AppNeeds {
   app: Rec<App>
@@ -60,6 +64,8 @@ export function appNeeds(d: Data, app: Rec<App>, scan: Needs | undefined = app.n
   const local = filled.find((e) => e.type === 'local')
   const prod = filled.find((e) => e.type === 'production')
 
+  const onHosts = hostKeys(d, app)
+  const inBuilds = actionsSecrets(d, app).flatMap((x) => x.extra)
   const keys = new Map((scan?.keys ?? []).map((k) => [k.key, k]))
   const accepted = new Set([...keys.values()].flatMap((k) => k.or ?? []))
   // A key that is set on this computer is needed in production too, even when the code hides how it is used.
@@ -74,9 +80,17 @@ export function appNeeds(d: Data, app: Rec<App>, scan: Needs | undefined = app.n
     if (ok && !k.from) continue
     const provider = providerForKey(k.key)
     const where = k.from ? ` Used in ${k.from}.` : ''
+    // Only what the Variables page lists too, or the way there would lead to nothing.
+    const hosts = onHosts.filter((h) => names.some((x) => h.extra.includes(x)))
+    const host = hosts.find((h) => names.some((x) => h.extra.includes(x) && !h.hidden.includes(x)))
+    const builds = inBuilds.some((x) => names.includes(x))
+    const there = [...new Set(hosts.map((r) => CONNECTOR_NAME[r.provider])), ...(builds ? ['GitHub Actions'] : [])]
+    const logins = provider ? [...new Set(d.services.flatMap((s) => (s.provider === provider.id && s.account ? [s.account] : [])))] : []
+    // A key that exists already is better than a new one, and a new one comes from the right login.
+    const help = `${there.length ? ` ${there.join(' and ')} ${there.length === 1 ? 'has' : 'have'} it${host ? '' : ', but nobody can read it there'}.` : ''}${logins.length ? ` You sign in to ${provider!.name} as ${logins.slice(0, 3).join(' or ')}.` : ''}`
     all.push({
-      id: `key:${k.key}`, group: 'keys', title: k.key, ok, provider: provider?.id, url: keyPage(provider), missingIn: gaps,
-      text: ok ? `Saved in ${filled.map((e) => e.name).join(' and ')}.` : (nowhere ? 'Not saved anywhere.' : `Not in ${gaps.map((e) => e.name).join(' or ')}.`) + (k.or?.length ? ` ${k.or.join(' or ')} works too.` : '') + where,
+      onHost: ok || !host ? undefined : CONNECTOR_NAME[host.provider], id: `key:${k.key}`, group: 'keys', title: k.key, ok, provider: provider?.id, url: keyPage(provider), missingIn: gaps,
+      text: ok ? `Saved in ${filled.map((e) => e.name).join(' and ')}.` : (nowhere ? 'Not saved anywhere.' : `Not in ${gaps.map((e) => e.name).join(' or ')}.`) + (k.or?.length ? ` ${k.or.join(' or ')} works too.` : '') + where + help,
     })
   }
 
