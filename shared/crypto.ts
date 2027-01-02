@@ -133,6 +133,24 @@ export async function splitSecret(ikm: Bytes, purpose: 'password' | 'recovery' |
   }
 }
 
+// ---------------------------------------------------------------- browser key
+
+/**
+ * 256 random bits that browsers of the owner keep and that are mixed into the master password. Without them nobody can
+ * try passwords against a stolen database or backup. The server only gets this key sealed with the vault's own.
+ */
+export const newBrowserKey = (): Bytes => randomBytes(32)
+export const mixBrowserKey = (stretched: Bytes, key: Bytes): Promise<Bytes> => {
+  const both = new Uint8Array(stretched.length + key.length)
+  both.set(stretched)
+  both.set(key, stretched.length)
+  return hkdf(both, `${LABEL}/password+browser`)
+}
+export const sealBrowserKey = (secretKey: Bytes, key: Bytes): Promise<string> => new Box(secretKey).sealRaw(key, 'browser-key')
+export const openBrowserKey = (secretKey: Bytes, sealed: string): Promise<Bytes> => new Box(secretKey).openRaw(sealed, 'browser-key')
+/** Shows a browser with this key that the owner turned it off. Only somebody who had the key can make it, so a server cannot talk a browser out of using it. */
+export const browserKeyOff = async (key: Bytes): Promise<string> => toB64(await hkdf(key, `${LABEL}/browser-key/off`))
+
 // ---------------------------------------------------------------- master password
 
 export interface KdfParams {

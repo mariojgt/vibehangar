@@ -15,7 +15,7 @@ import { createToken, createVault, passwordProof, unlock } from '../shared/auth.
 import { utf8 } from '../shared/crypto.ts'
 import type { App } from '../shared/model.ts'
 import { Vault } from '../shared/vault.ts'
-import { guessingGetsSlow, oldVaultsMove, strangersLearnNothing } from './addresses.ts'
+import { guessingGetsSlow, newBrowsersNeedMore, oldVaultsMove, strangersLearnNothing } from './addresses.ts'
 import { cli, startServer } from './helpers.ts'
 
 async function startHosted(signups: Signups, maxMb = 50, dataDir = mkdtempSync(join(tmpdir(), 'vibehangar-hosted-'))) {
@@ -179,6 +179,11 @@ test('with open sign-ups, everybody together can only make so many accounts in a
 test('a stranger cannot find out who has an account, or where the vault is', async () => {
   const h = await startHosted('open')
   await strangersLearnNothing(h.url).finally(h.stop)
+})
+
+test('by username, a password that only works in known browsers', async () => {
+  const h = await startHosted('open')
+  await newBrowsersNeedMore(h.url).finally(h.stop)
 })
 
 test('guessing passwords for a username gets slow', async () => {

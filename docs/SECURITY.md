@@ -10,10 +10,10 @@
 | Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
 | | Names and last use of your passkeys |
-| | If you ask for a code from your phone: the secret that makes the codes |
+| The key that your browsers keep, if the password only works there | If you ask for a code from your phone: the secret that makes the codes |
 | | Sessions, stored hashed, with the kind of browser, such as "Chrome on Mac", and for about an hour the address of a device that entered a wrong password |
 
-Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
+Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes. With [the password only in browsers you used](#the-password-only-in-browsers-you-used) turned on, there is nothing to guess at all.
 
 ## Keys
 
@@ -62,6 +62,17 @@ flowchart TD
 - A passkey needs no code, because it already is something you have. Passkeys that were added before you turned this on keep working, so look at the list and remove any you do not know.
 - It protects the sign-in and not the data itself: the server has to know the secret to check a code, so it does not help against somebody who has the database or a backup. Against that only a strong master password helps.
 - Backups do not contain it. After restoring one, turn it on again.
+
+## The password only in browsers you used
+
+A password is the one part of this that a person can think of, so it is the one part that somebody with a stolen copy can try to guess. **Settings → Where your password works** takes that away. Your browser makes 256 random bits, the browser key, and mixes them into the password after Argon2id. The sign-in value and the wrapping key then depend on both, so a stolen database or backup cannot even show whether a password is right.
+
+- **Each browser you use keeps the browser key.** The server has it only encrypted with the vault's own secret key, and hands it to the owner after signing in. AI tools never get it.
+- **A new browser needs your recovery key next to the password, once,** or a passkey. Turning this on asks for the recovery key and the server checks it, so nobody can lock themselves out by not having it.
+- **Forget all other browsers** makes a new browser key. Use it when you lost a computer.
+- **Turning it off** leaves a proof that only somebody with the browser key can make. Browsers that still keep the key look for that proof, so a hacked server cannot simply claim that it is off and get a password that it can try.
+
+What it does not do: backups made before you turned this on can still be guessed, so delete the ones you no longer need. Somebody with both a stolen copy and one of your browsers can guess again, and a new browser sends a sign-in value made of the password alone when you try it there without the recovery key. The server answers that it is wrong and does not save it.
 
 ## Connected accounts
 

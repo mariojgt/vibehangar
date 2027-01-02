@@ -32,7 +32,9 @@ const VAULT = [
     password_keys TEXT NOT NULL,
     recovery_keys TEXT NOT NULL,
     terms TEXT,
-    terms_at INTEGER
+    terms_at INTEGER,
+    browser_key TEXT,
+    browser_off TEXT
   ) STRICT`,
   `CREATE TABLE IF NOT EXISTS records (
     id TEXT PRIMARY KEY,
@@ -125,6 +127,7 @@ export function prepareVault(db: Db): void {
   if (!has('records', 'live')) db.run('ALTER TABLE records ADD COLUMN live INTEGER NOT NULL DEFAULT 0')
   if (!has('tokens', 'paused')) db.run('ALTER TABLE tokens ADD COLUMN paused INTEGER NOT NULL DEFAULT 0')
   if (!has('vault', 'terms')) for (const c of ['terms TEXT', 'terms_at INTEGER']) db.run(`ALTER TABLE vault ADD COLUMN ${c}`)
+  if (!has('vault', 'browser_key')) for (const c of ['browser_key', 'browser_off']) db.run(`ALTER TABLE vault ADD COLUMN ${c} TEXT`)
   if (!has('revisions', 'until')) db.run('ALTER TABLE revisions ADD COLUMN until INTEGER NOT NULL DEFAULT 0')
   for (const table of ['sessions', 'audit']) if (!has(table, 'device')) db.run(`ALTER TABLE ${table} ADD COLUMN device TEXT`)
   if (!has('audit', 'n')) db.run('ALTER TABLE audit ADD COLUMN n INTEGER')

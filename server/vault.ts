@@ -71,6 +71,9 @@ interface VaultRow {
   recovery_keys: string
   terms: string | null
   terms_at: number | null
+  /** The key that browsers mix into the password, sealed with the vault's own. */
+  browser_key: string | null
+  browser_off: string | null
 }
 interface RecordRow {
   id: string
@@ -220,13 +223,14 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   }
 
   /** An open page is not enough for what could lock the owner out, or let somebody else in. */
-  const provePassword = (ip: string, proof: unknown, message: string) => {
+  const prove = (ip: string, proof: unknown, hash: 'password_hash' | 'recovery_hash', message: string) => {
     guard(ip)
-    if (!same(sha(auth(proof)), vault()!.password_hash)) {
+    if (!same(sha(auth(proof)), vault()![hash])) {
       failed(ip)
       throw new HttpError(403, message)
     }
   }
+  const provePassword = (ip: string, proof: unknown, message: string) => prove(ip, proof, 'password_hash', message)
 
   const checkSetup = (req: Req, code: unknown) => {
     if (vault()) throw new HttpError(409, 'This Vibehangar is already set up.')
@@ -356,7 +360,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'GET /status') {
       const v = vault()
       const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.shared && { hosted: { vault: true } }) }
-      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined, second: second.on() || undefined })
+      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined, second: second.on() || undefined, browserKey: v.browser_key ? true : undefined, browserOff: v.browser_off ?? undefined })
       return s
     }
 
@@ -402,7 +406,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       // Somebody who knows the password. Typing mistakes on the page that got in now do not count.
       const stopped = since(`action = 'login.stopped' AND record_ids <> '${JSON.stringify(tryOf(b.device))}'`)
       audit('You', via === 'password' ? 'login' : `login.${via}`, [], from)
-      return { session: startSession(via, from), wrong, stopped, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
+      return { session: startSession(via, from), wrong, stopped, terms: v.terms, browserKey: v.browser_key ?? undefined, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
     }
 
     // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
@@ -619,10 +623,17 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       // After signing in with the recovery key nobody knows the old one.
       if (!a.recovering) provePassword(ip, b.currentAuth, 'The current password is not right.')
       if (typeof b.salt !== 'string' || b.salt.length < 20) throw bad('Invalid salt.')
-      db.run('UPDATE vault SET kdf = ?, salt = ?, password_hash = ?, password_keys = ?', kdfOf(b.kdf), b.salt, sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
+      // The key that browsers keep belongs to the password it was mixed into, so both are always saved together.
+      const had = vault()!.browser_key
+      const browser = b.browserKey === undefined ? null : b.browserKey
+      if (browser !== null && !isBox(browser)) throw bad('Invalid browser key.')
+      // From then on a new browser needs the recovery key, so nobody turns this on without having it at hand.
+      if (browser && !had && !a.recovering) prove(ip, b.recoveryAuth, 'recovery_hash', 'That recovery key is not right.')
+      const off = browser ? null : isAuth(b.browserOff) ? b.browserOff : vault()!.browser_off
+      db.run('UPDATE vault SET kdf = ?, salt = ?, password_hash = ?, password_keys = ?, browser_key = ?, browser_off = ?', kdfOf(b.kdf), b.salt, sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)), browser, off)
       db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
       db.run("UPDATE sessions SET via = 'password' WHERE id = ?", a.sessionId!)
-      audit('You', 'password.changed')
+      audit('You', browser && !had ? 'browsers.known' : !browser && had ? 'browsers.all' : browser && b.newKey === true ? 'browsers.new' : 'password.changed')
       // Whoever had to use the recovery key starts over. One of the passkeys may belong to the person who changed the password.
       if (a.recovering && db.run('DELETE FROM passkeys')) audit('You', 'passkey.removed')
       // The phone with the codes may be what was lost.
@@ -781,10 +792,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const v = obj(b.vault) as unknown as VaultRow
     db.tx(() => {
       db.run(
-        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys, terms, terms_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO vault (id, created_at, kdf, salt, password_hash, recovery_hash, password_keys, recovery_keys, terms, terms_at, browser_key, browser_off) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         num(v.created_at), kdfOf(parsed(v.kdf)), text(v.salt), text(v.password_hash), text(v.recovery_hash),
         JSON.stringify(wrapped(parsed(v.password_keys), true)), JSON.stringify(wrapped(parsed(v.recovery_keys), true)),
-        v.terms ? termsOf(v.terms) : null, v.terms ? num(v.terms_at) : null,
+        v.terms ? termsOf(v.terms) : null, v.terms ? num(v.terms_at) : null, isBox(v.browser_key) ? v.browser_key : null, isAuth(v.browser_off) ? v.browser_off : null,
       )
       for (const raw of b.tokens as unknown[]) {
         const t = obj(raw) as unknown as TokenRow

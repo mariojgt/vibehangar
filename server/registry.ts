@@ -202,7 +202,10 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     const login = loginOf((await readJson(req, SMALL)).login)
     const at = vaultOf(login)
     const s = at && (await inside(at.name, req, 'GET', '/api/status')).body
-    return s?.initialized ? { kdf: s.kdf, salt: s.salt } : { kdf: DEFAULT_KDF, salt: createHmac('sha256', decoy).update(login).digest().subarray(0, 16).toString('base64url') }
+    const madeUp = (what: string) => createHmac('sha256', decoy).update(what).digest()
+    // Few accounts have this, so all others get one as well.
+    const browserOff = s?.browserOff ?? madeUp(`off ${login}`).toString('base64url')
+    return s?.initialized ? { kdf: s.kdf, salt: s.salt, browserOff } : { kdf: DEFAULT_KDF, salt: madeUp(login).subarray(0, 16).toString('base64url'), browserOff }
   }
 
   async function signIn(req: Req) {

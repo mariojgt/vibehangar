@@ -17,7 +17,7 @@ import { checkSite } from '../../scripts/check-site.ts'
 import { addDemoData } from '../../scripts/demo-data.ts'
 import { addDemoLive } from '../../scripts/demo-live.ts'
 import { startServer } from '../../test/helpers.ts'
-import { guessingGetsSlow, oldVaultsMove, strangersLearnNothing } from '../../test/addresses.ts'
+import { guessingGetsSlow, newBrowsersNeedMore, oldVaultsMove, strangersLearnNothing } from '../../test/addresses.ts'
 import { ADMIN_KEY, startCloud } from './server.ts'
 
 type Cloud = Awaited<ReturnType<typeof startCloud>>
@@ -392,6 +392,11 @@ test('every kind of answer carries the safety headers, and scripts come straight
 test('a stranger cannot find out who has an account, or where the vault is', async () => {
   const c = await startCloud({ SIGNUPS: 'open' })
   await strangersLearnNothing(c.url).finally(c.stop)
+})
+
+test('by username, a password that only works in known browsers', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  await newBrowsersNeedMore(c.url).finally(c.stop)
 })
 
 test('guessing passwords for a username gets slow', async () => {

@@ -36,6 +36,10 @@ export interface Status {
   passkeys?: true
   /** The password alone is not enough: a browser that is new here needs a code too. */
   second?: true
+  /** The password only works together with a key that browsers keep which were used before. */
+  browserKey?: true
+  /** Proof for those browsers that the owner turned that off. */
+  browserOff?: string
   /** Only on a server that holds many vaults: who may create one, or that this is one of them. */
   hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: true }
 }

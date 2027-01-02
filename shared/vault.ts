@@ -61,6 +61,8 @@ export class Vault {
   wrongTries = 0
   /** How often somebody since then had the right password, but not the code. */
   stoppedTries = 0
+  /** What browsers of the owner keep, when the password only works there. Undefined when there is one that cannot be opened. */
+  browserKey: Bytes | null | undefined = null
   /** Version of the terms the owner accepted. */
   terms: string | null = null
   /** When the copy we have of each item was saved. It is written inside the encrypted part, so the server cannot change it. */
