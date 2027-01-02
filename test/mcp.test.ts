@@ -130,6 +130,19 @@ test('access levels hold: read-only cannot write, reveal shows values', async ()
   assert.equal((await full.call('reveal_secret', { app: 'shop', environment: 'local', key: 'STRIPE_SECRET_KEY' })).text, STRIPE)
 })
 
+test('an AI tool links apps that belong together', async () => {
+  const { call } = await client({ write: true, secrets: 'none' })
+  const about = async (app: string) => (JSON.parse((await call('get_app', { app })).text) as { worksWith: string[] }).worksWith
+  await call('save_app', { name: 'Shop backend', worksWith: ['shop'] })
+  assert.deepEqual([await about('shop'), await about('shop-backend')], [['Shop backend'], [(JSON.parse((await call('get_app', { app: 'shop' })).text) as { name: string }).name]])
+  assert.equal((await call('save_app', { app: 'shop', notes: 'changed', worksWith: ['no such app'] })).error, true)
+  assert.doesNotMatch((await call('get_app', { app: 'shop' })).text, /changed/)
+  // The link is saved with the other app, and this removes it there.
+  await call('save_app', { app: 'shop', worksWith: [] })
+  assert.deepEqual([await about('shop'), await about('shop-backend')], [[], []])
+  await call('delete_item', { id: (JSON.parse((await call('get_app', { app: 'shop-backend' })).text) as { id: string }).id })
+})
+
 test('an AI tool reads and corrects what an app is, and its categories', async () => {
   const { call } = await client({ write: true, secrets: 'none' })
   const about = async () => JSON.parse((await call('get_app', { app: 'shop' })).text) as { types: string[]; categories?: string[] }

@@ -22,6 +22,7 @@ import { AppState } from '../live.tsx'
 import { showDay } from '../log.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
+import { Guesses, Related } from '../related.tsx'
 import { ActionsCards, HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
 import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, LITERAL, Refused, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
@@ -81,7 +82,8 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
           <Button icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>
         </div>
       </header>
-      <Whereabouts app={app} />
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[0.94rem] text-ink2 empty:mt-0"><Whereabouts app={app} /><Related d={d} app={app} /></div>
+      <Guesses d={d} app={app} />
       <nav ref={tabs} aria-label="App sections" className="-mx-3 mt-4 flex gap-1 overflow-x-auto">
         {(Object.keys(TABS) as Tab[]).map((t) => (
           <a key={t} href={`#/apps/${app.slug}/${t}`} aria-current={t === current ? 'page' : undefined} className={cx('flex h-11 items-center gap-1.5 rounded-t-xl px-3.5 font-medium whitespace-nowrap transition-colors', t === current ? 'bg-bg text-ink' : 'text-ink2 hover:text-ink')}>
@@ -115,11 +117,11 @@ function Whereabouts({ app }: { app: Rec<App> }) {
   const worked = lastWorked(app)
   if (!path && !worked) return null
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[0.94rem] text-ink2">
+    <>
       {path && <button type="button" title="Copy the folder" onClick={() => void copy(path, 'Folder copied')} className="group flex min-h-8 min-w-0 items-center gap-2 text-left hover:text-ink"><FolderOpen size={16} className="shrink-0" /><span className="font-mono text-[0.9em] [overflow-wrap:anywhere]">{path}</span>{copy1 && <span>on {copy1.computer}</span>}</button>}
       {path && <OpenFolder path={path} computer={copy1?.computer} />}
       {worked && <span className="flex items-center gap-2" title={new Date(worked).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' })}><GitCommitHorizontal size={16} className="shrink-0" />Last commit {since(worked)}</span>}
-    </div>
+    </>
   )
 }
 
@@ -149,8 +151,10 @@ const round = (n: number) => Math.round(n * 100) / 100
 
 function MapTab({ app, d }: TabProps) {
   const graph = useMemo(() => appGraph(d, app), [d, app])
+  const colors = useMemo(() => new Map(d.apps.map((a) => [`app:${a.id}`, appColor(a)])), [d])
   const open = (n: GraphNode) => {
     if (n.type === 'files') go(`apps/${app.slug}/files`)
+    else if (n.type === 'app' && n.recordId !== app.id) go(`apps/${d.apps.find((a) => a.id === n.recordId)!.slug}/map`)
     else edit(n.recordId ?? app.id)
   }
   const connect = (from: GraphNode, to: GraphNode) => {
@@ -168,6 +172,7 @@ function MapTab({ app, d }: TabProps) {
       <div className="min-w-0">
         <Canvas
           graph={graph}
+          appColors={colors}
           height="h-[70vh] min-h-[440px] lg:h-[calc(100dvh-20rem)]"
           onOpen={open}
           onMove={(layout) => void act((v) => v.patch<App>(app.id, { layout }))}

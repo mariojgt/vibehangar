@@ -13,8 +13,11 @@ import { findProjects, remoteOf, scanProject } from './scan.ts'
 const placeOf = (dir: string): Place => ({ computer: computerName(), path: dir, is: (saved) => expand(saved) === dir, exists })
 
 /** Saves what a scan of a folder on this computer found. */
-export const importScan = async (vault: Vault, s: Scan, opts: { files?: boolean } = {}): Promise<string[]> =>
-  (await saveScan(vault, s, { place: placeOf(s.dir), readFile: opts.files ? (path) => readSmallFile(join(s.dir, path)) : undefined, readIcon: (path) => pictureAt(join(s.dir, path)) })).log
+export async function importScan(vault: Vault, s: Scan, opts: { files?: boolean; /** Gets the id of the app and the scan, for finding apps that belong together once all are saved. */ saved?: Map<string, Scan> } = {}): Promise<string[]> {
+  const { appId, log } = await saveScan(vault, s, { place: placeOf(s.dir), readFile: opts.files ? (path) => readSmallFile(join(s.dir, path)) : undefined, readIcon: (path) => pictureAt(join(s.dir, path)) })
+  opts.saved?.set(appId, s)
+  return log
+}
 
 export interface AppCheck extends AppNeeds {
   /** The app's folder is on this computer, so its code was read again just now. */

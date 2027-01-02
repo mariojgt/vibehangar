@@ -31,7 +31,7 @@ function breakOff(vault: Vault, { offline = false, arrives = true, status = 0 } 
   return () => void (vault.api.json = real)
 }
 const scan = (o: Partial<Scan> = {}): Scan => ({
-  dir: '/shop', name: 'shop', stack: [], envs: [{ file: '.env', name: 'local', type: 'local', pairs: [{ key: 'PORT_A', value: '1' }], changed: 1 }], providers: [], domains: [], files: [], missing: [], left: [], unseen: [], needs: { at: 1, keys: [], files: [], phones: {} } as unknown as Scan['needs'], ...o,
+  dir: '/shop', name: 'shop', stack: [], envs: [{ file: '.env', name: 'local', type: 'local', pairs: [{ key: 'PORT_A', value: '1' }], changed: 1 }], providers: [], domains: [], files: [], missing: [], left: [], unseen: [], said: [], needs: { at: 1, keys: [], files: [], phones: {} } as unknown as Scan['needs'], ...o,
 })
 
 test('a change that arrived counts as saved, although its answer got lost', async () => {

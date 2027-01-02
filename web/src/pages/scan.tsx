@@ -4,6 +4,7 @@ import { isStarter } from '../../../shared/icon.ts'
 import { appFor, saveScan, type Place, type Scan } from '../../../shared/import.ts'
 import type { App, Data, Rec } from '../../../shared/model.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
+import { relate } from '../../../shared/related.ts'
 import { plural } from '../../../shared/text.ts'
 import { shrink } from '../app-icon.tsx'
 import { AppIcon, ProviderIcon, Stack } from '../icons.tsx'
@@ -159,16 +160,19 @@ function Results({ result, again }: { result: Result; again: () => void }) {
   const save = async () => {
     const { contentIn, exists } = await scanner()
     const used = new Set([...saved.values()].map((x) => x.appId))
+    const read = new Map(scans.flatMap((s) => (saved.has(s.dir) ? [[saved.get(s.dir)!.appId, s] as const] : [])))
     for (const s of todo) {
       setSaving(s.name)
       stillHere()
       const ok = await act(async (v) => {
         const done = await saveScan(v, s, { place: placeOf(s, exists), readFile: files ? contentIn(s) : undefined, readIcon: (path) => contentIn(s)(path).then(async (x) => ((await isStarter(x)) ? undefined : shrink(new Blob([x])))).catch(() => undefined), taken: used })
         used.add(done.appId)
+        read.set(done.appId, s)
         setSaved((x) => new Map(x).set(s.dir, done))
       })
       if (!ok) break
     }
+    await act((v) => relate(v, read))
     setSaving(null)
   }
   const flip = (dir: string) => setChosen((x) => (x.has(dir) ? new Set([...x].filter((y) => y !== dir)) : new Set([...x, dir])))

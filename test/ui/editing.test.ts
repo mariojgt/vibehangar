@@ -24,6 +24,9 @@ const box = async (name: string) => (await node(name).boundingBox())!
 
 test('the map: move a box, connect two, disconnect them, tidy up, add a service', async () => {
   await open(p, '/apps/tidewatch/map')
+  // Next to another box, because a click on a button below the map may scroll the page.
+  const below = async () => (await box('local')).y - (await box('production')).y
+  const first = await below()
   const start = await box('local')
   await p.mouse.move(start.x + 60, start.y + 20)
   await p.mouse.down()
@@ -46,7 +49,7 @@ test('the map: move a box, connect two, disconnect them, tidy up, add a service'
   await remove.waitFor({ state: 'detached' })
   await p.getByRole('button', { name: 'Tidy layout' }).click()
   await p.getByText('Layout tidied').waitFor()
-  assert.ok(Math.abs((await box('local')).y - start.y) < 3)
+  assert.ok(Math.abs((await below()) - first) < 3)
 
   await p.getByLabel('Search services').fill('posthog')
   await p.getByRole('button', { name: 'PostHog', exact: true }).click()

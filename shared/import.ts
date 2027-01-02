@@ -36,6 +36,8 @@ export interface Scan {
   /** Links called .env that lead to something outside of the project. What is there was not read. */
   left: { file: string; to: string }[]
   needs: Needs
+  /** The notes and settings files of the project, to see which other apps they mention. Never saved. */
+  said: { file: string; text: string }[]
   /** Places that could not be searched for keys, or not all of them. */
   unseen: Unseen[]
 }

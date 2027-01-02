@@ -1,5 +1,5 @@
 import {
-  APP_STATUSES, APP_TYPES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Icon, type Kind, type Leak,
+  APP_STATUSES, APP_TYPES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Hint, type Icon, type Kind, type Leak,
   type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveKey, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
 } from './model.ts'
 import { isPicture } from './icon.ts'
@@ -55,6 +55,7 @@ const ai = shape<AiSetup>({
 const needs = shape<Needs>({
   at: [number, 0], optional: [list(text), []], phones: [phones, {}], ai,
   leaks: list(shape<Leak>({ where: [oneOf(['repo', 'history', 'code', 'browser', 'next']), undefined], file: [text, undefined], line: number, what: [list(text), []] })),
+  hosted: list(shape<NonNullable<Needs['hosted']>[number]>({ provider: [text, undefined], id: [text, undefined] })),
   tags: list(shape<Tag>({ provider: [text, undefined], id: text, from: [text, ''] })),
   tools: [list(shape<Needs['tools'][number]>({ id: [text, undefined], name: [text, undefined], version: text, from: [text, ''] })), []],
   local: [list(shape<Needs['local'][number]>({ name: [text, undefined], version: text, from: [text, ''] })), []],
@@ -76,7 +77,7 @@ const project = shape<LiveProject>({
 
 const ENTITY: Record<Kind, Fix> = {
   app: shape<App>({
-    name: [text, NAMELESS], slug: [text, 'app'], status: [oneOf(APP_STATUSES), 'building'], color: text, description: text, stack: list(text), types: list(oneOf(APP_TYPES)), labels: list(text), localPath: text, copies: list(shape<Copy>({ computer: [text, undefined], path: [text, undefined], seen: [number, 0], worked: number })), setup: text, notes: text, phones, needs, notNeeded: list(text),
+    name: [text, NAMELESS], slug: [text, 'app'], status: [oneOf(APP_STATUSES), 'building'], color: text, description: text, stack: list(text), types: list(oneOf(APP_TYPES)), labels: list(text), related: list(text), hints: list(shape<Hint>({ appId: [text, undefined], how: [oneOf(['address', 'name', 'said']), 'said'], from: [text, ''] })), localPath: text, copies: list(shape<Copy>({ computer: [text, undefined], path: [text, undefined], seen: [number, 0], worked: number })), setup: text, notes: text, phones, needs, notNeeded: list(text),
     repos: list(shape<{ url: string; label?: string }>({ url: [text, undefined], label: text })), links: list(shape<{ label: string; url: string }>({ label: [text, ''], url: [text, undefined] })),
     layout: byName(place), connections: list(shape<{ from: string; to: string; label?: string }>({ from: [text, undefined], to: [text, undefined], label: text })),
   }),

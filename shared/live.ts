@@ -18,6 +18,8 @@ export function appFor(d: Data, c: Connection, p: LiveProject): Rec<App> | undef
   if (picked === null) return undefined
   const chosen = picked && d.apps.find((a) => a.id === picked)
   if (chosen) return chosen
+  const hosted = d.apps.find((a) => a.needs?.hosted?.some((h) => h.provider === c.provider && h.id === p.id))
+  if (hosted) return hosted
   const repo = repoKey(p.repo)
   const byRepo = repo && d.apps.find((a) => a.repos?.some((r) => repoKey(r.url) === repo))
   if (byRepo) return byRepo
