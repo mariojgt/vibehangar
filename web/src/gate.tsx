@@ -6,6 +6,7 @@ import { restoreBackup } from '../../shared/backup.ts'
 import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
+import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
 import { account, accountHere, BASE, FRONT, go, message, openVault, toast, useRoute } from './store.ts'
@@ -322,11 +323,13 @@ function NewPassword({ vault }: { vault: Vault }) {
     const weak = passwordProblem(password, ownWords())
     if (weak) throw new Error(weak)
     await changePassword(vault, null, password)
+    passkeyHere.clear()
+    const { length: n } = await vault.api.json<unknown[]>('GET', '/tokens').catch(() => [])
     openVault(vault)
-    toast('Password changed')
+    toast(n ? `Password changed. ${plural(n, 'token')} still ${n === 1 ? 'opens' : 'open'} this vault: check them under Connect AI.` : 'Password changed')
   })
   return (
-    <Frame title="Choose a new password" intro="Your recovery key keeps working after this.">
+    <Frame title="Choose a new password" intro="Your recovery key keeps working. Passkeys are removed, so add yours again afterwards.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="New master password" error={error} hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
         <Button type="submit" look="primary" busy={busy} className="w-full">Save and open</Button>

@@ -42,7 +42,9 @@ flowchart TD
 
 - A passkey opens the vault with a fingerprint, a face or a security key. Your device derives a 256-bit secret for this website from it (the WebAuthn `prf` extension), only after it has checked that it is you. The browser splits that secret like the others: a sign-in value, stored hashed, and a wrapping key that never leaves the browser.
 - Adding one needs the master password, so an open page is not enough. Removing one ends every sign-in that was made with a passkey.
-- It cannot be typed into a fake website, because the browser only uses it on the address it was made for.
+- A passkey belongs to an address, not to one program on it. At `localhost` every project you run could ask for the passkey you made there, so confirm it only on the Vibehangar page. On your own domain, do not let strangers put pages on a subdomain of the one your vault is on.
+- Signing in with the recovery key allows one change: a new password. Passkeys are removed with it. So a stolen recovery key cannot quietly become another way in, because your old password stops working and you notice.
+- It cannot be given to a fake website with another address, because the browser only uses it on the one it was made for.
 - Apple, Google and password managers copy passkeys between devices. Whoever controls such an account could then open the vault, so protect that account as well as the vault.
 - Backups do not contain passkeys. After restoring one, add them again.
 

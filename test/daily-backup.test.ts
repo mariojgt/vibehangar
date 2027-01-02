@@ -61,7 +61,10 @@ test('a program makes backups with a token that opens nothing', async (t) => {
   const there = await apiWith(other.url, token)
   await assert.rejects(there.json('GET', '/backup'), /is turned off/)
   await back.api.json('POST', `/tokens/${parseToken(token).id}`, { paused: false })
-  await there.json('GET', '/backup')
+  // A stolen one cannot fill the log.
+  for (let i = 0; i < 5; i++) await there.json('GET', '/backup')
+  await back.sync()
+  assert.equal((await back.api.json<{ action: string }[]>('GET', '/audit')).filter((x) => x.action === 'backup.downloaded').length, 1)
 
   // A vault that was emptied does not push out the good backup.
   for (const n of ['2020-01-01', '2020-01-02']) writeFileSync(join(folder, `vibehangar-backup-${n}.json`), '{}')

@@ -122,8 +122,8 @@ test('the server insists on every piece, the right password and the same session
     const { api } = x.vault
     const proof = await passwordProof(x.vault, 'old password')
     assert.match(await why(changeLocks(x.vault, 'wrong')), /password is not right/)
-    // After signing in with the recovery key other things need no password. This does, because the new keys are locked with it.
-    assert.match(await why(changeLocks(await unlockWithRecovery(s.url, x.recoveryKey), 'wrong')), /password is not right/)
+    // Whoever signed in with the recovery key does not know it yet.
+    assert.match(await why(changeLocks(await unlockWithRecovery(s.url, x.recoveryKey), 'wrong')), /Choose a new password first/)
     const ai = await Vault.fromToken(s.url, x.token)
     assert.match(await why(ai.api.json('POST', '/rekey/start', { currentAuth: proof })), /Only you can do this/)
 
