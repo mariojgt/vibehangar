@@ -3,8 +3,9 @@ import { useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { liveRows } from '../../../shared/live.ts'
 import { safeUrl, type App, type Data, type Environment, type PhoneOs, type Rec, type Service } from '../../../shared/model.ts'
+import { environmentsOf, variables } from '../../../shared/lookup.ts'
 import { allNeeds, appNeeds, keysToGet, NEED_GROUPS, SIGNING_KEYS, STORES, type AppNeeds, type Need, type NeedGroup } from '../../../shared/needs.ts'
-import { setVariables, variables } from '../../../shared/ops.ts'
+import { setVariables } from '../../../shared/ops.ts'
 import { keyPage, PROVIDER, providerForKey } from '../../../shared/providers.ts'
 import { create, edit } from '../editor.tsx'
 import { appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
@@ -235,7 +236,7 @@ function PhoneCard({ os, r, d, action }: { os: PhoneOs; r: AppNeeds; d: Data; ac
 
 const LONG = /PRIVATE|CERT|SERVICE_ACCOUNT|CREDENTIALS|_JSON|_PEM/
 function FillKeys({ app, d, keys, onClose }: { app: Rec<App>; d: Data; keys: string[]; onClose: () => void }) {
-  const envs = d.environments.filter((e) => e.appId === app.id)
+  const envs = environmentsOf(d, app.id)
   const open = (id: string) => {
     const have = new Set(variables(d, id).map((s) => s.key))
     return keys.filter((k) => !have.has(k))

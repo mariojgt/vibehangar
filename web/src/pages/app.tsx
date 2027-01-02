@@ -4,8 +4,9 @@ import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
+import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
-import { deleteRecord, readVariables, renderDotenv, setVariables, variables } from '../../../shared/ops.ts'
+import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
@@ -35,7 +36,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
   const report = costReport(d)
   const counts: Partial<Record<Tab, number>> = {
     needs: appNeeds(d, app).missing.length,
-    variables: new Set(d.secrets.filter((s) => s.appId === app.id).map((s) => s.key)).size,
+    variables: new Set(variablesOf(d, app.id).map((s) => s.key)).size,
     services: d.services.filter((s) => s.appIds.includes(app.id)).length,
     domains: d.domains.filter((x) => x.appIds.includes(app.id)).length,
     files: d.files.filter((f) => f.appId === app.id).length,
@@ -196,7 +197,7 @@ function Palette({ app, d }: TabProps) {
 // ------------------------------------------------------------------ setup
 
 function SetupTab({ app, d }: TabProps) {
-  const envs = d.environments.filter((e) => e.appId === app.id)
+  const envs = environmentsOf(d, app.id)
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
       <div className="space-y-5">
@@ -277,7 +278,7 @@ const Fact = ({ name, children }: { name: string; children: React.ReactNode }) =
 // ------------------------------------------------------------------ variables
 
 function VariablesTab({ app, d }: TabProps) {
-  const envs = d.environments.filter((e) => e.appId === app.id)
+  const envs = environmentsOf(d, app.id)
   const [envId, setEnvId] = useState(envs[0]?.id)
   const [compare, setCompare] = useState(false)
   const [editing, setEditing] = useState<Rec<Secret> | 'new' | null>(null)
@@ -291,7 +292,7 @@ function VariablesTab({ app, d }: TabProps) {
   if (!env)
     return <div className="space-y-4"><AppLeaks app={app} d={d} /><Card><Empty title="Add an environment first" action={<><Button look="primary" icon={Plus} onClick={() => create('environment', { appId: app.id, name: 'production', type: 'production' })}>Add production</Button><Button onClick={() => create('environment', { appId: app.id, name: 'local', type: 'local', envFile: '.env' })}>Add local</Button></>}>Variables belong to an environment, such as local or production.</Empty></Card></div>
 
-  const reveal = async (list: Rec<Secret>[]) => {
+  const reveal = async (list: readonly Rec<Secret>[]) => {
     try {
       const got = await getVault().readSecrets(list.filter((s) => s.hasSecret).map((s) => s.id))
       setShown((m) => new Map([...m, ...list.map((s) => [s.id, got.get(s.id) ?? ''] as const)]))
@@ -362,7 +363,7 @@ function CopySecret({ name, onCopy }: { name: string; onCopy: () => void }) {
 }
 
 /** Which keys exist where. Missing ones are the usual reason a deploy breaks. */
-function Compare({ envs, d }: { envs: Rec<Environment>[]; d: Data }) {
+function Compare({ envs, d }: { envs: readonly Rec<Environment>[]; d: Data }) {
   const has = new Map(envs.map((e) => [e.id, new Set(variables(d, e.id).map((s) => s.key))]))
   const keys = [...new Set(envs.flatMap((e) => [...has.get(e.id)!]))].sort()
   return (

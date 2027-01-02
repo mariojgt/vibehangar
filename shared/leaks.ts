@@ -1,4 +1,5 @@
 import type { App, Data, Leak, Rec } from './model.ts'
+import { environmentsOf, variables } from './lookup.ts'
 import { looksSensitive, providerForKey } from './providers.ts'
 
 /** Names that a build tool copies into the page or the app, where everybody who opens it can read the value. */
@@ -78,8 +79,8 @@ export const leakId = (x: Leak): string => `leak:${x.where}:${x.file}`
 export function leaksOf(d: Data, app: Rec<App>): Leak[] {
   const scan = app.needs?.leaks ?? []
   const known = new Set(scan.flatMap((x) => (x.where === 'browser' ? x.what : [])))
-  const named = d.environments.filter((e) => e.appId === app.id).flatMap((e): Leak[] => {
-    const what = d.secrets.filter((s) => s.environmentId === e.id && s.hasSecret && !known.has(s.key) && sentToBrowser(s.key)).map((s) => s.key)
+  const named = environmentsOf(d, app.id).flatMap((e): Leak[] => {
+    const what = variables(d, e.id).filter((s) => s.hasSecret && !known.has(s.key) && sentToBrowser(s.key)).map((s) => s.key)
     return what.length ? [{ where: 'browser', file: e.name, what }] : []
   })
   return [...scan, ...named].filter((x) => !app.notNeeded?.includes(leakId(x))).sort((a, b) => LEAK_ORDER.indexOf(a.where) - LEAK_ORDER.indexOf(b.where))

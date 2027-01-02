@@ -11,7 +11,8 @@ import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
   type Service, type Task,
 } from '../shared/model.ts'
-import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug, variables } from '../shared/ops.ts'
+import { variables } from '../shared/lookup.ts'
+import { deleteRecord, findApp, findEnvironment, readVariables, renderDotenv, setVariables, uniqueSlug } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
 import { findProvider, PROVIDER } from '../shared/providers.ts'
 import { CONNECTOR_NAME } from '../shared/connectors.ts'

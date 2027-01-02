@@ -1,4 +1,5 @@
 import type { App, Data, Environment, Needs, PhoneOs, Phones, Rec } from './model.ts'
+import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { keyPage, PROVIDER, providerForKey } from './providers.ts'
 
 /** Compares what an app needs with what is saved. Works on names only, so read-only tokens can use it too. */
@@ -53,8 +54,8 @@ export function appNeeds(d: Data, app: Rec<App>, scan: Needs | undefined = app.n
   const systems = (['android', 'ios'] as const).filter((os) => phones[os])
   const files = d.files.filter((f) => f.appId === app.id)
   const services = d.services.filter((x) => x.appIds.includes(app.id))
-  const envs = d.environments.filter((e) => e.appId === app.id)
-  const saved = new Map(envs.map((e) => [e.id, new Set(d.secrets.filter((s) => s.environmentId === e.id).map((s) => s.key))]))
+  const envs = environmentsOf(d, app.id)
+  const saved = new Map(envs.map((e) => [e.id, new Set(variables(d, e.id).map((s) => s.key))]))
   const filled = envs.filter((e) => saved.get(e.id)!.size)
   const local = filled.find((e) => e.type === 'local')
   const prod = filled.find((e) => e.type === 'production')
@@ -91,7 +92,7 @@ export function appNeeds(d: Data, app: Rec<App>, scan: Needs | undefined = app.n
     const saved = files.find((f) => file.test(f.name) || purpose.test(f.purpose ?? ''))
     need('key', key, !!saved, saved ? `${saved.name} is saved.` : `${found ? `${found} is only on your computer.` : 'None saved.'} ${os === 'android' ? 'Without it you cannot update the app.' : 'You need it to send builds to Apple.'}`)
     if (os === 'android') {
-      const ok = d.secrets.some((x) => x.appId === app.id && SIGNING_PASSWORD.test(x.key)) || files.some((f) => /^key(store)?\.properties$/.test(f.name))
+      const ok = variablesOf(d, app.id).some((x) => SIGNING_PASSWORD.test(x.key)) || files.some((f) => /^key(store)?\.properties$/.test(f.name))
       need('passwords', 'Signing passwords', ok, ok ? 'Saved.' : 'The signing key cannot be opened without its passwords.')
     }
   }
