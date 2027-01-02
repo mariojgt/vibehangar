@@ -27,6 +27,10 @@ export const HELP: LegalDoc = {
       'A scan finds the icon of a project by itself: the one for a phone, a home screen or the browser tab. You can also open an app, click **Edit**, and choose, drop or paste a picture.',
       'To take it from a website, tell your AI “give my-app the icon of example.com”, or run `vibehangar icon my-app example.com`. `vibehangar icon --all` does every app that has none. The pictures are kept in your vault, encrypted like the rest.',
     ]],
+    ['Find apps by what they are', [
+      'Vibehangar takes from the code whether something is a website, an Android or iPhone app, a program for computers, a backend, an extension, a game or a tool. Filter by it on the **Apps** page. Also the search knows it: try “android”.',
+      'If it is wrong, click **Edit** on the app and choose under **What it is**. There you can also add your own **Categories**, such as Work or Side projects, and filter by those.',
+    ]],
     ['See how many people use an app', [
       'Open **Accounts** and connect **Google Analytics**, which also brings Search Console, or **Microsoft Clarity**. The form shows each step. The numbers are then on the dashboard and under **Visitors** of each app.',
       'For Google you make a service account, download its key file and allow its address to look at your sites. Clarity has one token for each project, and only tells about the last three days.',

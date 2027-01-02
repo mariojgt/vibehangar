@@ -11,6 +11,7 @@ import { find, findable, FOUND } from '../shared/find.ts'
 import { PROVIDER, sayTag } from '../shared/providers.ts'
 import { allVisits, appLive } from '../shared/live.ts'
 import { testKeys, type Tested } from '../shared/alive.ts'
+import { sayTypes } from '../shared/apptypes.ts'
 import type { App, Environment } from '../shared/model.ts'
 import { lookedUp, lookUpAll } from '../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, findIssues, lastWorked, money, since } from '../shared/report.ts'
@@ -203,7 +204,7 @@ async function main(argv: string[]): Promise<void> {
     case 'apps': {
       const { data } = await connect()
       const r = costReport(data)
-      for (const a of data.apps) say(`${a.name.padEnd(28)} ${a.status.padEnd(10)} ${money(appMonthly(r, a.id), r.currency).padStart(10)}/mo`)
+      for (const a of data.apps) say(`${a.name.padEnd(28)} ${a.status.padEnd(10)} ${money(appMonthly(r, a.id), r.currency).padStart(10)}/mo  ${[sayTypes(a), ...(a.labels ?? [])].filter(Boolean).join(', ')}`.trimEnd())
       return say(`${'Total'.padEnd(39)} ${money(r.monthly, r.currency).padStart(10)}/mo`)
     }
 

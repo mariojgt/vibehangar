@@ -1,16 +1,17 @@
 import { Check as CheckIcon, CircleAlert, Info, Minus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { TYPE_NAME, typesOf } from '../../../shared/apptypes.ts'
 import { COUNTERS } from '../../../shared/connectors.ts'
 import { sayDate } from '../../../shared/calendar.ts'
 import type { TokenInfo } from '../../../shared/api.ts'
 import { miniGraph } from '../../../shared/graph.ts'
-import { APP_STATUSES, type AppStatus, type Data } from '../../../shared/model.ts'
+import { APP_STATUSES, APP_TYPES, type AppStatus, type Data } from '../../../shared/model.ts'
 import { backupIssue, checklist, CHECKS, costReport, datesBetween, dayOf, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
 import { Calendar, openDate } from '../calendar.tsx'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
-import { AppIcon, ProviderIcon } from '../icons.tsx'
+import { AppIcon, ProviderIcon, TypeIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, Lanes, StateCard, WALL } from '../live.tsx'
 import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLastBackup, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
@@ -113,9 +114,13 @@ const STATUS_SHADE: Record<AppStatus, string> = { live: 'bg-good', building: 'bg
 function AppsTile({ d }: { d: Data }) {
   const active = d.apps.filter((a) => a.status !== 'archived')
   const by = (['live', 'building', 'paused', 'idea'] as const satisfies readonly (typeof APP_STATUSES)[number][]).map((s) => ({ s, n: active.filter((a) => a.status === s).length })).filter((x) => x.n)
+  const types = APP_TYPES.map((t) => ({ t, n: active.filter((a) => typesOf(a).includes(t)).length })).filter((x) => x.n)
   return (
     <Tile title="Apps" value={active.length} text={by.map((x) => `${x.n} ${x.s}`).join(', ')} onClick={() => go('apps')}>
+      <span className="flex w-full flex-col gap-2.5">
+      <span className="flex gap-3.5 text-[0.95rem] text-ink2 tabular-nums">{types.map(({ t, n }) => <span key={t} title={`${n} ${TYPE_NAME[t]}`} className="inline-flex items-center gap-1.5"><TypeIcon type={t} />{n}<span className="sr-only"> {TYPE_NAME[t]}</span></span>)}</span>
       <span className="flex h-2.5 w-full gap-0.5">{by.map((x) => <span key={x.s} className={cx('rounded-full', STATUS_SHADE[x.s])} style={{ flex: x.n }} />)}</span>
+      </span>
     </Tile>
   )
 }

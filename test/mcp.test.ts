@@ -130,6 +130,18 @@ test('access levels hold: read-only cannot write, reveal shows values', async ()
   assert.equal((await full.call('reveal_secret', { app: 'shop', environment: 'local', key: 'STRIPE_SECRET_KEY' })).text, STRIPE)
 })
 
+test('an AI tool reads and corrects what an app is, and its categories', async () => {
+  const { call } = await client({ write: true, secrets: 'none' })
+  const about = async () => JSON.parse((await call('get_app', { app: 'shop' })).text) as { types: string[]; categories?: string[] }
+  const before = await about()
+  assert.equal((await call('save_app', { app: 'shop', types: ['server', 'ios'], categories: ['Work', 'work', 'A, B'] })).error, false)
+  assert.deepEqual([(await about()).types, (await about()).categories], [['ios', 'server'], ['work', 'A', 'B']])
+  assert.equal((await call('save_app', { app: 'shop', types: ['hologram'] })).error, true)
+  await call('save_app', { app: 'shop', types: [], categories: [] })
+  assert.deepEqual((await about()).types, before.types, 'back to what the code says')
+  assert.match((await call('overview')).text, /"types": \[/)
+})
+
 test('deleting an app removes what is inside and keeps shared services', async () => {
   const { call } = await client({ write: true, secrets: 'none' })
   const id = JSON.parse((await call('get_app', { app: 'shop' })).text).id as string

@@ -94,7 +94,9 @@ function mainLanguage(paths: string[]): string[] {
   // Pages and small scripts come with everything, so they only count when there is nothing else.
   const most = [...n].sort((a, b) => b[1] - a[1]).map(([x]) => x)
   const main = most.find((x) => x !== 'HTML' && x !== 'Shell') ?? most[0]
-  return main ? [main] : []
+  if (!main) return []
+  // A page to open says that it is a website, whatever it is written in.
+  return main !== 'HTML' && paths.some((p) => /^((public|docs|site|www)\/)?index\.html$/.test(p)) ? [main, 'HTML'] : [main]
 }
 
 const lines = (text: string, re: RegExp, lang: string): string[] => [...text.matchAll(re)].map((m) => `${lang}:${m[1]!.toLowerCase()}`)

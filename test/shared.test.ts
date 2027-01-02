@@ -192,7 +192,7 @@ test('frameworks are found in project files of many languages', () => {
   const by = (...paths: string[]) => findFrameworks([], () => false, paths)
   assert.deepEqual(by('src/Shop.csproj', 'src/Program.cs'), ['.NET'])
   assert.deepEqual(by('main.tf', 'run.py', 'tool.py', 'x.js'), ['Python', 'Terraform'])
-  assert.deepEqual(by('index.html', 'about.html', 'site.js'), ['JavaScript'])
+  assert.deepEqual(by('index.html', 'about.html', 'site.js'), ['JavaScript', 'HTML'])
   assert.deepEqual(by('index.html', 'style.css'), ['HTML'])
   assert.deepEqual(by('readme.md'), [])
   assert.deepEqual(findFrameworks(['expo', 'react-native', 'react'], (f) => ['project.pbxproj', 'build.gradle.kts', 'Gemfile'].includes(f)), ['Expo'], 'the folders for the phones are part of it')

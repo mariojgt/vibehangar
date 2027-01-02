@@ -1,13 +1,14 @@
 import { ArrowUpRight, CalendarSearch, FolderSearch, GitCommitHorizontal, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { categoriesOf, hasCategory, TYPE_NAME, typesOf } from '../../../shared/apptypes.ts'
 import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
-import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
+import { APP_STATUSES, APP_TYPES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type AppType, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
 import { otherHost, PROVIDER } from '../../../shared/providers.ts'
 import { askable, lookedUp, lookUpAll, type LookedUp } from '../../../shared/registry.ts'
 import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
-import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
+import { Stack, appColor, AppIcon, brandVar, ProviderIcon, TypeIcon, Types } from '../icons.tsx'
 import { act, go, toast, useData } from '../store.ts'
 import { FirstSteps } from '../first.tsx'
 import { Breaks, Button, Card, copy, cx, Empty, Page, Segmented, Select, Tag } from '../ui.tsx'
@@ -33,12 +34,22 @@ const AppIcons = ({ ids, d, except }: { ids: string[]; d: Data; except?: string 
 const SORTS = { name: 'By name', worked: 'Last worked on', cost: 'Highest cost' }
 type Sort = keyof typeof SORTS
 
+/** What was chosen last, for when somebody looks at one app and comes back. */
+const shown: { status: AppStatus | 'all'; type: AppType | 'all'; category: string } = { status: 'all', type: 'all', category: '' }
+
 export function AppsPage() {
   const d = useData()
-  const [filter, setFilter] = useState<AppStatus | 'all'>('all')
+  const [{ status: filter, type, category }, set] = useState({ ...shown })
+  const choose = (x: Partial<typeof shown>) => set({ ...Object.assign(shown, x) })
   const [sort, setSort] = useState<Sort>(() => (Object.hasOwn(SORTS, localStorage.getItem('sort-apps') ?? '') ? (localStorage.getItem('sort-apps') as Sort) : 'name'))
   const report = costReport(d)
-  const list = d.apps.filter((a) => (filter === 'all' ? a.status !== 'archived' : a.status === filter))
+  const inStatus = d.apps.filter((a) => (filter === 'all' ? a.status !== 'archived' : a.status === filter))
+  const types = APP_TYPES.filter((t) => t === type || d.apps.some((a) => typesOf(a).includes(t)))
+  const categories = categoriesOf(d.apps)
+  const chosen = categories.find((c) => c.name.toLowerCase() === category.toLowerCase())?.name ?? ''
+  // Each filter counts what would be left with the other one as it is.
+  const fits = (t: AppType | 'all', c: string) => inStatus.filter((a) => (t === 'all' || typesOf(a).includes(t)) && (!c || hasCategory(a, c)))
+  const list = fits(type, chosen)
   if (sort === 'worked') list.sort((a, b) => (lastWorked(b) ?? 0) - (lastWorked(a) ?? 0))
   if (sort === 'cost') list.sort((a, b) => appMonthly(report, b.id) - appMonthly(report, a.id))
   const add = () => create('app', {}, (id) => go(`apps/${id}`))
@@ -49,9 +60,16 @@ export function AppsPage() {
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented label="Status" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All', count: d.apps.filter((a) => a.status !== 'archived').length }, ...APP_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, count: d.apps.filter((a) => a.status === s).length })).filter((o) => o.count)]} />
+          <Segmented label="Status" value={filter} onChange={(status) => choose({ status })} options={[{ value: 'all', label: 'All', count: d.apps.filter((a) => a.status !== 'archived').length }, ...APP_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, count: d.apps.filter((a) => a.status === s).length })).filter((o) => o.count)]} />
           {d.apps.length > 1 && <div className="w-44"><Select aria-label="Sort" value={sort} onChange={(e) => (setSort(e.target.value as Sort), localStorage.setItem('sort-apps', e.target.value))}>{Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</Select></div>}
           </div>
+          {(types.length > 1 || categories.length > 0) && (
+            <div className="-mt-2 flex flex-wrap gap-3">
+              {types.length > 1 && <Segmented label="Type" value={type} onChange={(t) => choose({ type: t })} options={[{ value: 'all' as const, label: 'Every type' }, ...types.map((t) => ({ value: t, label: TYPE_NAME[t], count: fits(t, chosen).length, icon: <TypeIcon type={t} size={15} /> }))]} />}
+              {categories.length > 0 && <Segmented label="Category" value={chosen} onChange={(c) => choose({ category: c })} options={[{ value: '', label: 'Every category' }, ...categories.map((c) => ({ value: c.name, label: c.name, count: fits(type, c.name).length }))]} />}
+            </div>
+          )}
+          {!list.length && <Card><Empty title="No app fits these filters" action={<Button onClick={() => choose({ status: 'all', type: 'all', category: '' })}>Show all apps</Button>} /></Card>}
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">{list.map((a) => {
             const services = d.services.filter((s) => s.appIds.includes(a.id))
             const site = d.domains.find((x) => x.appIds.includes(a.id))?.name ?? d.environments.find((e) => e.appId === a.id && e.type === 'production')?.url?.replace(/^https?:\/\//, '')
@@ -65,6 +83,7 @@ export function AppsPage() {
                     <span className="self-start"><StatusTag status={a.status} /></span>
                   </span>
                   <span className="mt-3.5 line-clamp-2 text-ink2">{a.description || 'No description yet'}</span>
+                  <Types app={a} className="mt-3" />
                   <span className="mt-3 mb-5 block">{!!a.stack?.length && <Stack names={a.stack} max={4} />}</span>
                   <span className="mt-auto flex items-center gap-4">
                     <span className="relative flex flex-1 items-center gap-2.5" title={services.map((s) => s.name).join(', ')}>

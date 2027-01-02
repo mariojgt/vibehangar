@@ -1,6 +1,7 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { liveRows } from './live.ts'
-import { ENV_TYPES, type App, type Data, type Environment, type Rec, type Secret } from './model.ts'
+import { sayTypes, typesOf } from './apptypes.ts'
+import { ENV_TYPES, type App, type AppType, type Data, type Environment, type Rec, type Secret } from './model.ts'
 import { PROVIDER, type Provider, providerForKey, PROVIDERS, sayTag } from './providers.ts'
 import { placeName, toolList } from './tools.ts'
 
@@ -31,6 +32,10 @@ const join = (folder: string | undefined, file: string) => (folder ? `${folder.r
 /** Local, staging, production: the same order everywhere. */
 export const byType = (a: Environment, b: Environment): number => ENV_TYPES.indexOf(a.type) - ENV_TYPES.indexOf(b.type) || a.name.localeCompare(b.name)
 
+/** What people also call a type. */
+const ALSO: Partial<Record<AppType, string>> = { web: 'web app', android: 'phone mobile', ios: 'apple phone mobile', desktop: 'desktop mac windows', server: 'server api' }
+const typeWords = (a: App) => [sayTypes(a), ...typesOf(a).map((t) => ALSO[t])].join(' ')
+
 /** Everything in a vault that someone may be looking for. Names and places only, never a value. */
 export function findable(d: Data): Found[] {
   const app = new Map(d.apps.map((a) => [a.id, a]))
@@ -43,7 +48,7 @@ export function findable(d: Data): Found[] {
 
   for (const a of d.apps) {
     const url = d.environments.find((e) => e.appId === a.id && e.type === 'production' && e.url)?.url
-    add({ kind: 'app', id: a.id, title: a.name, where: list(a.description, url?.replace(/^https?:\/\//, ''), a.localPath) || 'App', apps: [a], url, path: a.localPath }, 'app project', a.slug, a.stack?.join(' '), a.notes, a.setup, a.status)
+    add({ kind: 'app', id: a.id, title: a.name, where: list(a.description, url?.replace(/^https?:\/\//, ''), a.localPath) || 'App', apps: [a], url, path: a.localPath }, 'app project', a.slug, a.stack?.join(' '), typeWords(a), a.labels?.join(' '), a.notes, a.setup, a.status)
     for (const r of a.repos ?? []) add({ kind: 'repo', id: a.id, title: r.url.replace(/^https?:\/\/(www\.)?/, ''), where: list(r.label, `Code of ${a.name}`), apps: [a], url: r.url }, 'code repo repository git')
   }
   for (const a of d.apps)

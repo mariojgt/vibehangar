@@ -17,7 +17,7 @@ import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
-import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
+import { Stack, appColor, AppIcon, brandVar, ProviderIcon, Types } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { showDay } from '../log.tsx'
 import { Markdown } from '../markdown.tsx'
@@ -67,7 +67,11 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
         <div className="min-w-0 flex-1 basis-60">
           <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[2.4rem] leading-[1.05] font-semibold tracking-[-0.03em]">{app.name}<StatusTag status={app.status} /></h1>
           <p className="mt-1 text-ink2">{app.description || 'No description yet.'}</p>
-          {!!app.stack?.length && <div className="mt-2.5"><Stack names={app.stack} /></div>}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 empty:hidden">
+            <Types app={app} />
+            {!!app.stack?.length && <Stack names={app.stack} />}
+            {!!app.labels?.length && <span className="flex flex-wrap gap-1.5">{app.labels.map((l) => <Tag key={l}>{l}</Tag>)}</span>}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {live.rows.length > 0 && <a href={`#/apps/${app.slug}/releases`} className="mr-2 rounded-lg px-1 py-2 underline-offset-3 hover:underline"><AppState x={live} /></a>}

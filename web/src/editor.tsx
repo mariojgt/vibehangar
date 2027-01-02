@@ -1,9 +1,10 @@
 import { CalendarSearch, Plus, Trash2, X } from 'lucide-react'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
-  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
+  APP_STATUSES, APP_TYPES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type AppType, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
   type Kind, type Phone, type PhoneOs, type Phones, type Service, type Task,
 } from '../../shared/model.ts'
+import { categoriesOf, guessTypes, hasCategory, readCategories, TYPE_NAME, typesOf } from '../../shared/apptypes.ts'
 import { newId } from '../../shared/crypto.ts'
 import { Conflict, saveChanges, saveNew } from '../../shared/forms.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
@@ -14,7 +15,7 @@ import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
 import { pictureOf, saveIcon } from '../../shared/icon.ts'
 import { IconField } from './app-icon.tsx'
-import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
+import { APP_COLORS, appColor, AppIcon, ProviderIcon, TypeIcon } from './icons.tsx'
 import { ProviderInput } from './picker.tsx'
 import { replaceKey } from './replace.tsx'
 import { act, getVault, go, message, toast, useData } from './store.ts'
@@ -184,6 +185,8 @@ function AppFields({ d, patch, picture, setPicture }: P<App> & { picture: string
         <Field label="Status"><Select value={d.status} onChange={(e) => patch({ status: e.target.value as App['status'] })}>{APP_STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</Select></Field>
         <Field label="Stack" hint="Separate with commas"><Input value={stack} onChange={(e) => (setStack(e.target.value), patch({ stack: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) }))} placeholder="Next.js, Tailwind" /></Field>
       </Row>
+      <TypeField d={d} patch={patch} />
+      <CategoryField d={d} patch={patch} />
       <Field label="What it does"><Input value={d.description ?? ''} onChange={(e) => patch({ description: e.target.value })} /></Field>
       <Section title="Where it lives">
         <Rows label="Repositories" add="Add repository" items={d.repos ?? []} blank={{ url: '' }} onChange={(repos) => patch({ repos })} render={(r, up) => <Input aria-label="Repository address" value={r.url} onChange={(e) => up({ url: e.target.value })} placeholder="https://github.com/you/app" />} />
@@ -207,6 +210,37 @@ function AppFields({ d, patch, picture, setPicture }: P<App> & { picture: string
         <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={4} /></Field>
       </Section>
     </>
+  )
+}
+
+function TypeField({ d, patch }: P<App>) {
+  const now = typesOf(d)
+  const toggle = (t: AppType) => {
+    const next = APP_TYPES.filter((x) => (x === t) !== now.includes(x))
+    // The same as what the code says needs no saving, so that it follows the code.
+    patch({ types: next.length && next.join() !== guessTypes(d).join() ? next : undefined })
+  }
+  return (
+    <div role="group" aria-label="What it is">
+      <p className="mb-1.5 font-medium">What it is</p>
+      <div className="flex flex-wrap gap-1.5">{APP_TYPES.map((t) => <Choice key={t} on={now.includes(t)} onClick={() => toggle(t)}><TypeIcon type={t} />{TYPE_NAME[t]}</Choice>)}</div>
+      <p className="mt-1.5 text-[0.9rem] text-ink2">{d.types?.length ? 'You chose this.' : 'Vibehangar takes this from the code. Change it if it is wrong.'}</p>
+    </div>
+  )
+}
+const Choice = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) => (
+  <button type="button" aria-pressed={on} onClick={onClick} className={cx('inline-flex h-10 items-center gap-2 rounded-lg px-3 text-[0.94rem] font-medium shadow-card transition-[background-color,color]', on ? 'bg-ink text-bg' : 'bg-surface text-ink2 hover:text-ink')}>{children}</button>
+)
+function CategoryField({ d, patch }: P<App>) {
+  const all = categoriesOf(useData().apps)
+  const [text, setText] = useState(d.labels?.join(', ') ?? '')
+  const write = (t: string) => (setText(t), patch({ labels: readCategories(t) }))
+  const rest = all.filter((c) => !hasCategory(d, c.name)).slice(0, 12)
+  return (
+    <div>
+      <Field label="Categories" hint="Your own, such as Work or Side projects. Separate with commas."><Input value={text} onChange={(e) => write(e.target.value)} /></Field>
+      {rest.length > 0 && <div role="group" aria-label="Categories that you use" className="mt-2 flex flex-wrap gap-1.5">{rest.map((c) => <Choice key={c.name} on={false} onClick={() => write([...readCategories(text), c.name].join(', '))}><Plus size={15} />{c.name}</Choice>)}</div>}
+    </div>
   )
 }
 
