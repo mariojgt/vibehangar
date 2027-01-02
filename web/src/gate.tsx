@@ -1,17 +1,18 @@
 import { Download, Fingerprint, KeyRound, LockKeyhole } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Api, type Status } from '../../shared/api.ts'
+import { Api, ApiError, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
 import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
+import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
-import { account, accountHere, BASE, FRONT, go, message, openVault, seen, toast, useRoute } from './store.ts'
+import { account, accountHere, BASE, FRONT, go, knownHere, message, openVault, seen, toast, useRoute } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
-import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
+import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
 
@@ -67,7 +68,7 @@ export function Gate() {
     return <First signups={status.hosted.signups} invite={route[0] === 'new' ? route[1] : undefined} start={route[0] === 'new'} />
   }
   if (!status.initialized) return <Setup code={route[0] === 'setup' ? route[1] : undefined} onRestored={load} />
-  return <Unlock name={status.hosted && 'vault' in status.hosted ? status.hosted.vault : undefined} passkeys={!!status.passkeys} />
+  return <Unlock name={status.hosted && 'vault' in status.hosted ? status.hosted.vault : undefined} passkeys={!!status.passkeys} second={!!status.second} />
 }
 
 function useSubmit(fn: () => Promise<void>) {
@@ -272,7 +273,10 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
   )
 }
 
-function Unlock({ name, passkeys }: { name?: string; passkeys: boolean }) {
+function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; second: boolean }) {
+  // Asked for when this browser has not given one lately.
+  const [withCode, setWithCode] = useState(() => second && !knownHere.get())
+  const [code, setCode] = useState('')
   const [mode, setMode] = useState<'password' | 'recovery'>('password')
   const [value, setValue] = useState('')
   const [recovered, setRecovered] = useState<Vault | null>(null)
@@ -280,12 +284,21 @@ function Unlock({ name, passkeys }: { name?: string; passkeys: boolean }) {
   // An account's vault has a made-up name, which says nothing to its owner.
   const called = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : name ? 'your vault' : 'Vibehangar'
   const { busy, error, submit, setError } = useSubmit(async () => {
-    if (mode === 'password') welcome(await unlock(BASE, value))
-    else setRecovered(await unlockWithRecovery(BASE, value))
+    if (mode === 'recovery') return setRecovered(await unlockWithRecovery(BASE, value))
+    const device = withCode ? newDevice() : knownHere.get()
+    const v = await unlock(BASE, value, { code: withCode ? code : undefined, device }).catch((e: unknown) => {
+      // What this browser shows is too old, or was taken back.
+      if (e instanceof ApiError && e.status === 428) (knownHere.clear(), setWithCode(true))
+      setCode('')
+      throw e
+    })
+    if (withCode && device) knownHere.set(device)
+    welcome(v)
   })
   const welcome = (v: Vault) => {
     openVault(v)
-    if (v.wrongTries > 2) toast(`Since you last signed in, ${v.wrongTries} wrong passwords were tried. If that was not you, see Activity.`, true)
+    if (v.stoppedTries) toast(`Somebody entered your master password in the meantime, but not the code from your phone. If that was not you, change your password now in Settings.`, true)
+    else if (v.wrongTries > 2) toast(`Since you last signed in, ${v.wrongTries} wrong passwords were tried. If that was not you, see Activity.`, true)
   }
   const touch = useSubmit(async () => welcome(await openWithPasskey()))
   const offer = passkeys && canUsePasskeys()
@@ -308,6 +321,7 @@ function Unlock({ name, passkeys }: { name?: string; passkeys: boolean }) {
             ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
             : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus={!first} required />}
         </Field>
+        {withCode && !recovery && <Field label="Code from your authenticator app" hint="This browser is then not asked again for 30 days."><CodeInput value={code} onChange={setCode} /></Field>}
         <Button type="submit" look={first && !recovery ? 'plain' : 'primary'} icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Unlock'}</Button>
       </form>
       {offer && !first && !recovery && (
@@ -317,7 +331,7 @@ function Unlock({ name, passkeys }: { name?: string; passkeys: boolean }) {
         </>
       )}
       <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(recovery ? 'password' : 'recovery'), setValue(''), setError(null))}>
-        {recovery ? 'Use my password' : 'I forgot my password'}
+        {recovery ? 'Use my password' : withCode ? 'I lost my phone, or forgot my password' : 'I forgot my password'}
       </button>
       {mine && <button type="button" className={LINK} onClick={() => (account.clear(), location.assign(`${FRONT}/login`))}>Use another account</button>}
     </Frame>
@@ -331,12 +345,13 @@ function NewPassword({ vault }: { vault: Vault }) {
     if (weak) throw new Error(weak)
     await changePassword(vault, null, password)
     passkeyHere.clear()
+    knownHere.clear()
     const { length: n } = await vault.api.json<unknown[]>('GET', '/tokens').catch(() => [])
     openVault(vault)
     toast(n ? `Password changed. ${plural(n, 'token')} still ${n === 1 ? 'opens' : 'open'} this vault: check them under Connect AI.` : 'Password changed')
   })
   return (
-    <Frame title="Choose a new password" intro="Your recovery key keeps working. Passkeys are removed, so add yours again afterwards.">
+    <Frame title="Choose a new password" intro="Your recovery key keeps working. Passkeys and the code from your phone are removed, so add yours again afterwards.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="New master password" error={error} hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
         <Button type="submit" look="primary" busy={busy} className="w-full">Save and open</Button>

@@ -33,6 +33,8 @@ export interface Status {
   salt?: string
   /** Whether a passkey can open this vault. */
   passkeys?: true
+  /** The password alone is not enough: a browser that is new here needs a code too. */
+  second?: true
   /** Only on a server that holds many vaults: who may create one, or the name of this vault. */
   hosted?: { signups: 'open' | 'invite' | 'closed'; /** People sign up with their email. */ accounts: boolean } | { vault: string }
 }
@@ -58,6 +60,13 @@ export interface PasskeyInfo {
   name: string
   createdAt: number
   lastUsedAt: number | null
+}
+/** The code from a phone that is asked for next to the password. */
+export interface SecondStep {
+  on: boolean
+  since: number | null
+  /** Browsers that are not asked for a while. */
+  devices: number
 }
 /** The main switch for AI tools and the command line. */
 export interface AiAccess {

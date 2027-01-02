@@ -44,6 +44,8 @@ export class Vault {
   ai: AiAccess = { on: true, until: null }
   /** Wrong passwords somebody tried since the owner last signed in. */
   wrongTries = 0
+  /** How often somebody since then had the right password, but not the code. */
+  stoppedTries = 0
   /** Version of the terms the owner accepted. */
   terms: string | null = null
   /** When the copy we have of each item was saved. It is written inside the encrypted part, so the server cannot change it. */

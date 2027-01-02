@@ -28,6 +28,14 @@ export const accountHere = () => {
   return a && FRONT + a.path === `${BASE}/` ? a : null
 }
 
+/** What this browser made up when it gave a code from the phone. It stands for the code for a month, and opens nothing without the password. */
+const KNOWN = `known:${BASE}`
+export const knownHere = {
+  get: (): string | undefined => localStorage.getItem(KNOWN) ?? undefined,
+  set: (x: string) => localStorage.setItem(KNOWN, x),
+  clear: () => localStorage.removeItem(KNOWN),
+}
+
 /** How new the vault was when this browser saw it last, so that an old copy is noticed. Encrypted with a key of the vault. */
 const SEEN = `seen:${BASE}`
 export const seen = {

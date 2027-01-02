@@ -127,6 +127,8 @@ export function createRekey(db: Db, t: RekeyTools) {
         // Their copies of the old keys are of no use any more.
         db.run('DELETE FROM tokens')
         db.run('DELETE FROM passkeys')
+        // Browsers that were not asked for a code any more.
+        db.run('DELETE FROM trusted')
         db.run('DELETE FROM sessions WHERE id <> ?', session)
         db.run('DELETE FROM rekey')
         db.run('DELETE FROM rekey_rows')
