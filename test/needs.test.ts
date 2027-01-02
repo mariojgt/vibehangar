@@ -171,11 +171,32 @@ test('worktrees, linked .env files and other ways to write a folder', async (t) 
   symlinkSync(join(main, 'shared/.env'), join(tree, '.env'))
   symlinkSync(join(tree, 'secret.txt'), join(tree, '.env.production'))
   symlinkSync(join(tree, 'nowhere/.env'), join(tree, '.env.staging'))
+  // Anybody can write a file called .git, so the repository has to know the worktree too. Git writes this down.
+  assert.deepEqual(scanProject(tree).left.map((x) => x.file), ['.env', '.env.production'])
+  writeFileSync(join(main, '.git/worktrees/one/gitdir'), `${join(tree, '.git')}\n`)
   const s = scanProject(tree)
   assert.equal(s.repo, 'https://github.com/me/shop')
   assert.deepEqual(s.envs.map((e) => [e.file, e.pairs.length]), [['.env', 1]])
+  assert.deepEqual(s.left, [{ file: '.env.production', to: join(tree, 'secret.txt') }])
   const at = (localPath: string) => projectsIn(toData([{ id: 'a', rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name: 'Tree', slug: 'tree', status: 'live', localPath } as Rec<App>]), tree)[0]!.app?.id
   assert.deepEqual([at(tree), at(`${tree}/`), at('/somewhere/else')], ['a', 'a', undefined])
+})
+
+test('a project cannot use links to have files from elsewhere read', (t) => {
+  const mine = project(t, { '.git/config': '', 'package.json': '{"description":"PRIVATE"}', '.env': 'SHOP_KEY=1', 'README.md': '## Setup\n\nPRIVATE steps that are long enough', 'notes/salary.md': 'PRIVATE', 'mcp.json': '{"mcpServers":{"PRIVATE":{"command":"x"}}}', 'AGENTS.md': 'x' })
+  const evil = project(t, { '.git/config': '', 'apps/web/package.json': '{}', '.env.local': 'OWN=1' })
+  for (const [to, from] of [['.env', '.env'], ['.env', 'apps/web/.env'], ['package.json', 'package.json'], ['README.md', 'README.md'], ['notes', '.claude/commands'], ['mcp.json', '.mcp.json'], ['AGENTS.md', 'AGENTS.md']] as const) {
+    mkdirSync(join(evil, from, '..'), { recursive: true })
+    symlinkSync(join(mine, to), join(evil, from))
+  }
+  // Inside one repository they are fine, also when only a part of it is scanned.
+  symlinkSync(join(evil, '.env.local'), join(evil, 'apps/web/.env.local'))
+  const s = scanProject(evil)
+  assert.deepEqual(s.envs.map((e) => e.file).sort(), ['.env.local', 'apps/web/.env.local'])
+  assert.deepEqual(s.left, [{ file: '.env', to: join(mine, '.env') }, { file: 'apps/web/.env', to: join(mine, '.env') }])
+  assert.ok(!JSON.stringify(s).includes('PRIVATE') && !JSON.stringify(s).includes('salary'))
+  assert.equal(s.needs.ai, undefined)
+  assert.deepEqual(scanProject(join(evil, 'apps/web')).envs.map((e) => e.file), ['.env.local'])
 })
 
 test('an app knows its folder on every computer, and when someone last worked on it', async (t) => {

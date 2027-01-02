@@ -13,7 +13,7 @@ import { appLive } from '../shared/live.ts'
 import { appMonthly, costReport, lastWorked, money, since } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { configFile, connect, saveConfig } from './config.ts'
-import { computerName, envFileOf, expand, folderOf, inFolder, startsCode, writeSecretFile } from './files.ts'
+import { computerName, envFileOf, expand, folderOf, startsCode, writeSecretFile } from './files.ts'
 import { runMcp } from './mcp.ts'
 import { callTool, listTools } from './call.ts'
 import { connectable, connectTo, launch, stateOf } from './connect.ts'
@@ -253,6 +253,7 @@ async function main(argv: string[]): Promise<void> {
         for (const e of s.envs) say(`  ${e.file.padEnd(12)} ${e.pairs.map((x) => x.key).join(', ') || 'empty'}`)
         if (s.files.length) say(`  Key files    ${s.files.map((f) => f.path).join(', ')}`)
         if (s.missing.length) say(`  Not set      ${s.missing.join(', ')}`)
+        for (const x of s.left) say(`  LEFT OUT     ${x.file} is a link to ${x.to}, outside of this project. If that is right, save it with env push <app> <environment> -f <file>`)
         if (s.needs.tools.length) say(`  Needs        ${[...s.needs.tools, ...s.needs.local].map((t) => `${t.name}${t.version ? ` ${t.version}` : ''}`).join(', ')}`)
         const ai = s.needs.ai
         if (ai) say(`  AI setup     ${[...ai.servers.map((x) => `${x.name} (MCP)`), ...ai.guides, ...ai.skills.map((x) => `${x.name} (${x.type})`)].join(', ')}`)
@@ -309,7 +310,7 @@ async function main(argv: string[]): Promise<void> {
         return say(`Wrote ${target}`)
       }
       if (p[1] === 'push') {
-        const source = o.file ? expand(o.file) : folderOf(app) ? inFolder(folderOf(app)!, env.envFile ?? '.env') : undefined
+        const source = o.file ? expand(o.file) : envFileOf(app, env)
         if (!source || !existsSync(source)) throw new Error('No .env file found. Say which one with -f <file>.')
         const pairs = parseDotenv(readFileSync(source, 'utf8'))
         // With --replace an empty file would delete everything.
