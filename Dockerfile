@@ -5,13 +5,14 @@ COPY package.json package-lock.json ./
 # No package may run a program of its own while it is installed.
 RUN npm ci --ignore-scripts --no-fund --no-audit
 COPY . .
-RUN npm run build
+RUN npm run build && mkdir /data
 
-# The server uses only Node's own modules, so the final image has no node_modules.
+# The server uses only Node's own modules, so the final image has no node_modules. Nothing runs in this part, so that it
+# can be made for other processors without an emulator.
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=7420 DATA_DIR=/data
 WORKDIR /app
-RUN mkdir /data && chown node:node /data
+COPY --from=build --chown=node:node /data /data
 COPY package.json ./
 COPY server ./server
 COPY shared ./shared

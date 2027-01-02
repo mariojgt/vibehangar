@@ -12,5 +12,6 @@ updates:
     schedule: { interval: monthly }
     groups: { actions: { patterns: ['*'] } }
   - package-ecosystem: docker
-    directory: /
+    directories: ['/', '/.github/images']
     schedule: { interval: monthly }
+    groups: { images: { patterns: ['*'] } }
