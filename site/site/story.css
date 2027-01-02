@@ -1,0 +1,104 @@
+/* The moving part of "How it works". One scene stays in view while the steps scroll past, and site/story.js says which step it is. */
+.cue { display: flex; align-items: center; gap: 1rem; }
+.top .cue { margin-top: 2.6rem; font-size: 1.05rem; font-weight: 650; }
+.lights { display: inline-flex; gap: 0.55rem; }
+.lights i { width: 9px; height: 9px; border-radius: 50%; background: var(--yellow); }
+.story { padding-top: 0; }
+.story > .wrap > h2 { margin-bottom: 1.5rem; }
+.follow { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(2rem, 5vw, 5rem); align-items: start; }
+.beats { list-style: none; padding: 0; }
+.beat { padding: 2rem 0; }
+.beat h3 { margin-top: 1.1rem; font-size: clamp(1.6rem, 2.9vw, 2.5rem); line-height: 1.02; }
+.beat p { margin-top: 1rem; }
+.beat .sign { font-size: 1.3rem; transition: background-color 0.35s, color 0.35s; }
+.beat pre { margin-top: 1rem; padding: 1rem 1.1rem; border-radius: 8px; background: #0b0c0e; white-space: pre-wrap; overflow-wrap: anywhere; }
+.moving .beat { min-height: 86svh; padding: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.moving .beat.on .sign { background: var(--yellow); color: #000; }
+
+.stage { position: sticky; top: max(2rem, 50svh - min(330px, 25vw)); height: min(660px, 50vw, 100svh - 4rem); container-type: size; border-radius: 14px; background: #0b0c0e; overflow: hidden; --ease: cubic-bezier(0.2, 0.8, 0.2, 1); --wide: min(44cqw, 50cqh); --small: clamp(10px, 2.15cqmin, 14px); }
+.stage * { transition: none; }
+.moving .stage * { transition-duration: 0.9s; transition-timing-function: var(--ease); }
+/* The hangar is the shape of the logo. */
+.hangar { position: absolute; left: 50cqw; bottom: 0; width: min(96cqw, 100cqh); translate: -50% 0; transform-origin: 50% 100%; transition-property: translate, scale, opacity; overflow: visible; }
+.hangar path { fill: none; stroke: var(--paint); stroke-width: 26; stroke-dasharray: 1; stroke-dashoffset: 0; transition-property: stroke-dashoffset, stroke; }
+.whose { position: absolute; left: 50cqw; top: 23cqh; translate: -50% 0; font-size: clamp(17px, 5.4cqmin, 34px); font-weight: 800; font-stretch: 125%; letter-spacing: -0.035em; transition-property: opacity, translate; }
+.bolt { position: absolute; left: 50cqw; top: 15cqh; width: 11cqmin; translate: -50% 0; transition-property: opacity, scale, rotate, translate; }
+.pass { position: absolute; left: 0; top: 0; padding: 0.55em 0.8em; border-radius: 4px; font-size: var(--small); font-weight: 750; white-space: nowrap; background: #000; color: var(--yellow); box-shadow: inset 0 0 0 2px var(--yellow); transition-property: translate, opacity; }
+.chip { position: absolute; left: 0; top: 0; width: var(--wide); height: 7cqh; transition-property: translate, rotate, opacity; }
+.moving .chip, .moving .chip * { transition-delay: calc(var(--i) * 55ms); }
+.chip b { display: flex; align-items: center; height: 100%; padding: 0 0.8em; border-radius: 4px; font: 600 var(--small)/1 var(--mono); white-space: nowrap; overflow: hidden; background: var(--paint); color: var(--tarmac); transition-property: background-color, color; }
+.chip small { position: absolute; left: 0.2em; top: calc(100% + 0.45em); font-size: var(--small); color: var(--dust); white-space: nowrap; transition-property: opacity; }
+.chip em { position: absolute; right: 0.8em; top: 0; height: 100%; display: flex; align-items: center; font-style: normal; font-size: var(--small); font-weight: 650; color: var(--dust); opacity: 0; transition-property: opacity; }
+.c1 { --i: 0; --x: 5cqw; --y: 9cqh; --r: -7deg; } .c2 { --i: 1; --x: 50cqw; --y: 17cqh; --r: 5deg; } .c3 { --i: 2; --x: 9cqw; --y: 37cqh; --r: 4deg; }
+.c4 { --i: 3; --x: 52cqw; --y: 46cqh; --r: -5deg; } .c5 { --i: 4; --x: 4cqw; --y: 66cqh; --r: -3deg; } .c6 { --i: 5; --x: 49cqw; --y: 76cqh; --r: 7deg; }
+.side { position: absolute; top: 7cqh; font-size: clamp(12px, 3cqmin, 19px); font-weight: 750; transition-property: opacity; }
+.side.mine { left: 25cqw; translate: -50% 0; } .side.theirs { left: 75cqw; translate: -50% 0; }
+.border { position: absolute; left: 50cqw; top: 6cqh; bottom: 6cqh; border-left: 3px dashed var(--yellow); transition-property: opacity, clip-path; clip-path: inset(0 -3px 0 -3px); }
+.talk, .tiles { position: absolute; inset: 7cqh 6cqw; }
+.talk { display: flex; flex-direction: column; justify-content: center; gap: 2.6cqh; font-size: clamp(12px, 2.7cqmin, 18px); line-height: 1.4; }
+.talk > * { padding: 0.8em 1em; border-radius: 10px; max-width: 84%; transition-property: opacity, translate; }
+.talk .you { align-self: flex-end; background: var(--paint); color: var(--tarmac); }
+.talk .tool { align-self: flex-start; padding: 0.55em 0.8em; border-radius: 4px; font: 600 0.88em/1.3 var(--mono); color: var(--yellow); box-shadow: inset 0 0 0 2px var(--yellow); }
+.talk .ai { align-self: flex-start; background: var(--apron); }
+.talk .file { align-self: flex-start; font: 500 0.84em/1.65 var(--mono); background: #000; color: var(--dust); white-space: pre; }
+.tiles { display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 3cqmin; }
+.tile { display: flex; flex-direction: column; padding: 4cqmin; border-radius: 10px; background: var(--apron); font-size: clamp(11px, 2.5cqmin, 16px); line-height: 1.3; transition-property: opacity, translate; }
+.tile strong { font-size: clamp(17px, 6cqmin, 38px); line-height: 1.1; font-stretch: 118%; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.tile span { color: var(--dust); }
+.tile svg { margin-top: auto; width: 100%; height: 38%; overflow: visible; }
+.tile rect { fill: var(--yellow); transform-origin: 0 100%; transform-box: fill-box; transition-property: scale; }
+.tile path { fill: none; stroke: var(--clear); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; vector-effect: none; transition-property: stroke-dashoffset; }
+.tile.late strong { color: var(--hold); } .tile.fail strong { color: var(--hold); }
+.tile code { margin-top: auto; color: var(--dust); }
+
+/* What can be seen in each step. Without scripts it is step 2, where everything is sorted. */
+.stage:is([data-step='0']) .hangar path { stroke-dashoffset: 1; }
+.stage:is([data-step='0'], [data-step='5'], [data-step='6']) :is(.pass, .hangar), .stage:is([data-step='5'], [data-step='6']) .chip, .stage:not([data-step='2']) .whose, .stage:not([data-step='3'], [data-step='4']) .bolt, .stage:not([data-step='4']) :is(.side, .border), .stage:not([data-step='5']) .talk > *, .stage:not([data-step='6']) .tile { opacity: 0; }
+.stage:is([data-step='0'], [data-step='1']) .chip { translate: var(--x) var(--y); rotate: var(--r); }
+.stage:is([data-step='0'], [data-step='1']) .whose { translate: -50% 4cqh; }
+.stage[data-step='1'] .chip { opacity: 0.28; }
+.stage[data-step='1'] .chip small { opacity: 0; }
+.stage:is([data-step='2'], [data-step='3']) .chip { translate: calc(50cqw - var(--wide) / 2) calc(34cqh + var(--i) * 8.6cqh); }
+.stage:is([data-step='4'], [data-step='5'], [data-step='6']) .chip { translate: calc(75cqw - var(--wide) / 2) calc(23cqh + var(--i) * 10.5cqh); }
+.stage:not([data-step='0'], [data-step='1']) .chip small { opacity: 0; }
+.stage[data-step='2'] .chip b { background: #000; color: var(--yellow); }
+.stage[data-step='2'] .chip em { opacity: 1; }
+.stage:is([data-step='3'], [data-step='4'], [data-step='5'], [data-step='6']) .chip b { background: var(--apron); color: var(--dust); }
+.stage .pass { translate: calc(50cqw - 50%) 56cqh; }
+.stage:is([data-step='2'], [data-step='3']) .pass { translate: calc(50cqw - 50%) 88cqh; }
+.stage:is([data-step='4'], [data-step='5'], [data-step='6']) .pass { translate: calc(25cqw - 50%) 73cqh; }
+.stage:is([data-step='3'], [data-step='4']) .hangar path { stroke: var(--yellow); }
+.stage:not([data-step='3'], [data-step='4']) .bolt { scale: 0.3; rotate: -90deg; }
+.stage:is([data-step='4'], [data-step='5'], [data-step='6']) .hangar { translate: calc(-50% - 25cqw) -12cqh; scale: 0.44; }
+.stage[data-step='4'] .bolt { translate: calc(-50% - 25cqw) 40cqh; }
+.stage:not([data-step='4']) .border { clip-path: inset(0 -3px 100% -3px); }
+.stage:not([data-step='5']) .talk > *, .stage:not([data-step='6']) .tile { translate: 0 4cqh; }
+.stage:not([data-step='6']) .tile rect { scale: 1 0; }
+.stage:not([data-step='6']) .tile path { stroke-dashoffset: 1; }
+.moving .stage[data-step='5'] .talk > :nth-child(1) { transition-delay: 0.25s; } .moving .stage[data-step='5'] .talk > :nth-child(2) { transition-delay: 0.85s; }
+.moving .stage[data-step='5'] .talk > :nth-child(3) { transition-delay: 1.45s; } .moving .stage[data-step='5'] .talk > :nth-child(4) { transition-delay: 1.9s; }
+.moving .stage[data-step='6'] .tile:nth-child(2) { transition-delay: 0.1s; } .moving .stage[data-step='6'] .tile:nth-child(3) { transition-delay: 0.2s; } .moving .stage[data-step='6'] .tile:nth-child(4) { transition-delay: 0.3s; }
+.moving .stage[data-step='6'] :is(rect, .tile path) { transition-delay: 0.45s; transition-duration: 1.2s; }
+
+@media (max-width: 800px) {
+  .follow { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .stage { top: 0; height: 46svh; z-index: 2; margin-inline: -1.5rem; border-radius: 0; }
+  .moving .beat { min-height: 62svh; }
+}
+@media (prefers-reduced-motion: reduce) { .moving .stage *, .beat .sign { transition: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .moving .stage[data-step='0'] .chip b { animation: drift 5s ease-in-out calc(var(--i) * -0.9s) infinite alternate; }
+  .lights i { animation: light 1.5s linear infinite; }
+  .lights i:nth-child(2) { animation-delay: 0.15s; } .lights i:nth-child(3) { animation-delay: 0.3s; } .lights i:nth-child(4) { animation-delay: 0.45s; } .lights i:nth-child(5) { animation-delay: 0.6s; } .lights i:nth-child(6) { animation-delay: 0.75s; }
+  /* Newer browsers let the rest of the page rise as it comes into view. In the others it is simply there. */
+  @supports (animation-timeline: view()) {
+    :is(#problem, #ai) tbody tr, #ai .split img, #trouble .asked > div, .two > div, .ways > div { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+    .lock pre.dust { animation: unroll linear both; animation-timeline: view(); animation-range: entry 60% cover 50%; }
+    .lock svg { animation: along linear both; animation-timeline: view(); animation-range: entry 30% cover 45%; }
+  }
+}
+@keyframes drift { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+@keyframes light { 0%, 60%, 100% { opacity: 0.25; } 20% { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(2.2rem); } }
+@keyframes unroll { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes along { from { opacity: 0; translate: -40px 0; } }

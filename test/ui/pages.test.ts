@@ -134,7 +134,7 @@ describe('every page', { concurrency: 3 }, () => {
       await p.getByRole('dialog').waitFor()
       await check(`${page}, ${button}`)
       await p.keyboard.press('Escape')
-      await p.getByRole('dialog').waitFor({ state: 'detached' })
+      await p.getByRole('dialog').first().waitFor({ state: 'detached' })
     }
     assert.deepEqual([...found], [])
   })

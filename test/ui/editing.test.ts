@@ -58,7 +58,7 @@ test('the map: move a box, connect two, disconnect them, tidy up, add a service'
   await node('PostHog').getByText('$9.50/mo').waitFor()
 
   // It has no key yet, so its line is a guess. Drawing over that makes a real one.
-  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' })
   await wire('production', 'PostHog')
   await remove.waitFor()
   await wire('production', 'PostHog')
@@ -94,7 +94,7 @@ test('variables: paste, reveal, copy, change, bring back, delete and restore', a
   await edit.click()
   await p.getByRole('button', { name: 'Create a random value' }).click()
   await p.getByRole('button', { name: 'Save', exact: true }).click()
-  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' })
   await edit.click()
   await p.getByRole('button', { name: 'Earlier versions' }).click()
   await p.getByRole('button', { name: 'Restore' }).first().click()
@@ -195,7 +195,7 @@ test('what the host has and this vault does not is shown until it is marked as f
   await p.getByLabel(/^Find a key/).fill('store upload')
   await p.getByText('Only on GitHub Actions (tidewatch), for Tidewatch. Not saved here').waitFor()
   await p.keyboard.press('Escape')
-  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' })
 })
 
 test('search answers a question and opens a service with the keyboard', async () => {
