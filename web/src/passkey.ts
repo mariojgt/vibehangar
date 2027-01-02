@@ -87,11 +87,3 @@ export async function makePasskey(vault: Vault, password: string, name: string, 
   passkeyHere.set(waiting)
   waiting = null
 }
-
-/** A name to recognise the device by, such as "Chrome on Mac". */
-export function deviceName(): string {
-  const ua = navigator.userAgent
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
-  const on = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
-  return on ? `${browser} on ${on}` : browser
-}
