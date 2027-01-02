@@ -106,8 +106,8 @@ class Ledger {
     m.items.set(item, (m.items.get(item) ?? 0) + amount)
     if (project) m.projects.set(project, (m.projects.get(project) ?? 0) + amount)
   }
-  /** Keeps older months that were read before. */
-  result(before: LiveCost[] = []): LiveCost[] {
+  /** Keeps older months that were read before. `from` is the first day that was asked for: a full month without a charge since then cost nothing. */
+  result(before: LiveCost[] = [], from?: string, now = 0): LiveCost[] {
     const cents = (n: number) => Math.round(n * 100) / 100
     const mine = [...this.months].map(([month, m]): LiveCost => {
       const items = [...m.items].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount)
@@ -120,7 +120,11 @@ class Ledger {
       }
     })
     const have = new Set(mine.map((m) => m.month))
-    return [...before.filter((m) => !have.has(m.month)), ...mine].sort((a, b) => a.month.localeCompare(b.month)).slice(-24)
+    const all = [...before.filter((m) => !have.has(m.month)), ...mine].sort((a, b) => a.month.localeCompare(b.month))
+    const known = new Set(all.map((m) => m.month))
+    if (from && all.length)
+      for (let back = 1, month; (month = monthStart(now, back).slice(0, 7)) >= from.slice(0, 7) && month > all[0]!.month; back++) if (!known.has(month)) all.push({ month, currency: this.currency, total: 0, items: [], projects: [] })
+    return all.sort((a, b) => a.month.localeCompare(b.month)).slice(-24)
   }
 }
 
@@ -263,6 +267,12 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
   const plans = [...new Set(chosen.flatMap((t) => (t.billing?.plan ? [t.billing.plan] : [])))]
   if (plans.length) out.plan = plans.map((p) => p[0]!.toUpperCase() + p.slice(1)).join(', ')
   const ledger = new Ledger('USD')
+  // The first time reads half a year. Later it is enough to start with the last month that is saved, which may have been running then.
+  const last = c.before?.costs.at(-1)
+  const [recent, oldest] = [monthStart(c.now, 1), monthStart(c.now, 11)]
+  const since = `${last?.month}-01`
+  const from = !last ? monthStart(c.now, 5) : since < oldest ? oldest : since < recent ? since : recent
+  let later = false
 
   for (const team of chosen.length ? chosen.map((t) => t.id) : [undefined]) {
     const slug = chosen.find((t) => t.id === team)?.slug
@@ -300,18 +310,22 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
     const names = await optional(out, 'Domains could not be read.', () => get<{ domains: { name: string; expiresAt?: number | null; renew?: boolean; boughtAt?: number | null }[] }>('/v5/domains?limit=100', team))
     for (const x of names?.domains ?? []) out.domains.push({ name: x.name, expiresOn: x.expiresAt ? day(x.expiresAt) : undefined, autoRenew: x.renew, registrar: x.boughtAt ? 'Vercel' : undefined })
 
-    // The first time reads half a year. Later refreshes only need the two months that can still change.
-    const from = monthStart(c.now, c.before?.costs.length ? 1 : 5)
     await optional(out, 'Costs could not be read. Vercel only shares them for paid teams, with a token that may see billing.', async () => {
-      const res = await call(c, `https://api.vercel.com/v1/billing/charges?from=${from}T00:00:00.000Z&to=${new Date(c.now).toISOString()}${team ? `&teamId=${encodeURIComponent(team)}` : ''}`, { headers })
-      for (const line of (await res.text()).split('\n')) {
-        if (!line.trim()) continue
-        const x = JSON.parse(line) as { BilledCost: number; ChargePeriodStart: string; ServiceName?: string; ChargeDescription?: string; Tags?: { ProjectId?: string } }
-        ledger.add(x.ChargePeriodStart.slice(0, 7), x.ServiceName ?? x.ChargeDescription ?? 'Other', x.BilledCost, x.Tags?.ProjectId)
+      try {
+        const res = await call(c, `https://api.vercel.com/v1/billing/charges?from=${from}T00:00:00.000Z&to=${new Date(c.now).toISOString()}${team ? `&teamId=${encodeURIComponent(team)}` : ''}`, { headers })
+        for (const line of (await res.text()).split('\n')) {
+          if (!line.trim()) continue
+          const x = JSON.parse(line) as { BilledCost: number; ChargePeriodStart: string; ServiceName?: string; ChargeDescription?: string; Tags?: { ProjectId?: string } }
+          ledger.add(x.ChargePeriodStart.slice(0, 7), x.ServiceName ?? x.ChargeDescription ?? 'Other', x.BilledCost, x.Tags?.ProjectId)
+        }
+      } catch (e) {
+        // Not allowed stays that way. Anything else is over soon, and a sum without this team would be wrong.
+        if (!(e instanceof Refused && [400, 402, 403, 404].includes(e.status))) later = true
+        throw e
       }
     })
   }
-  out.costs = ledger.result(c.before?.costs)
+  out.costs = later ? (c.before?.costs ?? []) : ledger.result(c.before?.costs, from, c.now)
   return out
 }
 
@@ -421,7 +435,8 @@ async function aws(c: Ctx, secret: string): Promise<LiveResult> {
   const out = empty(c.scope || 'AWS account')
   const ledger = new Ledger('USD')
   const url = 'https://ce.us-east-1.amazonaws.com/'
-  const body = JSON.stringify({ TimePeriod: { Start: monthStart(c.now, 11), End: day(c.now) }, Granularity: 'MONTHLY', Metrics: ['UnblendedCost'], GroupBy: [{ Type: 'DIMENSION', Key: 'SERVICE' }] })
+  const start = monthStart(c.now, 11)
+  const body = JSON.stringify({ TimePeriod: { Start: start, End: day(c.now) }, Granularity: 'MONTHLY', Metrics: ['UnblendedCost'], GroupBy: [{ Type: 'DIMENSION', Key: 'SERVICE' }] })
   const headers = await signAws({ method: 'POST', url, body, headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSInsightsIndexService.GetCostAndUsage' } }, keys, 'us-east-1', 'ce', c.now)
   let r: { NextPageToken?: string; ResultsByTime: { TimePeriod: { Start: string }; Groups: { Keys: string[]; Metrics: { UnblendedCost: { Amount: string } } }[] }[] }
   try {
@@ -432,7 +447,7 @@ async function aws(c: Ctx, secret: string): Promise<LiveResult> {
   }
   for (const m of r.ResultsByTime) for (const g of m.Groups) ledger.add(m.TimePeriod.Start.slice(0, 7), (g.Keys[0] ?? 'Other').replace(/^(Amazon|AWS) /, ''), Number(g.Metrics.UnblendedCost.Amount))
   if (r.NextPageToken) out.notes.push('AWS had more services than fit in one answer, so the smallest ones are missing.')
-  out.costs = ledger.result(c.before?.costs)
+  out.costs = ledger.result(c.before?.costs, start, c.now)
   return out
 }
 

@@ -86,7 +86,7 @@ function Hero({ d }: { d: Data }) {
         <p className="text-[1.05rem] text-ink2">You spend each month</p>
         <p className="mt-1 font-display text-[clamp(3.2rem,5.4vw,4.9rem)] leading-none font-semibold tracking-[-0.045em]">{money(cents(r.monthly), r.currency)}</p>
         <p className="mt-4 max-w-[34ch] text-ink2">{money(cents(r.yearly), r.currency)} a year across {plural(d.apps.filter((a) => a.status !== 'archived').length, 'app')}, {plural(d.services.length, 'service')} and {plural(d.domains.length, 'domain')}.</p>
-        <div className="mt-2"><MissingRates r={r} /></div>
+        <div className="mt-2"><MissingRates list={r.missingRates} /></div>
         <div className="mt-4"><Button onClick={() => go('map')}>Open the full map</Button></div>
       </div>
       <Canvas bare graph={graph} appColors={colors} height="h-[380px] lg:h-[450px]" onOpen={(n) => (n.type === 'app' ? go(`apps/${d.apps.find((a) => a.id === n.id)?.slug}`) : edit(n.id))} />

@@ -433,6 +433,8 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   const [serviceId, setServiceId] = useState(cur?.serviceId ?? '')
   const [note, setNote] = useState(cur?.note ?? '')
   const [end, setEnd] = useState(cur?.expiresOn ?? '')
+  /** The end date belongs to the old value. */
+  const change = (s: string | null) => (setValue(s), end === cur?.expiresOn && setEnd(''))
   const [error, setError] = useState<string | null>(null)
   const [opened, setOpened] = useState<string | undefined>(cur?.hasSecret ? undefined : '')
   const [accept, setAccept] = useState<string[]>([])
@@ -483,11 +485,11 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
       <div className="space-y-4">
         <Field label="Name"><Input value={key} onChange={(e) => setKey(e.target.value.trim())} autoFocus={!cur} className="font-mono text-[0.9rem]" placeholder="STRIPE_SECRET_KEY" /></Field>
         <Field label="Value">
-          <Textarea value={value ?? ''} onChange={(e) => (setValue(opened === undefined && !e.target.value ? null : e.target.value), end === cur?.expiresOn && setEnd(''))} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
+          <Textarea value={value ?? ''} onChange={(e) => change(opened === undefined && !e.target.value ? null : e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
         </Field>
         <div className="-mt-2 flex flex-wrap gap-1">
         {cur?.hasSecret && (value === null || looking) && <Button small look="quiet" icon={looking ? EyeOff : Eye} onClick={looking ? hide : show}>{looking ? 'Hide value' : 'Show value'}</Button>}
-        <Button small look="quiet" icon={WandSparkles} onClick={() => setValue(Array.from(crypto.getRandomValues(new Uint8Array(40)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join(''))}>Create a random value</Button>
+        <Button small look="quiet" icon={WandSparkles} onClick={() => change(Array.from(crypto.getRandomValues(new Uint8Array(40)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join(''))}>Create a random value</Button>
         </div>
         <Field label="Belongs to" hint={guess ? `Will be linked to ${guess.name}.` : undefined}><Select value={serviceId} onChange={(e) => setServiceId(e.target.value)}><option value="">{guess ? `${guess.name} (from the name)` : 'No service'}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Restricted key, read only" /></Field>

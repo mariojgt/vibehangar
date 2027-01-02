@@ -8,10 +8,11 @@ import { Button, cx, Tag, Toggle } from './ui.tsx'
 const cents = (n: number) => Math.round(n * 100) / 100
 export const monthName = (m: string, month: 'short' | 'long' = 'long') => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en', { month, timeZone: 'UTC' })
 
-/** Last month's charges of all connected accounts, in the main currency. */
-export function lastMonthTotal(d: Data): { total: number; accounts: number; month?: string } {
-  const list = actuals(d).flatMap((a) => (a.last ? [a.last] : []))
-  return { total: list.reduce((n, m) => n + (convert(m.total, m.currency, d.settings) ?? 0), 0), accounts: list.length, month: list[0]?.month }
+/** Last month's charges of the connected accounts, in the main currency. Those without an exchange rate are named instead. */
+export function lastMonthTotal(d: Data): { total: number; accounts: number; month?: string; missing: string[] } {
+  const all = actuals(d).flatMap((a) => (a.last ? [{ ...a.last, here: convert(a.last.total, a.last.currency, d.settings) }] : []))
+  const list = all.filter((m) => m.here !== null)
+  return { total: list.reduce((n, m) => n + m.here!, 0), accounts: list.length, month: list[0]?.month, missing: [...new Set(all.filter((m) => m.here === null && m.total).map((m) => m.currency))] }
 }
 
 /** One measure, one hue. The running month is lighter, because it is not complete. */

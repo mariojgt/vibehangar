@@ -201,7 +201,8 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   for (const dom of d.domains) {
     const days = daysUntil(dom.expiresOn, now)
     if (days === null || days > 45) continue
-    if (days < 0) out.push({ level: 'critical', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
+    if (days < 0 && dom.autoRenew) out.push({ level: 'warning', title: `Check that ${dom.name} was renewed`, detail: `The saved date was ${dom.expiresOn}, and it renews by itself. "Look up the date" finds the new one.`, recordId: dom.id, appId: dom.appIds[0] })
+    else if (days < 0) out.push({ level: 'critical', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
     else if (!dom.autoRenew)
       out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
   }
@@ -348,9 +349,12 @@ export interface Renewal {
 }
 export function renewals(d: Data, within = 90, now = Date.now()): Renewal[] {
   const out: Renewal[] = []
-  for (const s of d.services) {
-    const days = daysUntil(s.renewsOn, now)
-    if (days !== null && days >= 0 && days <= within) out.push({ id: s.id, name: s.name, kind: 'service', date: s.renewsOn!, days, cost: s.cost })
+  // The next date of each service. A monthly or yearly one repeats after the date that was typed in.
+  const seen = new Set<string>()
+  for (const e of datesBetween(d, dayOf(now), dayOf(now + within * 86400000))) {
+    if (e.type !== 'payment' || seen.has(e.id!)) continue
+    seen.add(e.id!)
+    out.push({ id: e.id!, name: e.title, kind: 'service', date: e.date, days: daysUntil(e.date, now)!, cost: e.cost })
   }
   for (const x of d.domains) {
     const days = daysUntil(x.expiresOn, now)
@@ -366,16 +370,16 @@ export interface MonthPlan {
   renewals: { id: string; name: string; amount: number }[]
   total: number
 }
-/** What the next 12 months will charge: yearly prices land in the month they renew. */
+/** What the next 12 months will charge: yearly prices land in the month they renew, unless they are paid for longer. */
 export function yearAhead(d: Data, now = Date.now()): { months: MonthPlan[]; undated: string[] } {
-  const start = new Date(now)
-  const key = (i: number) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7)
+  const start = monthIndex(dayOf(now))
+  const key = (i: number) => isoDay(Math.floor((start + i) / 12), (start + i) % 12, 1).slice(0, 7)
   const { lines } = costReport(d)
   const recurring = lines.reduce((n, l) => n + (l.cost.interval === 'month' || l.cost.interval === 'usage' ? (l.monthly ?? 0) : 0), 0)
   const months: MonthPlan[] = Array.from({ length: 12 }, (_, i) => ({ month: key(i), recurring, renewals: [], total: recurring }))
   const undated: string[] = []
   for (const l of lines) {
-    if (l.cost.interval !== 'year' || l.monthly === null) continue
+    if (l.cost.interval !== 'year' || l.monthly === null || (l.renewsOn && l.renewsOn.slice(0, 7) > key(11))) continue
     const m = months.find((x) => x.month.slice(5) === l.renewsOn?.slice(5, 7))
     if (!m) {
       undated.push(l.name)

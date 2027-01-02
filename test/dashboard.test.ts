@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AuditCount, AuditEntry } from '../shared/api.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { toData, type Rec } from '../shared/model.ts'
-import { checklist, datesBetween, moneyFlow } from '../shared/report.ts'
+import { checklist, datesBetween, moneyFlow, renewals } from '../shared/report.ts'
 import { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
 
@@ -27,6 +27,11 @@ test('dates repeat as often as they are billed, and short months are handled', (
   assert.deepEqual(list.map((e) => `${e.date} ${e.type} ${e.title}`), ['2027-02-01 task Ship', '2027-02-10 payment yearly', '2027-02-12 payment once', '2027-02-20 access Claude', '2027-02-28 domain a.dev', '2027-02-28 payment monthly'])
   assert.equal(list.find((e) => e.type === 'domain')!.urgent, true)
   assert.deepEqual(datesBetween(d, '2027-12-15', '2028-01-31').map((e) => e.date), ['2027-12-31', '2028-01-31'])
+})
+
+test('a service whose date has passed renews again', () => {
+  const d = toData([service('monthly', { cost: usd(5), renewsOn: '2026-01-31' }), service('yearly', { cost: usd(99, 'year'), renewsOn: '2025-02-10' }), service('once', { cost: usd(25, 'once'), renewsOn: '2026-02-12' })])
+  assert.deepEqual(renewals(d, 90, Date.parse('2027-02-01T12:00:00')).map((r) => [r.name, r.date, r.days]), [['yearly', '2027-02-10', 9], ['monthly', '2027-02-28', 27]])
 })
 
 test('the money flow adds up on both sides', () => {

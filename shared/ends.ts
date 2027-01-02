@@ -3,10 +3,12 @@
  * Everything here may come from somebody else, so nothing is trusted: whatever does not fit gives no date.
  */
 
+/** In the time of this computer. What ends at midnight worked until the day before. */
 const dayOf = (ms: number): string | undefined => {
   // Certificates without an end are dated to the year 9999.
   if (!Number.isFinite(ms) || ms < Date.UTC(2000, 0) || ms >= Date.UTC(2200, 0)) return undefined
-  return new Date(ms).toISOString().slice(0, 10)
+  const d = new Date(ms - 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 const fromBase64 = (s: string): Uint8Array | undefined => {
   try {
@@ -51,10 +53,10 @@ function certificateEnd(b: Uint8Array): string | undefined {
   const end = start && item(b, start.to, dates!.to)
   if (!end) return undefined
   const text = String.fromCharCode(...b.subarray(end.from, Math.min(end.to, end.from + 20)))
-  const m = end.tag === 0x17 ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(text) : end.tag === 0x18 ? /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/.exec(text) : null
+  const m = end.tag === 0x17 ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?/.exec(text) : end.tag === 0x18 ? /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?/.exec(text) : null
   if (!m) return undefined
   const year = Number(m[1]) + (end.tag === 0x17 ? (Number(m[1]) < 50 ? 2000 : 1900) : 0)
-  return dayOf(Date.UTC(year, Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])))
+  return dayOf(Date.UTC(year, Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0)))
 }
 
 const CERT = /-----BEGIN (?:TRUSTED |X509 )?CERTIFICATE-----([\sA-Za-z0-9+/=]{100,20000})-----END/

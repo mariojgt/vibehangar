@@ -60,7 +60,7 @@ export const liveAlerts = (d: Data): (LiveAlert & { row: LiveRow })[] => withRow
 export interface AppLive {
   rows: LiveRow[]
   state: 'failed' | 'running' | 'ok' | 'unknown'
-  /** The latest production release and the latest build of the main branch. */
+  /** The release and the build of the main branch that matter most: one that failed, or else the latest. */
   deploy?: LiveRow
   check?: LiveRow
   pulls: number
@@ -71,7 +71,11 @@ export interface AppLive {
 }
 export function appLive(d: Data, appId: string): AppLive {
   const mine = liveRows(d).filter((r) => r.app?.id === appId)
-  const latest = (f: 'deploy' | 'check') => mine.filter((r) => r[f]).sort((a, b) => b[f]!.at - a[f]!.at)[0]
+  // An app can be several projects, and a newer success of one does not repair the other. One that nobody touched for months does not count.
+  const latest = (f: 'deploy' | 'check') => {
+    const all = mine.filter((r) => r[f]).sort((a, b) => b[f]!.at - a[f]!.at)
+    return all.find((r) => r[f]!.state === 'failed' && all[0]![f]!.at - r[f]!.at < 60 * 24 * HOUR) ?? all[0]
+  }
   const sum = (f: (r: LiveRow) => number | undefined) => mine.reduce((n, r) => n + (f(r) ?? 0), 0)
   const deploy = latest('deploy')
   const check = latest('check')
@@ -250,6 +254,9 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
     if (!(e instanceof ApiError && e.status === 409)) throw e
     await vault.sync()
   }
+  // A domain that was renewed there has a later date. Somebody may be changing it right now, and then it waits for the next time.
+  const renewed = foundDomains(vault.data).filter((x) => x.saved?.expiresOn && live.domains.some((y) => y.name === x.name))
+  if (renewed.length) await saveDomains(vault, renewed).catch((e: unknown) => void (e instanceof ApiError && e.status === 409 ? vault.sync() : Promise.reject(e)))
   return live
 }
 
@@ -316,6 +323,7 @@ export async function importProjects(vault: Vault, newId: () => string, list: Li
   const d = vault.data
   const pending = new Map<string, Put>()
   const made = new Map<string, App & { id: string }>()
+  const withRepo = new Set<string>()
   const slugs = new Set<string>()
   const choose = (row: LiveRow, appId: string) => {
     const c = (pending.get(row.connection.id)?.put as Connection | undefined) ?? row.connection
@@ -323,17 +331,22 @@ export async function importProjects(vault: Vault, newId: () => string, list: Li
   }
   // Hosting first: it knows the address. The repository then joins the same app.
   for (const row of list.toSorted((a, b) => Number(isHost(b.provider)) - Number(isHost(a.provider)))) {
-    const keys = [repoKey(row.repo), slugify(row.name, '')].filter((k): k is string => !!k)
-    let app = row.app ?? keys.map((k) => made.get(k)).find((x) => x)
+    const repo = repoKey(row.repo)
+    const name = `name:${slugify(row.name, '')}`
+    const same = made.get(name)
+    // Two with the same name are one app, unless each has a repository of its own.
+    let app = row.app ?? (repo ? made.get(repo) : undefined) ?? (same && !(repo && withRepo.has(same.id)) ? same : undefined)
     if (!app) {
       let slug = uniqueSlug(d, row.name)
       for (let n = 2; slugs.has(slug); n++) slug = `${uniqueSlug(d, row.name)}-${n}`
       slugs.add(slug)
-      app = { id: newId(), kind: 'app', name: title(row.name), slug, status: row.deploy?.state === 'ok' ? 'live' : 'building', description: row.description, stack: row.stack ? [row.stack] : [], repos: row.repo ? [{ url: row.repo }] : [] }
+      app = { id: newId(), kind: 'app', name: same && repo ? `${title(row.name)} (${repo.split('/').at(-2)})` : title(row.name), slug, status: row.deploy?.state === 'ok' ? 'live' : 'building', description: row.description, stack: row.stack ? [row.stack] : [], repos: row.repo ? [{ url: row.repo }] : [] }
       const { id, ...put } = app
       pending.set(id, { id, put })
     }
-    for (const k of keys) made.set(k, app)
+    if (repo) made.set(repo, app)
+    if (!same) made.set(name, app)
+    if (repo || app.repos?.length) withRepo.add(app.id)
     choose(row, app.id)
     fillIn(d, row, app, newId, pending)
   }
@@ -342,7 +355,7 @@ export async function importProjects(vault: Vault, newId: () => string, list: Li
 }
 
 export interface FoundDomain { name: string; expiresOn?: string; autoRenew?: boolean; registrar?: string; provider: LinkProvider; appId?: string; saved?: Rec<Domain> }
-/** Domains at a provider that are not saved here yet, or whose expiry date is missing. */
+/** Domains at a provider that are not saved here yet, or that it knows a later date for. */
 export function foundDomains(d: Data): FoundDomain[] {
   const out = new Map<string, FoundDomain>()
   for (const l of d.live) {
@@ -351,13 +364,13 @@ export function foundDomains(d: Data): FoundDomain[] {
     const app = (name: string) => liveRows(d).find((r) => r.connection.id === c.id && r.domains?.some((x) => x === name || x.endsWith(`.${name}`)))?.app?.id
     for (const x of l.domains) {
       const saved = d.domains.find((y) => y.name === x.name)
-      if (!saved || (x.expiresOn && !saved.expiresOn)) out.set(x.name, { ...x, provider: c.provider, appId: app(x.name), saved })
+      if (!saved || (x.expiresOn && x.expiresOn > (saved.expiresOn ?? ''))) out.set(x.name, { ...x, provider: c.provider, appId: app(x.name), saved })
     }
   }
   return [...out.values()]
 }
 export async function saveDomains(vault: Vault, list: FoundDomain[]): Promise<void> {
   await vault.commit(list.map((x): Change => x.saved
-    ? { id: x.saved.id, put: { ...x.saved, expiresOn: x.saved.expiresOn ?? x.expiresOn, autoRenew: x.autoRenew ?? x.saved.autoRenew, registrar: x.saved.registrar ?? x.registrar } }
+    ? { id: x.saved.id, put: { ...x.saved, expiresOn: x.expiresOn ?? x.saved.expiresOn, autoRenew: x.autoRenew ?? x.saved.autoRenew, registrar: x.saved.registrar ?? x.registrar } }
     : { put: { kind: 'domain', name: x.name, appIds: x.appId ? [x.appId] : [], expiresOn: x.expiresOn, autoRenew: x.autoRenew, registrar: x.registrar, dnsProvider: CONNECTOR_NAME[x.provider], cost: null } }))
 }

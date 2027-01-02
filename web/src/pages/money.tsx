@@ -1,7 +1,7 @@
 import { TriangleAlert } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { CATEGORY_LABEL, type Category, type Data } from '../../../shared/model.ts'
-import { costReport, money, yearAhead, type CostReport } from '../../../shared/report.ts'
+import { costReport, money, yearAhead } from '../../../shared/report.ts'
 import { Charged, lastMonthTotal, monthName as longMonth } from '../actual.tsx'
 import { edit } from '../editor.tsx'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
@@ -69,8 +69,8 @@ export function YearChart({ d }: { d: Data }) {
   )
 }
 
-export const MissingRates = ({ r }: { r: CostReport }) => r.missingRates.length > 0 && (
-  <p className="flex flex-wrap items-center gap-x-2 text-warn"><TriangleAlert size={16} />Costs in {r.missingRates.join(', ')} are not in the total because no exchange rate is set.<a href="#/settings" className="underline underline-offset-3">Set rates</a></p>
+export const MissingRates = ({ list }: { list: string[] }) => list.length > 0 && (
+  <p className="flex flex-wrap items-center gap-x-2 text-warn"><TriangleAlert size={16} />Costs in {list.join(', ')} are not in the total because no exchange rate is set.<a href="#/settings" className="underline underline-offset-3">Set rates</a></p>
 )
 
 const RowIcon = ({ d, app }: { d: Data; app: string | null }) => {
@@ -106,7 +106,7 @@ export function CostsPage() {
             <Card title="The next 12 months"><YearChart d={d} /></Card>
             <Card title="Monthly cost" action={<Segmented label="Split by" value={by} onChange={setBy} options={[{ value: 'app', label: 'App' }, { value: 'category', label: 'Type' }, { value: 'service', label: 'Service' }]} />}><div className="pt-2"><Bars currency={r.currency} rows={rows.filter((x) => x.value > 0).slice(0, 12)} /></div></Card>
           </div>
-          <MissingRates r={r} />
+          <MissingRates list={[...new Set([...r.missingRates, ...charged.missing])]} />
           {d.live.some((l) => l.costs.length) ? <Charged d={d} /> : !d.connections.length && <ConnectPrompt />}
           <Card flush className="relative overflow-x-auto">
             <table className="w-full text-left">
