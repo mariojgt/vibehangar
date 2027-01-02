@@ -54,6 +54,7 @@ export async function addDemoData(vault: Vault): Promise<void> {
     tools: [tool('php', 'PHP', '^8.4', 'composer.json'), tool('composer', 'Composer', undefined, 'composer.json'), tool('node', 'Node.js')], local: [{ name: 'MySQL', from: 'DB_CONNECTION' }],
     keys: uses({ APP_KEY: '.env.example', DB_PASSWORD: '.env.example', STRIPE_SECRET: '.env.example', RESEND_API_KEY: '.env.example', ANTHROPIC_API_KEY: 'app/Services/Reader.php', VAT_CHECK_TOKEN: 'app/Services/Vat.php' }),
     commands: [{ name: 'Install', run: 'composer install && npm install' }, { name: 'Database', run: 'php artisan migrate' }, { name: 'Start', run: 'composer run dev' }],
+    leaks: [{ where: 'history', file: '.env', what: ['STRIPE_SECRET'] }, { where: 'code', file: 'app/Services/Vat.php', line: 14, what: ['VAT_CHECK_TOKEN'] }],
   }) })
   addApp(ids.recipe, { name: 'Panela', status: 'building', description: 'Recipe box that scales ingredients', stack: ['Expo', 'React Native'], color: '#a86400', repos: [{ url: 'https://github.com/example/panela' }], localPath: '/Users/ana/code/panela', copies: [on('/Users/ana/code/panela', 0)], phones: { android: { id: 'com.example.panela', version: '0.9.2', build: '41' }, ios: { id: 'com.example.panela', version: '0.9.2', build: '41', appleId: '1234567890' } }, needs: read({
     tools: [tool('node', 'Node.js', '22', '.nvmrc'), tool('eas', 'EAS CLI', undefined, 'eas.json'), tool('xcode', 'Xcode', undefined, 'app.json'), tool('android', 'Android SDK', undefined, 'app.json')],

@@ -1,7 +1,8 @@
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
+import { LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
 import { actuals, appLive, usageShares } from './live.ts'
-import type { App, Cost, Data, Domain, Rec, Secret, Service } from './model.ts'
+import type { App, Cost, Data, Domain, Leak, Rec, Secret, Service } from './model.ts'
 import { appNeeds } from './needs.ts'
 import { looksSensitive } from './providers.ts'
 
@@ -183,6 +184,13 @@ const list = (items: string[], max = 4) =>
   items.length > max ? `${items.slice(0, max).join(', ')} and ${items.length - max} more` : items.join(', ')
 
 /** Things worth a human's attention. Works on metadata only, so read-only tokens can run it too. */
+const LEAK_ISSUE: Record<Leak['where'], (keys: number, leaks: Leak[]) => string> = {
+  repo: (n) => `${n === 1 ? 'a key is' : `${n} keys are`} in the Git repository`,
+  history: (n) => `${n === 1 ? 'a key that is still in use is' : `${n} keys that are still in use are`} in the history of the repository`,
+  code: (n) => `${n === 1 ? 'a key is' : `${n} keys are`} written out in the code`,
+  browser: (n) => `${n === 1 ? 'a secret key is' : `${n} secret keys are`} sent to every visitor`,
+  next: (_, leaks) => `Git would add ${leaks.length === 1 ? leaks[0]!.file : `${leaks.length} files with keys`} to the next commit`,
+}
 export function findIssues(d: Data, now = Date.now()): Issue[] {
   const out: Issue[] = []
   const app = new Map(d.apps.map((a) => [a.id, a]))
@@ -259,6 +267,16 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   const loose = d.secrets.filter((s) => s.note && holdsValue(s.note))
   const where = loose[0] && app.get(loose[0].appId)
   if (loose.length) out.push({ level: 'critical', title: `${loose.length === 1 ? 'A note holds' : `${loose.length} notes hold`} what looks like a key`, detail: `Every AI token can read notes. Remove it from the note of ${list(loose.map((s) => s.key))}.`, ...(where && { appId: where.id, link: `apps/${where.slug}/variables` }) })
+
+  for (const a of active) {
+    const leaks = leaksOf(d, a)
+    for (const where of LEAK_ORDER) {
+      const mine = leaks.filter((x) => x.where === where)
+      if (!mine.length) continue
+      const { risk, fix } = LEAK_TEXT[where]
+      out.push({ level: where === 'next' ? 'warning' : 'critical', title: `${a.name}: ${LEAK_ISSUE[where](new Set(mine.flatMap((x) => x.what)).size, mine)}`, detail: `${list(mine.map(sayLeak))}. ${risk} ${fix}`, appId: a.id, link: `apps/${a.slug}/variables` })
+    }
+  }
 
   for (const a of active) {
     const open = a.needs?.ai?.exposed ?? []

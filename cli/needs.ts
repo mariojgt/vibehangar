@@ -125,17 +125,31 @@ function collect(text: string, file: string, uses: Map<string, Use>): void {
     }
 }
 
-function usesIn(dir: string): Map<string, Use> {
+/** Other text in which somebody may have written a key. */
+const TEXT = new Set(['.json', '.yml', '.yaml', '.toml', '.xml', '.plist', '.html', '.htm', '.md', '.mdx', '.txt', '.sh', '.gradle', '.kts', '.properties', '.ini', '.conf', '.cfg', '.tf', '.tfvars', '.ipynb', '.dart', '.swift', '.kt', '.java', '.cs', '.cpp', '.h', '.lua', '.ex', '.exs', '.sql', '.http'])
+const TEXT_NAMES = /^(\.npmrc|\.netrc|\.pypirc|Dockerfile[\w.-]*|Procfile|Makefile)$/
+/** How much of that is read, so that a project with very much data does not take long. */
+const MAX_TEXT = 40_000_000
+
+/** Calls `see` with every text on the way. */
+function usesIn(dir: string, see?: (file: string, text: string) => void): Map<string, Use> {
   const uses = new Map<string, Use>()
   let left = MAX_FILES
+  let more = MAX_TEXT
   const visit = (at: string, depth: number) => {
     for (const e of ls(at)) {
       if (e.isDirectory()) {
-        if (depth && !e.name.startsWith('.') && !SKIP.has(e.name) && !TESTS.test(e.name) && !ownRepo(join(at, e.name))) visit(join(at, e.name), depth - 1)
-      } else if (e.isFile() && CODE.has(extname(e.name)) && !/\.(test|spec|min|d)\.\w+$/.test(e.name) && left-- > 0) {
+        if (depth && (!e.name.startsWith('.') || e.name === '.github') && !SKIP.has(e.name) && !TESTS.test(e.name) && !ownRepo(join(at, e.name))) visit(join(at, e.name), depth - 1)
+      } else if (e.isFile() && !/\.(test|spec|min|d)\.\w+$|lock\.\w+$/.test(e.name)) {
+        const code = CODE.has(extname(e.name))
+        if (!code && !(see && (TEXT.has(extname(e.name)) || TEXT_NAMES.test(e.name)))) continue
+        if (code && left-- <= 0) continue
         const path = join(at, e.name)
-        if (statSync(path).size > 400_000) continue
+        const { size } = statSync(path)
+        if (size > 400_000 || (!code && (more -= size) < 0)) continue
         const text = read(path)
+        if (text) see?.(relative(dir, path).split(sep).join('/'), text)
+        if (!code) continue
         // Lines that are only a comment often show example names.
         if (text && /env/i.test(text)) collect(text.replace(/^[ \t]*(\/\/|\*|\/\*).*$/gm, ''), relative(dir, path).split(sep).join('/'), uses)
       }
@@ -221,7 +235,7 @@ function findPhones(dir: string, paths: string[]): Phones {
 }
 
 /** `seen` maps the file names a scan came across to the shallowest place each was found. */
-export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: string[]; example: Map<string, string>; pairs: EnvPair[]; files: Needs['files'] }): Needs {
+export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: string[]; example: Map<string, string>; pairs: EnvPair[]; files: Needs['files']; see?: (file: string, text: string) => void }): Needs {
   const { seen } = o
   const text = (name: string) => (seen.has(name) ? read(join(dir, seen.get(name)!)) : undefined)
   const pkgAt = seen.get('package.json')
@@ -256,7 +270,7 @@ export function findNeeds(dir: string, o: { seen: Map<string, string>; paths: st
 
   const laravel = !!texts(composer.require)['laravel/framework']
   const set = new Set(o.pairs.map((p) => p.key))
-  const uses = usesIn(dir)
+  const uses = usesIn(dir, o.see)
   const keys = new Map<string, Needs['keys'][number]>()
   const optional = new Set<string>()
   for (const [key, sample] of o.example) {

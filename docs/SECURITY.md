@@ -68,6 +68,19 @@ A token for daily backups can download the encrypted backup and nothing else. It
 - `connect` writes the path of the program into the settings of your AI tools. The token stays in `~/.vibehangar/config.json`.
 - The log names the AI tool that made a change. The tool says its own name, so the name of the token is always shown next to it.
 
+## Keys that got out
+
+`vibehangar scan` and the AI tool `scan_project` also look for keys of a project in places where other people may see them:
+
+- in files that are in its Git repository, or that Git would add with the next commit
+- in older versions of its `.env` files and signing keys that Git still has. This counts only while the key is in use: the scan compares the old values with the ones in your `.env` files now
+- written out in the code, in settings and in documents: every key from your `.env` files, and about thirty well-known kinds of keys by what they look like
+- in variables whose name makes a build copy them into the page or the app, such as `NEXT_PUBLIC_OPENAI_API_KEY` or `VITE_STRIPE_SECRET_KEY`
+
+The comparison happens on your computer, in the program you started. What is saved are names and places, such as `STRIPE_SECRET_KEY in src/pay.ts:12`, never a key, and that is encrypted like everything else. Keys that are made to be public, such as a Stripe publishable key, do not count.
+
+It does not find everything. Files larger than 400 KB, tests and packages are not read, a key that was written in the code and is gone from there is not looked for in the history, and a key of an unknown kind is only found when it is in a `.env` file of the project.
+
 ## Several vaults on one server
 
 The live version on Cloudflare has accounts. The server then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).

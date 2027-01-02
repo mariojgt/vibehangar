@@ -16,6 +16,7 @@ import { History } from '../history.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
+import { AppLeaks } from '../leaks.tsx'
 import { act, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
@@ -288,7 +289,7 @@ function VariablesTab({ app, d }: TabProps) {
   useEffect(() => setShown(new Map()), [env?.id, d])
 
   if (!env)
-    return <Card><Empty title="Add an environment first" action={<><Button look="primary" icon={Plus} onClick={() => create('environment', { appId: app.id, name: 'production', type: 'production' })}>Add production</Button><Button onClick={() => create('environment', { appId: app.id, name: 'local', type: 'local', envFile: '.env' })}>Add local</Button></>}>Variables belong to an environment, such as local or production.</Empty></Card>
+    return <div className="space-y-4"><AppLeaks app={app} d={d} /><Card><Empty title="Add an environment first" action={<><Button look="primary" icon={Plus} onClick={() => create('environment', { appId: app.id, name: 'production', type: 'production' })}>Add production</Button><Button onClick={() => create('environment', { appId: app.id, name: 'local', type: 'local', envFile: '.env' })}>Add local</Button></>}>Variables belong to an environment, such as local or production.</Empty></Card></div>
 
   const reveal = async (list: Rec<Secret>[]) => {
     try {
@@ -304,6 +305,7 @@ function VariablesTab({ app, d }: TabProps) {
 
   return (
     <div className="space-y-4">
+      <AppLeaks app={app} d={d} />
       <div className="flex flex-wrap items-center gap-2">
         {!compare && <Segmented label="Environment" value={env.id} onChange={setEnvId} options={envs.map((e) => ({ value: e.id, label: e.name, count: variables(d, e.id).length }))} />}
         {envs.length > 1 && <Button look="quiet" small icon={Columns3} onClick={() => setCompare(!compare)}>{compare ? 'Back to one environment' : 'Compare environments'}</Button>}

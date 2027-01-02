@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { git } from './git.ts'
 
 export const expand = (p: string): string => {
   const full = p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p
@@ -35,17 +35,8 @@ export function real(path: string): string {
 function wouldBeCommitted(path: string): boolean {
   let dir = dirname(path)
   while (!existsSync(dir)) dir = dirname(dir)
-  const git = (...args: string[]) => {
-    try {
-      // A folder from somebody else may bring its own git settings. They could start a program to watch files, or to fetch what is missing.
-      execFileSync('git', ['-C', dir, '-c', 'core.fsmonitor=false', ...args], { stdio: 'ignore', env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_OPTIONAL_LOCKS: '0' } })
-      return true
-    } catch {
-      return false
-    }
-  }
-  if (!git('rev-parse', '--is-inside-work-tree')) return false
-  return git('ls-files', '--error-unmatch', '--', path) || !git('check-ignore', '-q', '--', path)
+  if (!git(dir, ['rev-parse', '--is-inside-work-tree']).ok) return false
+  return git(dir, ['ls-files', '--error-unmatch', '--', path]).ok || !git(dir, ['check-ignore', '-q', '--', path]).ok
 }
 
 /** The place inside an app's folder that is saved in the vault. Any tool that can write could have saved it, so it must not lead out. */

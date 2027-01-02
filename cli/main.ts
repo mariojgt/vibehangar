@@ -22,6 +22,7 @@ import { syncAccounts } from './sync.ts'
 import { checkApp, findProjects, importScan, scanProject, type Scan } from './scan.ts'
 import { findComputer, importComputer } from './ai.ts'
 import { runBackup, setUpBackup } from './backup.ts'
+import { LEAK_TEXT, sayLeak } from '../shared/leaks.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
 import { plural } from '../shared/text.ts'
@@ -282,6 +283,7 @@ async function main(argv: string[]): Promise<void> {
         const ai = s.needs.ai
         if (ai) say(`  AI setup     ${[...ai.servers.map((x) => `${x.name} (MCP)`), ...ai.guides, ...ai.skills.map((x) => `${x.name} (${x.type})`)].join(', ')}`)
         for (const x of ai?.exposed ?? []) say(`  WARNING      ${x.file} has a key written out in it: ${x.what}`)
+        for (const x of s.needs.leaks ?? []) say(`  WARNING      ${LEAK_TEXT[x.where].title}: ${sayLeak(x)}\n               ${LEAK_TEXT[x.where].risk} ${LEAK_TEXT[x.where].fix}`)
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
       return say(`\n${plural(projects.length - failed, 'project')}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
