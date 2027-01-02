@@ -23,8 +23,8 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
 - **Sorts your apps.** Websites, Android and iPhone apps, programs for computers, backends, extensions and games: the code says what each one is, and you can filter by it. Add your own categories, such as Work.
 - **Knows what belongs together.** A website and its backend in two repositories are linked, with one click when a scan sees it.
-- **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
-- **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render, Fly.io or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
+- **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Neon, Render, Railway, Fly.io, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
+- **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render, Railway, Fly.io or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
 - **Adds up costs.** Open any line to see what it is made of: a service into the apps that share it, an app into its services. In several currencies, next to what GitHub, Vercel and AWS really charged, with what you may save.
 - **Shows what AI costs you.** Connect OpenAI, Anthropic, OpenRouter and ElevenLabs to see each month by model and by app.
 - **Shows it all on one dashboard.** First whether everything is all right, with a lamp for releases, security, keys, domains, money and the backup. Then where everything is, what it costs, a live map, a calendar of payments and expiry dates, and what changed.
@@ -131,7 +131,9 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | Netlify | Releases, addresses, plan, names of variables | Netlify does not share them | Netlify has no read-only tokens |
 | Cloudflare * | Workers and Pages with their releases, failed builds, requests, databases, domains, names of variables | Your plans | Read only |
 | Supabase * | Databases, plan, which free ones were paused | | Can be limited to reading |
+| Neon * | Databases, how big they are and when they were last used, plan | | Neon has none that only read |
 | Render * | Services, releases, names of variables, what is suspended | | Can be limited to reading |
+| Railway * | Projects with their services, releases, addresses, names of variables | | Of one workspace. Railway has none that only read |
 | Fly.io * | Apps, releases, machines and regions, addresses, names of secrets | | Read only, for one organization |
 | DigitalOcean | Apps, releases, names of variables, servers, domains | Your invoices | Read only |
 | Google Analytics | People, visits and pages in 28 days, and clicks and places in Google Search from Search Console | | Key file of a service account that may only look |

@@ -630,6 +630,66 @@ test('Render: services, releases and names of variables, page by page', async ()
   assert.equal(seen.length, 5, 'only what belongs to an app is asked about')
 })
 
+test('Railway: projects, releases of each service, addresses and names of variables, without any value', async () => {
+  const list = (items: unknown[], next?: string) => ({ edges: items.map((node) => ({ node })), pageInfo: { hasNextPage: !!next, endCursor: next ?? null } })
+  const project = (id: string, extra = {}) => ({ id, name: id, description: null, updatedAt: '2027-03-01T00:00:00Z', primaryEnvironmentId: null, environments: list([{ id: `${id}-pr`, name: 'pr-4', isEphemeral: true }, { id: `${id}-dev`, name: 'dev', isEphemeral: false }, { id: `${id}-prod`, name: 'production', isEphemeral: false }]), ...extra })
+  const release = (status: string, day: string, message?: unknown, name = 'web') => ({ status, createdAt: `2027-03-0${day}T00:00:00Z`, meta: message === undefined ? null : { commitMessage: message, other: 'not-kept' }, service: { name } })
+  const service = (serviceName: string, extra = {}) => ({ serviceName, source: { repo: null }, domains: { customDomains: [], serviceDomains: [] }, latestDeployment: null, ...extra })
+  const asked: { query: string; variables: Record<string, string | null> }[] = []
+  const answers = (o: { first?: unknown; keys?: unknown } = {}) => (async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://backboard.railway.com/graphql/v2')
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer a-made-up-token')
+    const q = JSON.parse(String(init.body)) as (typeof asked)[number]
+    asked.push(q)
+    assert.ok(q.query.startsWith('query') && !/mutation/.test(q.query), 'it only reads')
+    if (q.query.includes('apiToken')) return Response.json(o.first ?? { data: { apiToken: { workspaces: [{ id: 'w1', name: 'Ana' }, { id: 'w2', name: 'Client' }] } } })
+    if (q.query.includes('plan')) return Response.json(q.variables.workspace === 'w1' ? { data: { workspace: { plan: 'PRO' } } } : { errors: [{ message: 'Not Authorized' }], data: null })
+    if (q.query.includes('projects(')) return Response.json({ data: { projects: q.variables.workspace === 'w2' ? list([]) : q.variables.after ? list([project('blog', { primaryEnvironmentId: 'blog-dev' })]) : list([project('shop', { description: 'A shop' }), project('empty', { environments: list([]) })], 'two') } })
+    if (q.query.includes('variables(')) return Response.json(o.keys ?? { data: { environment: { variables: q.variables.after ? list([{ name: 'MAIL_KEY', isSealed: true }]) : list([{ name: 'RAILWAY_TOKEN', isSealed: false }, { name: 'DATABASE_URL', isSealed: false }], 'more') } } })
+    return Response.json({ data: q.variables.project === 'blog' ? { environment: { serviceInstances: list([service('site', { latestDeployment: release('SUCCESS', '2', 42) })]) }, deployments: list([release('REMOVED', '1', 'Start\n\nmore', 'site')]) } : {
+      environment: { serviceInstances: list([
+        service('web', { source: { repo: 'ana/shop' }, domains: { customDomains: [{ domain: 'Shop.example' }], serviceDomains: [{ domain: 'shop.up.railway.app' }] }, latestDeployment: release('SUCCESS', '9', 'Add a cart') }),
+        service('worker', { source: { repo: 'https://evil.example/x' }, latestDeployment: release('CRASHED', '8', 'Send mails') }), service('Postgres')]) },
+      deployments: list([release('SUCCESS', '9', 'Add a cart'), release('CRASHED', '8', 'Send mails', 'worker'), release('BUILDING', '9')]),
+    } })
+  }) as typeof fetch
+  const r = await readAccount('railway', 'a-made-up-token', { now: NOW, fetch: answers(), mine: (p) => p.name !== 'empty' })
+  assert.deepEqual([r.account, r.plan, r.notes], ['Ana, Client', 'Pro', ['The plan could not be read.']])
+  const [shop, none, blog] = r.projects
+  assert.deepEqual([shop!.repo, shop!.url, shop!.domains, shop!.description], ['https://github.com/ana/shop', 'https://shop.example', ['shop.example', 'shop.up.railway.app'], 'A shop. 3 services: web, worker, Postgres'])
+  assert.deepEqual([shop!.deploy?.state, shop!.deploy?.title], ['failed', 'worker: Send mails'], 'what is broken counts more than what is new')
+  assert.deepEqual(shop!.keys, [{ name: 'DATABASE_URL', at: ['production'] }, { name: 'MAIL_KEY', at: ['production'], hidden: true }])
+  assert.deepEqual([none!.deploy, none!.keys], [undefined, undefined])
+  assert.deepEqual([blog!.deploy?.state, blog!.deploy?.title], ['ok', undefined])
+  assert.deepEqual(r.events.map((e) => [e.state, e.title]).sort(), [['failed', 'worker: Send mails'], ['ok', 'Start'], ['ok', 'web: Add a cart'], ['running', 'web']])
+  assert.ok(asked.some((q) => q.variables.environment === 'shop-prod') && asked.some((q) => q.variables.environment === 'blog-dev') && !asked.some((q) => q.variables.environment === 'shop-dev'))
+  assert.ok(!JSON.stringify(r).includes('not-kept'))
+
+  await assert.rejects(readAccount('railway', 'a-made-up-token', { now: NOW, scope: 'Nobody', fetch: answers() }), /no workspace called "Nobody". It sees Ana, Client/)
+  await assert.rejects(readAccount('railway', 'a-made-up-token', { now: NOW, fetch: answers({ first: { errors: [{ message: 'Not Authorized' }], data: null } }) }), /The token of a project does not work here/)
+  const closed = await readAccount('railway', 'a-made-up-token', { now: NOW, scope: 'ana', fetch: answers({ keys: { errors: [{ message: 'Problem with a-made-up-token' }], data: null } }) })
+  assert.deepEqual([closed.account, closed.notes, closed.projects[0]!.keys], ['Ana', ['The names of some variables could not be read.'], undefined])
+})
+
+const NE = 'https://console.neon.tech/api/v2'
+test('Neon: the databases of each organization, how big they are and when they were used', async () => {
+  const db = (n: number, extra = {}) => ({ id: `db-${n}`, name: `d${n}`, region_id: 'aws-eu-central-1', pg_version: 17, updated_at: '2027-03-01T00:00:00Z', ...extra })
+  const routes = {
+    [`${NE}/users/me/organizations`]: { organizations: [{ id: 'org-a', name: 'Ana', plan: 'launch' }, { id: 'org-b', name: 'Client', plan: 'free' }] },
+    [`${NE}/projects?org_id=org-a&limit=100`]: { projects: Array.from({ length: 100 }, (_, i) => db(i, i ? {} : { synthetic_storage_size: 120e6, compute_last_active_at: '2027-03-08T00:00:00Z' })), pagination: { cursor: 'p 2' } },
+    [`${NE}/projects?org_id=org-a&limit=100&cursor=p%202`]: { projects: [db(100, { region_id: undefined, pg_version: undefined })], pagination: { cursor: 'end' } },
+    [`${NE}/projects?org_id=org-b&limit=100`]: { projects: [] },
+  }
+  const seen: Seen[] = []
+  const r = await readAccount('neon', 'tok', { now: NOW, fetch: fake(routes, seen) })
+  assert.deepEqual([r.account, r.plan, r.projects.length, r.notes], ['Ana, Client', 'Launch, Free', 101, []])
+  assert.deepEqual([r.projects[0]!.description, r.projects[0]!.part, r.projects[0]!.updatedAt], ['Postgres 17 in eu-central-1, 120 MB', true, Date.parse('2027-03-08T00:00:00Z')])
+  assert.equal(r.projects[100]!.description, 'Database')
+  assert.equal(seen.length, 4)
+  assert.equal((await readAccount('neon', 'tok', { now: NOW, scope: 'client', fetch: fake(routes) })).account, 'Client')
+  await assert.rejects(readAccount('neon', 'tok', { now: NOW, fetch: fake({ [`${NE}/users/me/organizations`]: refuse(401) }) }), /did not accept this token/)
+})
+
 const FL = 'https://api.machines.dev/v1'
 test('Fly.io: apps of the organization of the token, releases, addresses and names of secrets', async () => {
   const image = (app: string, id: string) => `registry.fly.io/${app}:deployment-${id}`

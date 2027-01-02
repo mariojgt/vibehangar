@@ -78,7 +78,7 @@ What it does not do: backups made before you turned this on can still be guessed
 
 - The tokens of connected accounts are stored in the secret slot, like the value of a variable.
 - The browser, command line or MCP server on your computer calls the provider directly. The Vibehangar server never receives a token or an answer in readable form.
-- Cloudflare, Supabase, Render, Fly.io and Anthropic do not answer web pages. The program on your computer asks them, when an AI tool uses it or when you run `sync`. Our server could pass these questions on, but then it would see the tokens, so it does not.
+- Cloudflare, Supabase, Neon, Render, Railway, Fly.io and Anthropic do not answer web pages. The program on your computer asks them, when an AI tool uses it or when you run `sync`. Our server could pass these questions on, but then it would see the tokens, so it does not.
 - The web app's content policy allows requests to the API addresses of the other providers and to the registries of domains, and nothing else, which also limits where injected code could send data.
 - Google gives no token but a key file. The web app keeps only the private key, its id and the address of the service account. A request for a pass of one hour is signed on your side, and only asks for reading. The key itself is never sent, not even to Google, and an address written in the file is never used.
 - Of visitors only totals are read: people, visits and pages for each site, and clicks from Google Search. Nothing about one person, and no addresses of pages. Microsoft Clarity does not say which site a token belongs to, so the addresses of its pages are read once. Only the host names are kept.
@@ -87,6 +87,7 @@ What it does not do: backups made before you turned this on can still be guessed
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS. AWS Amplify sends the values of variables along with their names. Only the names are kept.
 - Cloudflare sends the values of a Worker's plain variables along with their names, and who made each release. Only the names of the variables are kept, and nobody's name or email address. Secrets are never sent, because Cloudflare shows them to nobody.
 - Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date. Supabase and Render have tokens with and without limits, so choose one that can only read.
+- Railway and Neon have no tokens that only read, so keep those nowhere else. Railway is only asked for the names of variables, and Neon never for a password.
 - Cloudflare Pages, Render, Fly.io and DigitalOcean send names of variables, and some send the values along. Those are dropped before anything is saved. Fly.io only sends the values of secrets when it is asked for them, and Vibehangar never does.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
 

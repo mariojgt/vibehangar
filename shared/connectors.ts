@@ -9,7 +9,7 @@ import { addEntries, fromCoins, incomeOf, mainCurrency, type StEntry, type StSub
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe', openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter', elevenlabs: 'ElevenLabs' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe', openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter', elevenlabs: 'ElevenLabs', railway: 'Railway', neon: 'Neon' }
 /** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
 export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
 /** These say nothing about releases and builds. */
@@ -18,7 +18,7 @@ export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
  */
-export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly', 'anthropic'])
+export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly', 'anthropic', 'railway', 'neon'])
 /** Where AWS has the new Amplify, and where the one from before, which is now called Amplify Hosting. Each place only knows its own apps. */
 const AMPLIFY = ['us-east-1', 'us-east-2', 'us-west-2', 'ap-south-1', 'ap-southeast-2', 'ap-northeast-1', 'eu-west-1', 'eu-west-2', 'eu-north-1'].map((region) => ({ region, service: 'amplifygen3', host: `https://amplifygen3.${region}.api.aws` }))
 const AMPLIFY_HOSTING = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'ca-central-1', 'sa-east-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3', 'ap-east-1', 'me-south-1']
@@ -98,7 +98,7 @@ export const monthStart = (now: number, back = 0): string => {
 }
 
 /** What a host sets by itself, and what only its own tools use. */
-export const HOST_OWN = /^(VERCEL|NETLIFY|AMPLIFY|NX|TURBO)(_|$)|^(NODE_ENV|FLY_PROCESS_GROUP|PRIMARY_REGION|_LIVE_UPDATES|_CUSTOM_IMAGE|_BUILD_TIMEOUT|USER_BRANCH|USER_DISABLE_TESTS)$/
+export const HOST_OWN = /^(VERCEL|NETLIFY|RAILWAY|AMPLIFY|NX|TURBO)(_|$)|^(NODE_ENV|FLY_PROCESS_GROUP|PRIMARY_REGION|_LIVE_UPDATES|_CUSTOM_IMAGE|_BUILD_TIMEOUT|USER_BRANCH|USER_DISABLE_TESTS)$/
 /** Asks for the variables of each project that is an app. Some hosts send the values along. They are dropped here, before anything is kept. */
 async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: (id: string) => Promise<LiveKey[] | undefined>): Promise<void> {
   const list = projects.filter((p) => c.mine?.(p) ?? true).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 40)
@@ -906,6 +906,119 @@ async function render(c: Ctx, token: string): Promise<LiveResult> {
   return out
 }
 
+// ------------------------------------------------------------------ Railway
+
+interface Edges<T> { edges: { node: T }[]; pageInfo?: { hasNextPage: boolean; endCursor?: string | null } }
+interface RwDeploy { status: string; createdAt: string; meta?: Record<string, unknown> | null; service?: { name: string } | null }
+interface RwProject { id: string; name: string; description?: string | null; updatedAt: string; primaryEnvironmentId?: string | null; environments: Edges<{ id: string; name: string; isEphemeral: boolean }> }
+interface RwEnvironment {
+  environment: { serviceInstances: Edges<{ serviceName: string; source?: { repo?: string | null } | null; domains: { customDomains: { domain: string }[]; serviceDomains: { domain: string }[] }; latestDeployment?: RwDeploy | null }> }
+  deployments: Edges<RwDeploy>
+}
+const RW_LIST = `query($workspace:String!,$after:String){ projects(workspaceId:$workspace,first:100,after:$after){ pageInfo{ hasNextPage endCursor } edges{ node{ id name description updatedAt primaryEnvironmentId environments(first:50,isEphemeral:false){ edges{ node{ id name isEphemeral } } } } } } }`
+const RW_PROJECT = `query($project:String!,$environment:String!){ environment(id:$environment,projectId:$project){ serviceInstances(first:100){ edges{ node{ serviceName source{ repo } domains{ customDomains{ domain } serviceDomains{ domain } } latestDeployment{ status createdAt meta } } } } } deployments(first:20,input:{projectId:$project,environmentId:$environment}){ edges{ node{ status createdAt meta service{ name } } } } }`
+// Railway has names of variables in one place and values in another. Only the names are asked for.
+const RW_KEYS = `query($project:String!,$environment:String!,$after:String){ environment(id:$environment,projectId:$project){ variables(first:500,after:$after){ pageInfo{ hasNextPage endCursor } edges{ node{ name isSealed } } } } }`
+const rwState = (s: string): RunState => (s === 'SUCCESS' || s === 'SLEEPING' || s === 'REMOVED' || s === 'REMOVING' ? 'ok' : s === 'FAILED' || s === 'CRASHED' ? 'failed' : s === 'SKIPPED' ? 'stopped' : 'running')
+const nodes = <T>(x?: Edges<T> | null): T[] => (x?.edges ?? []).map((e) => e.node)
+
+async function railway(c: Ctx, token: string): Promise<LiveResult> {
+  // It answers 200 even when it refuses, and says why in a list of errors.
+  const ask = async <T>(query: string, variables: Record<string, unknown> = {}): Promise<T> => {
+    const r = await json<{ data?: T | null; errors?: { message?: string }[] }>(c, 'https://backboard.railway.com/graphql/v2', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) })
+    if (r.data && !r.errors?.length) return r.data
+    if (r.errors?.some((e) => /not authorized/i.test(e.message ?? ''))) throw new Refused(403, 'This token is not allowed to read that from Railway.')
+    throw new Refused(502, 'Railway answered with an error.')
+  }
+  const spaces = (await ask<{ apiToken: { workspaces: { id: string; name: string }[] } }>('query{ apiToken{ workspaces{ id name } } }').catch((e: unknown) => {
+    if (e instanceof Refused && (e.status === 403 || e.status === 401)) throw new Refused(401, 'Railway did not accept this token. It has to be one of your account or of a workspace. The token of a project does not work here.')
+    throw e
+  })).apiToken.workspaces
+  const chosen = c.scope ? spaces.filter((w) => w.id === c.scope || w.name.toLowerCase() === c.scope!.toLowerCase()) : spaces
+  if (!chosen.length) throw new Refused(404, spaces.length ? `This token sees no workspace called "${c.scope}". It sees ${spaces.map((w) => w.name).join(', ')}.` : 'This token sees no Railway workspace.')
+  const out = empty(chosen.map((w) => w.name).join(', '))
+  const main = new Map<string, string>()
+  for (const w of chosen) {
+    const plan = (await optional(out, 'The plan could not be read.', () => ask<{ workspace: { plan: string } }>('query($workspace:String!){ workspace(workspaceId:$workspace){ plan } }', { workspace: w.id })))?.workspace.plan
+    const say = plan && plan[0]! + plan.slice(1).toLowerCase()
+    if (say && !out.plan?.split(', ').includes(say)) out.plan = out.plan ? `${out.plan}, ${say}` : say
+    for (let i = 0, after: string | null = null; i < 10; i++) {
+      const { projects }: { projects: Edges<RwProject> } = await ask(RW_LIST, { workspace: w.id, after })
+      for (const p of nodes(projects)) {
+        const all = nodes(p.environments).filter((e) => !e.isEphemeral)
+        const env = all.find((e) => e.id === p.primaryEnvironmentId) ?? all.find((e) => /^prod/i.test(e.name)) ?? all[0]
+        if (env) main.set(p.id, env.id)
+        out.projects.push({ id: p.id, name: p.name, description: cut(p.description), adminUrl: `https://railway.com/project/${encodeURIComponent(p.id)}`, updatedAt: since(p.updatedAt) || undefined })
+      }
+      after = projects.pageInfo?.endCursor ?? null
+      if (!projects.pageInfo?.hasNextPage || !after) break
+    }
+  }
+  const where = (project: string) => ({ project, environment: main.get(project)! })
+  await sixAtATime(out.projects.filter((p) => main.has(p.id) && (c.mine?.(p) ?? true)).slice(0, 40), async (p) => {
+    const r = await optional(out, 'Some projects could not be read.', () => ask<RwEnvironment>(RW_PROJECT, where(p.id)))
+    if (!r) return
+    const services = nodes(r.environment.serviceInstances)
+    const run = (d: RwDeploy, name?: string): LiveRun => ({
+      state: rwState(d.status), at: since(d.createdAt), url: p.adminUrl,
+      title: [services.length > 1 && name, firstLine(typeof d.meta?.commitMessage === 'string' ? d.meta.commitMessage : undefined)].filter(Boolean).join(': ') || undefined,
+    })
+    if (services.length) p.description = cut([p.description, `${services.length === 1 ? '1 service' : `${services.length} services`}: ${services.map((s) => s.serviceName).join(', ')}`].filter(Boolean).join('. '), 200)
+    const repo = services.map((s) => s.source?.repo).find((x) => x && /^[\w.-]+\/[\w.-]+$/.test(x))
+    if (repo) p.repo = repoUrl(`https://github.com/${repo}`)
+    const names = [...services.flatMap((s) => s.domains.customDomains), ...services.flatMap((s) => s.domains.serviceDomains)].map((d) => d.domain.toLowerCase())
+    if (names.length) Object.assign(p, { domains: [...new Set(names)].slice(0, 50), url: `https://${names[0]}` })
+    // What is broken counts first, because the others still run.
+    const order: RunState[] = ['failed', 'running', 'ok', 'stopped']
+    const last = services.flatMap((s) => (s.latestDeployment ? [run(s.latestDeployment, s.serviceName)] : [])).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (b.at ?? 0) - (a.at ?? 0))[0]
+    if (last) p.deploy = last
+    for (const d of nodes(r.deployments)) {
+      const x = run(d, d.service?.name)
+      if (x.at) out.events.push({ type: 'deploy', state: x.state, at: x.at, projectId: p.id, title: x.title ?? p.name, url: x.url })
+    }
+  })
+  await readKeys(c, out, out.projects.filter((p) => main.has(p.id)), async (id) => {
+    const list: LiveKey[] = []
+    for (let i = 0, after: string | null = null; i < 4; i++) {
+      const { environment: { variables } }: { environment: { variables: Edges<{ name: string; isSealed: boolean }> } } = await ask(RW_KEYS, { ...where(id), after })
+      list.push(...nodes(variables).map((v) => ({ name: v.name, at: ['production' as const], ...(v.isSealed && { hidden: true }) })))
+      after = variables.pageInfo?.endCursor ?? null
+      if (!variables.pageInfo?.hasNextPage || !after) break
+    }
+    return list
+  })
+  return out
+}
+
+// ------------------------------------------------------------------ Neon
+
+interface NeProject { id: string; name: string; region_id?: string; pg_version?: number; proxy_host?: string; synthetic_storage_size?: number; branch_logical_size_limit_bytes?: number; compute_last_active_at?: string; updated_at?: string }
+async function neon(c: Ctx, token: string): Promise<LiveResult> {
+  const ask = <T>(path: string): Promise<T> => json<T>(c, `https://console.neon.tech/api/v2${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } })
+  const orgs = (await ask<{ organizations?: { id: string; name: string; plan?: string }[] }>('/users/me/organizations')).organizations ?? []
+  const chosen = c.scope ? orgs.filter((o) => o.id === c.scope || o.name.toLowerCase() === c.scope!.toLowerCase()) : orgs
+  if (!chosen.length) throw new Refused(404, orgs.length ? `This key sees no organization called "${c.scope}". It sees ${orgs.map((o) => o.name).join(', ')}.` : 'This key sees no Neon organization.')
+  const out = empty(chosen.map((o) => o.name).join(', '))
+  const plans = [...new Set(chosen.flatMap((o) => (o.plan ? [o.plan[0]!.toUpperCase() + o.plan.slice(1).replaceAll('_', ' ')] : [])))]
+  if (plans.length) out.plan = plans.join(', ')
+  for (const o of chosen) {
+    for (let i = 0, cursor = ''; i < 10; i++) {
+      const r = await ask<{ projects?: NeProject[]; pagination?: { cursor?: string } }>(`/projects?org_id=${encodeURIComponent(o.id)}&limit=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)
+      for (const p of r.projects ?? []) {
+        out.projects.push({
+          id: p.id, name: p.name, part: true, adminUrl: `https://console.neon.tech/app/projects/${encodeURIComponent(p.id)}`,
+          // A database that nobody asks goes to sleep by itself, so that is no problem. When it was last used says more.
+          updatedAt: since(p.compute_last_active_at) || since(p.updated_at) || undefined,
+          description: [`${p.pg_version ? `Postgres ${p.pg_version}` : 'Database'}${p.region_id ? ` in ${p.region_id.replace(/^(aws|azure|gcp)-/, '')}` : ''}`, p.synthetic_storage_size && mb(p.synthetic_storage_size)].filter(Boolean).join(', '),
+        })
+      }
+      cursor = r.pagination?.cursor ?? ''
+      if ((r.projects?.length ?? 0) < 100 || !cursor) break
+    }
+  }
+  return out
+}
+
 interface FlApp { name: string; machine_count?: number; status?: string }
 interface FlMachine { app_name: string; state: string; region?: string; updated_at?: string; config?: { image?: string; metadata?: Record<string, string> } }
 interface FlConfig { services?: unknown[]; env?: Record<string, string> }
@@ -1616,11 +1729,13 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   anthropic: (s) => /^\S{20,}$/.test(s),
   openrouter: (s) => /^\S{20,}$/.test(s),
   elevenlabs: (s) => /^\S{20,}$/.test(s),
+  railway: (s) => /^\S{20,}$/.test(s),
+  neon: (s) => /^\S{20,}$/.test(s),
 }
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity, stripe, openai, anthropic, openrouter, elevenlabs }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, railway, neon, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity, stripe, openai, anthropic, openrouter, elevenlabs }
 
 const MAX_ALERTS = 300
 

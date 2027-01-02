@@ -61,6 +61,16 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['Create an API key. If Render asks what it may do, choose only reading.', 'Paste it here.'],
     note: 'A key without limits could also make changes. Vibehangar only reads, and throws away the values of your variables at once.', scope: 'Workspace', scopeHint: 'Only needed when the key can see several workspaces.',
   },
+  railway: {
+    gives: 'Projects with their services, releases, addresses and the names of your variables', link: () => 'https://railway.com/account/tokens', open: 'Create the token on Railway',
+    steps: ['Give it a name and choose your workspace, so that it sees nothing else.', 'Create it and paste it here. The token of a project does not work.'],
+    note: 'Railway has no tokens that can only read, so keep this one nowhere else. Vibehangar only reads, and never asks for the values of your variables.', scope: 'Workspace', scopeHint: 'Only needed when the token sees several workspaces.',
+  },
+  neon: {
+    gives: 'Your databases, how big they are and when they were last used', link: () => 'https://console.neon.tech/app/settings/api-keys', open: 'Create the key on Neon',
+    steps: ['Create an API key and give it a name.', 'Paste it here.'],
+    note: 'Neon has no keys that can only read, so keep this one nowhere else. Vibehangar only reads, and never asks for the passwords of your databases.', scope: 'Organization', scopeHint: 'Only needed when the key sees several organizations.',
+  },
   fly: {
     gives: 'Apps, releases, machines, addresses and the names of your secrets', link: () => 'https://fly.io/dashboard', open: 'Open Fly.io',
     steps: [<>Open a terminal and run <code className="font-mono text-[0.9em] text-ink">fly tokens create readonly --name vibehangar --expiry 8760h</code></>, 'Choose your organization. Copy all of the token, also the word FlyV1 in front.', 'Paste it here. It works for a year.'],
