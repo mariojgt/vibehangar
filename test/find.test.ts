@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { findHelp, HELP } from '../shared/help.ts'
+import { anchor } from '../shared/legal.ts'
 import { find, findable, findNew, typos, wordsOf } from '../shared/find.ts'
 import type { Data } from '../shared/model.ts'
 
@@ -61,4 +63,16 @@ test('finding is quick in a big vault', () => {
   const start = performance.now()
   for (const q of ['service 42', 'stripe', 'srevice 4999', 'zzzzzz']) find(list, q)
   assert.ok(performance.now() - start < 5000)
+})
+
+test('help is found by what people type, and every answer is there for its link', () => {
+  const first = (q: string) => findHelp(q)[0]?.title
+  assert.equal(first('forgot password'), 'You forgot your master password')
+  assert.equal(first('BACKUP'), 'Make a backup')
+  assert.equal(first('claude'), 'Connect an AI tool')
+  assert.equal(first('git keys'), 'Keep keys out of Git')
+  assert.deepEqual([findHelp('zzz'), findHelp(''), findHelp('a an')], [[], [], []])
+  const ids = HELP.sections.map(([t]) => anchor(t))
+  assert.equal(new Set(ids).size, ids.length)
+  for (const id of ids) assert.match(id, /^[a-z0-9-]+$/)
 })

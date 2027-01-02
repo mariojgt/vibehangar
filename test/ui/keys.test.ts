@@ -179,3 +179,19 @@ test('every AI tool has its own instructions', async () => {
   assert.match((await p.getByRole('link', { name: /Secure MCP Tunnel/ }).getAttribute('href'))!, /^https:\/\/developers\.openai\.com\//)
   assert.deepEqual(ui.problems, [])
 })
+
+test('help is in the menu and in the search, and a link goes straight to the answer', async () => {
+  const before = ui.problems.length
+  await open(p, '/')
+  await p.keyboard.press('ControlOrMeta+k')
+  await p.getByLabel(/^Find a key/).fill('forgot password')
+  await p.getByRole('button', { name: /^You forgot your master password/ }).waitFor()
+  await p.keyboard.press('Enter')
+  const answer = p.getByRole('main').getByRole('heading', { name: 'You forgot your master password' })
+  await answer.waitFor()
+  await p.waitForFunction(() => location.hash === '#/help/you-forgot-your-master-password' && document.querySelector('main')!.scrollTop > 100)
+  assert.ok((await answer.boundingBox())!.y < 200)
+  await p.getByRole('navigation', { name: 'Topics' }).getByRole('link', { name: 'Make a backup' }).click()
+  await p.waitForFunction(() => document.getElementById('make-a-backup')!.getBoundingClientRect().top < 300)
+  assert.deepEqual(ui.problems.slice(before), [])
+})

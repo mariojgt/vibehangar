@@ -1,0 +1,79 @@
+import { inline, type LegalDoc } from './legal.ts'
+
+/** The help page. The app shows it behind the lock, and the live site as a public page. */
+const REPO = 'https://github.com/mariojgt/vibehangar'
+
+/** Help that has every word of the question, in any order. What has them in its title comes first. */
+export function findHelp(q: string): { title: string; text: string }[] {
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+  if (!words.length) return []
+  const has = (s: string) => words.every((w) => s.toLowerCase().includes(w))
+  return HELP.sections
+    .map(([title, body]) => ({ title, text: inline(String(body.flat()[0])).map((t) => t.text).join(''), all: `${title} ${body.flat().join(' ')}` }))
+    .filter((x) => has(x.all)).sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
+    .map(({ title, text }) => ({ title, text }))
+}
+
+export const HELP: LegalDoc = {
+  title: 'Help',
+  lead: 'Short answers to what people ask first.',
+  sections: [
+    ['Get your projects in', [
+      'Open **Apps** and choose **Scan a folder**. Pick the folder that holds your projects. It finds each one with its `.env` files, services, domains and signing keys, and saves only what you tick. Your files are read in the browser and stay on your computer.',
+      'The command line does the same, and can also see keys in old versions of files that Git still has: `vibehangar scan ~/code`, and `--save` to keep the result. **Connect AI** shows how to get it.',
+    ]],
+    ['Save the keys of an app', [
+      'Open the app, go to **Variables**, choose the environment and click **Paste**. It takes a whole `.env` file, but also JSON, YAML, a table, or what the command line of your host prints. Each key is linked to the service it belongs to.',
+      'To get them back, click **Copy as .env** or **Download**, or run `vibehangar env pull my-app production` in the folder of the project.',
+    ]],
+    ['Find a key, a file or a folder', [
+      'Press `⌘K` or `Ctrl K` and type what you remember, such as “stripe key”. It names the app, the environment and the login. `⌘↵` or `Ctrl ↵` copies the key, or opens the folder of an app. Typing mistakes are fine.',
+      'The **Keys** page lists everything in one place. In a terminal, `vibehangar find stripe` gives the same answer.',
+    ]],
+    ['Connect an AI tool', [
+      'Open **Connect AI**, create a token and run the commands it shows. `connect --all` sets up every AI tool it finds on your computer: Claude, Codex, Cursor, Copilot, Gemini and others.',
+      'You choose what the token may do. With **Use, without showing them**, an AI can save keys and write `.env` files, and only gets names back. The switch **AI access** in the side bar stops all of them at once.',
+      'Then ask it: “Scan my projects folder with Vibehangar, show me what you found, then save it.”',
+    ]],
+    ['Replace a key that got out', [
+      [
+        'Click **Replace** next to the key. It shows every app and environment that uses it, and opens the page where you make a new one.',
+        'Paste the new key once. It is saved everywhere.',
+        'Put it into your files with `vibehangar env update my-app production`, and into your host.',
+        'Turn the old key off at the service. Until you do, it still works for whoever has it.',
+      ],
+      'If a key is in the history of a repository, deleting the file is not enough. Only a new key helps.',
+    ]],
+    ['Check which keys still work', [
+      'Run `vibehangar keys`, or ask your AI tool to test them. It asks 25 services, such as OpenAI, Stripe, AWS and GitHub, and marks the keys they refuse. A key only goes to the company that made it.',
+    ]],
+    ['Keep keys out of Git', [
+      'Run `vibehangar guard on ~/code`. From then on every commit in those projects is checked on your computer, also the ones an AI makes, and stopped when there is a key in it.',
+    ]],
+    ['You forgot your master password', [
+      'Choose **I forgot my password** on the sign-in page and type your recovery key. You then set a new password. If you added a passkey, that opens the vault too.',
+      'Without the password, the recovery key or a passkey, nobody can open your vault. We cannot reset it, because we never had it.',
+    ]],
+    ['Make signing in safer', [
+      'In **Settings**, turn on **Code from your phone**. A new browser then needs the password and a code, so a stolen password is not enough. Add a **passkey** to open the vault with your fingerprint or face.',
+      'Keep the recovery key away from the computer, for example on paper.',
+    ]],
+    ['Make a backup', [
+      '**Settings**, then **Download backup**, gives you one encrypted file with everything. **Set up daily backups** lets your computer save one every day by itself.',
+      'To open one, start an empty Vibehangar and choose **Restore from a backup file instead**. The same steps move your vault between your own server and the online version.',
+    ]],
+    ['Undo a mistake', [
+      'Deleted items wait in the trash under **Activity**, and each key keeps its earlier values under **Earlier versions**. Both stay until you empty them in **Settings**.',
+    ]],
+    ['Open it on your phone', [
+      'Open the page in the browser of your phone and choose **Add to Home Screen**. It then opens like any other app, with the same vault.',
+      'On your own server this needs an address with HTTPS, because browsers only allow encryption there. The [README](https://github.com/mariojgt/vibehangar#open-it-from-other-devices) shows how.',
+    ]],
+    ['What the server can see', [
+      'How many items you have, how big they are, when they changed, and the names of your AI tokens and passkeys. Not what is in them: names of apps, keys, files, notes and costs are encrypted before they leave your browser. The [security page](https://vibehangar.com/security) says what that protects you from, and what it does not.',
+    ]],
+    ['Something does not work', [
+      `Look in the [open issues](${REPO}/issues), or write a new one. Issues are public, so leave out keys, names and addresses. Report a security problem [in private](${REPO}/security/advisories/new).`,
+    ]],
+  ],
+}

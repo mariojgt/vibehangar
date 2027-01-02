@@ -1,7 +1,9 @@
-import { ArrowUpRight, Bot, Boxes, Code, Copy, FileKey, FileText, FolderGit2, Globe, KeyRound, ListChecks, Plug, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, Bot, Boxes, CircleHelp, Code, Copy, FileKey, FileText, FolderGit2, Globe, KeyRound, ListChecks, Plug, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EDITORS, openLink } from '../../shared/editors.ts'
 import { byType, find, findable, findNew, FOUND, type Found, type FoundKind } from '../../shared/find.ts'
+import { findHelp } from '../../shared/help.ts'
+import { anchor } from '../../shared/legal.ts'
 import { safeUrl, type Data } from '../../shared/model.ts'
 import { renderDotenv } from '../../shared/ops.ts'
 import { create, edit } from './editor.tsx'
@@ -59,7 +61,8 @@ function SearchPanel({ onClose, pages: menu }: { onClose: () => void; pages: Pag
     const pages = menu.filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase())).map(([path, label, Icon]): Hit => ({ id: `page-${path}`, title: label, sub: 'Page', kind: 'Page', icon: <Glyph icon={Icon} />, open: () => go(path) }))
     if (!q.trim()) return [...all.filter((f) => f.kind === 'app').map(show), ...pages]
     const add = findNew(q, d).map((p): Hit => ({ id: `new-${p.id}`, title: `Add ${p.name}`, sub: 'Not in your vault yet', kind: 'New service', icon: <ProviderIcon id={p.id} size={30} />, link: p.dashboard, open: () => create('service', { provider: p.id, name: p.name, category: p.category, dashboardUrl: p.dashboard }) }))
-    return [...find(all, q, 40).map(show), ...pages, ...add]
+    const help = findHelp(q).slice(0, 4).map((h): Hit => ({ id: `help-${h.title}`, title: h.title, sub: h.text, kind: 'Help', icon: <Glyph icon={CircleHelp} />, open: () => go(`help/${anchor(h.title)}`) }))
+    return [...find(all, q, 40).map(show), ...pages, ...add, ...help]
   }, [all, q, d, menu])
   const pick = (h?: Hit) => h && (onClose(), h.open())
   const first = hits[at]?.actions?.[0]
