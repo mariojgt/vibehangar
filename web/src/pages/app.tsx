@@ -20,7 +20,7 @@ import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
-import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
+import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
@@ -32,6 +32,13 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
   const d = useData()
   const app = d.apps.find((a) => a.slug === slug || a.id === slug)
   const current: Tab = tab in TABS ? (tab as Tab) : 'map'
+  const tabs = useRef<HTMLElement>(null)
+  // On a phone they do not fit next to each other, and the one that is open should be in view.
+  useEffect(() => {
+    const row = tabs.current
+    const at = row?.querySelector('[aria-current]')?.getBoundingClientRect()
+    if (row && at) row.scrollLeft += at.left + at.width / 2 - row.getBoundingClientRect().left - row.clientWidth / 2
+  }, [current])
   if (!app) return <Empty title="This app does not exist" action={<Button onClick={() => go('apps')}>See all apps</Button>}>It may have been renamed or deleted.</Empty>
 
   const report = costReport(d)
@@ -65,7 +72,7 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
         </div>
       </header>
       <Whereabouts app={app} />
-      <nav aria-label="App sections" className="-mx-3 mt-4 flex gap-1 overflow-x-auto">
+      <nav ref={tabs} aria-label="App sections" className="-mx-3 mt-4 flex gap-1 overflow-x-auto">
         {(Object.keys(TABS) as Tab[]).map((t) => (
           <a key={t} href={`#/apps/${app.slug}/${t}`} aria-current={t === current ? 'page' : undefined} className={cx('flex h-11 items-center gap-1.5 rounded-t-xl px-3.5 font-medium whitespace-nowrap transition-colors', t === current ? 'bg-bg text-ink' : 'text-ink2 hover:text-ink')}>
             {TABS[t]}{counts[t] ? <span className="text-ink3 tabular-nums">{counts[t]}</span> : null}
@@ -222,7 +229,7 @@ function Palette({ app, d }: TabProps) {
 function SetupTab({ app, d }: TabProps) {
   const envs = environmentsOf(d, app.id)
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1fr_340px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-5">
         <Card title="How to set it up" action={<Button look="quiet" small icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>}>
           {app.setup ? <Markdown text={app.setup} /> : <p className="text-ink2">Nothing written yet. Edit the app to add steps, or ask your AI tool: "write the setup steps for {app.name} in Vibehangar".</p>}
@@ -358,7 +365,7 @@ function VariablesTab({ app, d }: TabProps) {
                     <li key={s.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-line py-1.5 pr-3 pl-5 last:border-0 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]">
                       <div className="flex min-w-0 items-center gap-2.5">
                         {svc ? <span title={svc.name}><ProviderIcon id={svc.provider} size={22} /></span> : <span className="size-[22px]" />}
-                        <div className="min-w-0"><p className="truncate font-mono text-[0.88rem]" title={s.key}>{s.key}</p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}</div>
+                        <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}</div>
                       </div>
                       <div className="col-span-2 row-start-2 min-w-0 pl-8 md:col-span-1 md:row-start-auto md:pl-0">
                         {value !== undefined ? <code className="block max-h-32 overflow-y-auto font-mono text-[0.86rem] break-all whitespace-pre-wrap">{value || <span className="text-ink3">Empty</span>}</code> : <span className="font-mono tracking-[0.1em] text-ink3 select-none" aria-label="Hidden">{s.hasSecret ? '••••••••••••' : ''}</span>}

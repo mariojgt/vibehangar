@@ -1,6 +1,6 @@
 import { Check, Copy, Eye, EyeOff, Loader2, X, type LucideIcon } from 'lucide-react'
 import {
-  createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
 import { safeUrl } from '../../shared/model.ts'
 import { openDialogs, toast, useToasts, type Open } from './store.ts'
@@ -8,6 +8,9 @@ import { openDialogs, toast, useToasts, type Open } from './store.ts'
 export const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(' ')
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'primary' | 'plain' | 'quiet' | 'danger'; icon?: LucideIcon; busy?: boolean; small?: boolean }
+/** A long name that goes on in the next line after a sign, and not in the middle of a word. */
+export const Breaks = ({ children }: { children: string }) => children.split(/(?<=[_@/.-])(?=\w)/).map((x, i) => <Fragment key={i}>{i > 0 && <wbr />}{x}</Fragment>)
+
 export function Button({ look = 'plain', icon: Icon, busy, small, className, children, disabled, ...p }: BtnProps) {
   const looks = {
     primary: 'bg-accent text-on-accent hover:bg-accent-hover',
@@ -264,7 +267,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 export function CodeBlock({ code, label, wrap }: { code: string; label?: string; wrap?: boolean }) {
   return (
     <div className="relative rounded-xl bg-sunken shadow-card">
-      <pre className={cx('mr-11 py-3 pl-3.5 font-mono text-[0.84rem] leading-relaxed', wrap ? 'break-words whitespace-pre-wrap' : 'overflow-x-auto')}><code>{code}</code></pre>
+      <pre {...(!wrap && { tabIndex: 0, role: 'region', 'aria-label': 'Code' })} className={cx('mr-11 py-3 pl-3.5 font-mono text-[0.84rem] leading-relaxed', wrap ? 'break-words whitespace-pre-wrap' : 'overflow-x-auto')}><code>{code}</code></pre>
       <div className="absolute top-1.5 right-1.5"><CopyButton text={code} label={label ?? 'Copy'} /></div>
     </div>
   )

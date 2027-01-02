@@ -85,8 +85,8 @@ function Projects({ d }: { d: Data }) {
           <div className="min-w-0 flex-1 basis-52"><p className="flex items-center gap-2"><Ext href={r.adminUrl ?? r.url} className="truncate font-semibold">{r.name}</Ext>{r.fork && <Tag>Fork</Tag>}</p><p className="truncate text-[0.92rem] text-ink2">{r.url?.replace(/^https?:\/\//, '') || r.description || [CONNECTOR_NAME[r.provider], r.stack].filter(Boolean).join(', ')}</p></div>
           {r.updatedAt && <span className="text-[0.92rem] text-ink2 max-lg:hidden">{ago(r.updatedAt)}</span>}
           {r.ignored ? <Button small look="quiet" icon={RotateCcw} onClick={() => void act((v) => linkProject(v, newId, r, undefined), 'Shown again')}>Show again</Button> : (
-            <div className="flex items-center gap-1.5">
-              <div className="w-44"><Select aria-label={`App for ${r.name}`} value={r.app?.id ?? ''} onChange={(e) => void act((v) => linkProject(v, newId, r, e.target.value), 'Saved')}><option value="" disabled>Choose an app</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
+            <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
+              <div className="w-44 min-w-0 max-sm:flex-1"><Select aria-label={`App for ${r.name}`} value={r.app?.id ?? ''} onChange={(e) => void act((v) => linkProject(v, newId, r, e.target.value), 'Saved')}><option value="" disabled>Choose an app</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
               {!r.app && <Button icon={Plus} disabled={busy} onClick={() => void add([r])}>Add as app</Button>}
               <IconButton icon={EyeOff} label={`Hide ${r.name}`} onClick={() => void act((v) => linkProject(v, newId, r, null), 'Hidden')} />
             </div>

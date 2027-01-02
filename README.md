@@ -16,6 +16,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Lists your AI tools.** `vibehangar computer --save` notes every MCP server, skill, agent and command on a computer, and the AI tools page shows where each one is, next to those in your projects.
 - **Knows your AI setup.** Which MCP servers, instructions and skills each project has, and whether a key is written out in one of those files. It saves the key's name, never the key.
 - **Knows where every project is.** The folder on each of your computers, the repository, the live address, the host and the last commit. `vibehangar where` lists them all, and the dashboard points out apps that still cost money although nobody has worked on them for months. One click opens the folder in VS Code, Cursor, Windsurf or Claude Code.
+- **Goes on your phone.** Open the page there and choose "Add to Home Screen". It then opens like any other app, with the same vault.
 - **Knows every tool.** Each service has a page with its login, the apps that use it, its keys in every environment, its price and links to its dashboard and to where you get a new key.
 - **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 200 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
