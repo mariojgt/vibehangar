@@ -65,11 +65,13 @@ flowchart TD
 
 ## Connected accounts
 
-- Tokens for GitHub, Vercel, Netlify, AWS and Sentry are stored in the secret slot, like the value of a variable.
+- The tokens of connected accounts are stored in the secret slot, like the value of a variable.
 - The browser, command line or MCP server on your computer calls the provider directly. The Vibehangar server never receives a token or an answer in readable form.
-- The web app's content policy allows requests to those providers' API addresses and to the registries of domains, and nothing else, which also limits where injected code could send data.
+- Cloudflare, Supabase and Render do not answer web pages. The program on your computer asks them, when an AI tool uses it or when you run `sync`. Our server could pass these questions on, but then it would see the tokens, so it does not.
+- The web app's content policy allows requests to the API addresses of the other providers and to the registries of domains, and nothing else, which also limits where injected code could send data.
 - AWS requests are signed on your side. The secret access key itself is never sent, not even to AWS.
-- Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
+- Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date. Supabase and Render have tokens with and without limits, so choose one that can only read.
+- Cloudflare Pages and Render send names of variables, and some send the values along. Those are dropped before anything is saved.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
 
 ## Testing keys

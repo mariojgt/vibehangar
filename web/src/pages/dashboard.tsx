@@ -61,7 +61,7 @@ export function DashboardPage() {
 
 function Welcome() {
   const scan = { t: 'Scan a folder', b: 'Choose the folder that has your projects in it. This page finds them, with their .env files and services, and asks before it saves.', a: (look?: 'primary') => <Button look={look} onClick={() => go('scan')}>Scan a folder</Button> }
-  const accounts = { t: 'Connect GitHub, Vercel or Netlify', b: 'Pick the projects that are yours from a list. Each one comes with its code, its address and its releases.', a: (look?: 'primary') => <Button look={look} onClick={() => go('accounts')}>Connect an account</Button> }
+  const accounts = { t: 'Connect GitHub, Vercel or another host', b: 'Pick the projects that are yours from a list. Each one comes with its code, its address and its releases.', a: (look?: 'primary') => <Button look={look} onClick={() => go('accounts')}>Connect an account</Button> }
   return (
     <Page title="Welcome" sub="Four ways to get your apps in here. You can mix them.">
       <div className="grid gap-5 md:grid-cols-2">

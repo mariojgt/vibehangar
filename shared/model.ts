@@ -216,8 +216,8 @@ export interface Settings {
 
 // ---- accounts at other providers, and what was last read from them
 
-export type LinkProvider = 'github' | 'vercel' | 'netlify' | 'aws' | 'sentry'
-export const LINK_PROVIDERS: LinkProvider[] = ['github', 'vercel', 'netlify', 'aws', 'sentry']
+export type LinkProvider = 'github' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'aws' | 'sentry'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'aws', 'sentry']
 /** A connected account. Its token is in the secret slot, like the value of a variable. */
 export interface Connection {
   kind: 'connection'
@@ -254,6 +254,8 @@ export interface LiveProject {
   private?: boolean
   fork?: boolean
   updatedAt?: number
+  /** The host stopped it, such as a free database that nobody used. */
+  paused?: boolean
   domains?: string[]
   deploy?: LiveRun
   check?: LiveRun

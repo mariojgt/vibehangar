@@ -1,6 +1,6 @@
 import { Check, CircleCheck, Download } from 'lucide-react'
 import { useState } from 'react'
-import { CONNECTOR_NAME } from '../../shared/connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME } from '../../shared/connectors.ts'
 import { newId } from '../../shared/crypto.ts'
 import { actionsPage, actionsSecrets, copyFromHost, hostKeys, hostMark, type HostKeys } from '../../shared/live.ts'
 import type { App, Data, Rec } from '../../shared/model.ts'
@@ -61,7 +61,7 @@ function HostCard({ h, app, at }: { h: HostKeys; app: Rec<App>; at?: number }) {
       </div>
       {missing.length > 0 && <Gap title={`Not on ${name}`} names={missing} app={app}>Saved here for {h.env?.name}. If the app uses {missing.length === 1 ? 'it' : 'them'}, it may break when it runs there.</Gap>}
       {extra.length > 0 && (
-        <Gap title={`Only on ${name}`} names={extra} app={app} action={hidden.length < extra.length && <Button small icon={Download} busy={busy} onClick={() => void save()}>{many ? 'Save them here' : 'Save it here'}</Button>}>
+        <Gap title={`Only on ${name}`} names={extra} app={app} action={hidden.length < extra.length && !BY_PROGRAM.has(h.provider) && <Button small icon={Download} busy={busy} onClick={() => void save()}>{many ? 'Save them here' : 'Save it here'}</Button>}>
           {many ? 'Their values are' : 'Its value is'} not saved here{h.env ? ` for ${h.env.name}` : ''}. Should that project ever be deleted, {many ? 'they are' : 'it is'} gone.
           {hidden.length > 0 && ` ${name} shows the value of ${hidden.length === extra.length ? (many ? 'these' : 'this one') : hidden.join(', ')} to nobody. Paste it in here if you still have it, or make a new one.`}
           {mixed.filter((m) => extra.includes(m.name)).map((m) => <span key={m.name} role="alert" className="mt-1.5 block text-ink">{m.name} was not saved, because {m.projects.join(' and ')} have different values for it. Add an environment for each of them, and paste the values there.</span>)}

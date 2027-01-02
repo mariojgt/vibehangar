@@ -1,8 +1,8 @@
 import { EyeOff, Globe, KeyRound, Pencil, Plus, RefreshCw, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { CONNECTOR_NAME } from '../../../shared/connectors.ts'
+import { BY_PROGRAM, CONNECTOR_NAME, PARTS } from '../../../shared/connectors.ts'
 import { newId } from '../../../shared/crypto.ts'
-import { appsIn, foundDomains, importProjects, linkProject, liveRows, logins, saveDomains, type LiveRow } from '../../../shared/live.ts'
+import { appsIn, connectedAs, foundDomains, importProjects, linkProject, liveRows, logins, saveDomains, type LiveRow } from '../../../shared/live.ts'
 import { LINK_PROVIDERS, type App, type Connection, type Data, type LinkProvider, type Rec } from '../../../shared/model.ts'
 import { deleteRecord } from '../../../shared/ops.ts'
 import { ConnectDialog, GUIDE } from '../connect.tsx'
@@ -11,7 +11,8 @@ import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { showDay } from '../log.tsx'
 import { refreshNow, useBusy } from '../refresh.ts'
 import { act, go, useData } from '../store.ts'
-import { ago, Button, Card, ConfirmButton, cx, Empty, Ext, IconButton, Input, Page, Segmented, Select, Tag } from '../ui.tsx'
+import { CLI } from './connect.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Empty, Ext, IconButton, Input, Page, Segmented, Select, Tag } from '../ui.tsx'
 import { plural } from '../../../shared/text.ts'
 
 export function AccountsPage() {
@@ -28,7 +29,7 @@ export function AccountsPage() {
       <section data-theme="dark" aria-label="Connect an account" className="board dots rounded-3xl px-5 py-6 sm:px-7">
         <h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">{d.connections.length ? 'Connect another account' : 'Connect your first account'}</h2>
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{LINK_PROVIDERS.map((p) => (
-          <li key={p}><button type="button" onClick={() => setForm({ provider: p })} className="flex h-full w-full items-start gap-4 rounded-2xl bg-surface p-4 text-left shadow-card transition-[box-shadow,scale] duration-150 hover:shadow-card-hover active:scale-[0.98]"><ProviderIcon id={p} size={44} /><span><span className="block font-semibold">{CONNECTOR_NAME[p]}{count(p) > 0 && <span className="ml-2 text-[0.9rem] font-normal text-ink2">{count(p)} connected, add another</span>}</span><span className="block text-[0.92rem] text-ink2">{GUIDE[p].gives}</span></span></button></li>
+          <li key={p}><button type="button" onClick={() => setForm({ provider: p })} className="flex h-full w-full items-start gap-4 rounded-2xl bg-surface p-4 text-left shadow-card transition-[box-shadow,scale] duration-150 hover:shadow-card-hover active:scale-[0.98]"><ProviderIcon id={p} size={44} /><span><span className="block font-semibold">{CONNECTOR_NAME[p]}{count(p) > 0 && <span className="block text-[0.9rem] font-normal text-accent">{count(p)} connected, add another</span>}</span><span className="block text-[0.92rem] text-ink2">{GUIDE[p].gives}</span></span></button></li>
         ))}</ul>
       </section>
       <Logins d={d} />
@@ -42,13 +43,16 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
   const l = d.live.find((x) => x.connectionId === c.id)
   const service = d.services.find((s) => s.id === c.serviceId)
   const apps = appsIn(d, c.id)
+  const program = BY_PROGRAM.has(c.provider)
+  const twin = l && connectedAs(d, c.provider, l.account, c.id)
   const [name, setName] = useState<string | null>(null)
   const rename = async () => {
     const next = name?.trim()
     const { id, rev: _r, updatedAt: _u, hasSecret: _h, ...rest } = c
     if (!next || next === c.name || (await act((v) => v.commit([{ id, put: { ...rest, name: next } }]), 'Renamed'))) setName(null)
   }
-  const facts = [l?.projects.length && plural(l.projects.length, 'project'), l?.costs.length && `costs of ${plural(l.costs.length, 'month')}`, l?.alerts.length && plural(l.alerts.length, 'security alert')].filter(Boolean)
+  const paused = l?.projects.filter((p) => p.paused).length
+  const facts = [l?.projects.length && plural(l.projects.length, 'project'), paused && `${paused} paused`, l?.costs.length && `costs of ${plural(l.costs.length, 'month')}`, l?.alerts.length && plural(l.alerts.length, 'security alert')].filter(Boolean)
   return (
     <section aria-label={c.name} className="flex min-w-0 flex-col rounded-2xl bg-surface shadow-card">
       <div className="flex items-center gap-3.5 px-5 pt-5">
@@ -56,18 +60,22 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
         {name !== null ? (
           <form className="flex min-w-0 flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), void rename())}><Input aria-label={`Name of ${c.name}`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setName(null)} maxLength={80} autoFocus /><Button type="submit">Save</Button></form>
         ) : <div className="min-w-0 flex-1"><h2 className="truncate font-display text-[1.2rem] leading-tight font-semibold tracking-[-0.01em]">{c.name}</h2><p className="truncate text-ink2">{[l?.account, l?.plan && `${l.plan} plan`].filter(Boolean).join(', ') || 'Not read yet'}</p></div>}
-        {l?.error ? <Tag tone="bad">Not working</Tag> : <Tag tone="good">Connected</Tag>}
+        {l?.error ? <Tag tone="bad">Not working</Tag> : program && !l?.at ? <Tag tone="warn">Waiting</Tag> : <Tag tone="good">Connected</Tag>}
       </div>
       <div className="space-y-2 px-5 pt-4 pb-3">
         {l?.error && <p role="alert" className="flex gap-2 text-danger"><TriangleAlert size={17} className="mt-[3px] shrink-0" aria-hidden />{l.error}</p>}
-        <p className="text-ink2">{busy ? 'Reading it now.' : l?.at ? `Read ${ago(l.at)}${facts.length ? `: ${facts.join(', ')}` : ''}.` : 'Nothing was read so far.'}</p>
+        <p className="text-ink2">{busy ? 'Reading it now.' : l?.at ? `Read ${ago(l.at)}${facts.length ? `: ${facts.join(', ')}` : ''}.` : program ? 'Nothing was read with this token so far.' : 'Nothing was read so far.'}</p>
+        {twin && <p className="text-[0.92rem] text-ink2">This is the same account as {twin.name}, so you can disconnect one of them.</p>}
+        {program && (!l?.at || l.error) && (
+          <div><p className="mb-2 text-[0.92rem] text-ink2">{CONNECTOR_NAME[c.provider]} does not answer web pages, so your computer asks it. That happens by itself when an AI tool uses Vibehangar, or right now with this command. <a href="#/connect" className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">Set up the program</a> first if you have not yet.</p><CodeBlock wrap code={`${CLI} sync ${c.provider} --now`} /></div>
+        )}
         {l?.notes.map((n) => <p key={n} className="text-[0.92rem] text-ink2">{n}</p>)}
         {c.provider === 'aws' && <p className="text-[0.92rem] text-ink2">AWS charges $0.01 each time you refresh.</p>}
         {apps.length > 0 && <AppsHere apps={apps} />}
         {service && <p className="text-[0.92rem] text-ink2">Paid through <button type="button" onClick={() => edit(service.id)} className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">{service.name}</button></p>}
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-line px-3 py-2.5">
-        <Button look="quiet" small icon={RefreshCw} busy={busy} onClick={() => void refreshNow([c.id])}>Refresh</Button>
+        {!program && <Button look="quiet" small icon={RefreshCw} busy={busy} onClick={() => void refreshNow([c.id])}>Refresh</Button>}
         <Button look="quiet" small icon={KeyRound} onClick={onToken}>Replace token</Button>
         <Button look="quiet" small icon={Pencil} onClick={() => setName(c.name)}>Rename</Button>
         <span className="flex-1" />
@@ -114,7 +122,7 @@ function Projects({ d }: { d: Data }) {
   const lists = { open, linked: rows.filter((r) => r.app), hidden: rows.filter((r) => r.ignored) }
   const list = lists[show].toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
   // Copies of other people's projects are rarely apps of your own.
-  const mine = open.filter((r) => !r.fork)
+  const mine = open.filter((r) => !r.fork && !PARTS.has(r.provider))
   const add = async (items: LiveRow[]) => {
     setBusy(true)
     await act((v) => importProjects(v, newId, items), items.length > 1 ? 'Projects added' : 'App added')
@@ -126,12 +134,12 @@ function Projects({ d }: { d: Data }) {
       {list.length ? <ul>{list.map((r) => (
         <li key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-2.5">
           <ProviderIcon id={r.provider} size={32} />
-          <div className="min-w-0 flex-1 basis-52"><p className="flex items-center gap-2"><Ext href={r.adminUrl ?? r.url} className="truncate font-semibold">{r.name}</Ext>{r.fork && <Tag>Fork</Tag>}</p><p className="truncate text-[0.92rem] text-ink2">{[several(r) && r.connection.name, r.url?.replace(/^https?:\/\//, '') || r.description || (several(r) ? r.stack : [CONNECTOR_NAME[r.provider], r.stack].filter(Boolean).join(', '))].filter(Boolean).join(', ')}</p></div>
+          <div className="min-w-0 flex-1 basis-52"><p className="flex items-center gap-2"><Ext href={r.adminUrl ?? r.url} className="truncate font-semibold">{r.name}</Ext>{r.fork && <Tag>Fork</Tag>}{r.paused && <Tag tone="warn">Paused</Tag>}</p><p className="truncate text-[0.92rem] text-ink2">{[several(r) && r.connection.name, r.url?.replace(/^https?:\/\//, '') || r.description || (several(r) ? r.stack : [CONNECTOR_NAME[r.provider], r.stack].filter(Boolean).join(', '))].filter(Boolean).join(', ')}</p></div>
           {r.updatedAt && <span className="text-[0.92rem] text-ink2 max-lg:hidden">{ago(r.updatedAt)}</span>}
           {r.ignored ? <Button small look="quiet" icon={RotateCcw} onClick={() => void act((v) => linkProject(v, newId, r, undefined), 'Shown again')}>Show again</Button> : (
             <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
               <div className="w-44 min-w-0 max-sm:flex-1"><Select aria-label={`App for ${r.name}`} value={r.app?.id ?? ''} onChange={(e) => void act((v) => linkProject(v, newId, r, e.target.value), 'Saved')}><option value="" disabled>Choose an app</option>{d.apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
-              {!r.app && <Button icon={Plus} disabled={busy} onClick={() => void add([r])}>Add as app</Button>}
+              {!r.app && !PARTS.has(r.provider) && <Button icon={Plus} disabled={busy} onClick={() => void add([r])}>Add as app</Button>}
               <IconButton icon={EyeOff} label={`Hide ${r.name}`} onClick={() => void act((v) => linkProject(v, newId, r, null), 'Hidden')} />
             </div>
           )}

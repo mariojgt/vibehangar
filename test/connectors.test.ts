@@ -6,13 +6,15 @@ import { createToken, createVault } from '../shared/auth.ts'
 import { signAws } from '../shared/aws.ts'
 import { monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
-import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, replaceToken, saveDomains, usageShares } from '../shared/live.ts'
 import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service } from '../shared/model.ts'
 import { variables } from '../shared/lookup.ts'
 import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
 import { find, findable } from '../shared/find.ts'
 import { elsewhere, placesOf } from '../shared/replace.ts'
 import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
+import { Vault } from '../shared/vault.ts'
+import { readQuietly } from '../cli/sync.ts'
 import { cli, startServer } from './helpers.ts'
 
 const NOW = Date.parse('2027-03-10T12:00:00Z')
@@ -460,6 +462,130 @@ test('connecting, refreshing, importing and real costs, end to end', async () =>
     const app = vault.get<App>(shop)!
     await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
     assert.equal((await s.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop)).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+const CF = 'https://api.cloudflare.com/client/v4'
+const page = (result: unknown[], result_info = {}) => ({ success: true, errors: [], result, result_info })
+const run = (o: { env?: string; stage?: string; status?: string; at?: string; message?: string; branch?: string }) => ({
+  url: 'https://abc.shop.pages.dev', environment: o.env ?? 'production', created_on: o.at, latest_stage: { name: o.stage ?? 'deploy', status: o.status ?? 'success', started_on: o.at, ended_on: o.at },
+  deployment_trigger: { type: 'github:push', metadata: { branch: o.branch ?? 'main', commit_message: o.message ?? 'Fix cart\n\nmore' } },
+})
+const cloudflare = (extra: Record<string, unknown> = {}) => ({
+  [`${CF}/accounts?`]: page([{ id: 'acc1', name: 'Ana' }, { id: 'acc2', name: 'Client' }], { total_pages: 1 }),
+  [`${CF}/accounts/acc1/pages/projects?page=1`]: page([{
+    name: 'shop', subdomain: 'shop.pages.dev', domains: ['shop.pages.dev', 'shop.dev'], created_on: '2027-01-01T00:00:00Z', source: { type: 'github', config: { owner: 'ana', repo_name: 'shop' } },
+    latest_deployment: run({ env: 'preview', stage: 'build', status: 'active', at: '2027-03-10T10:00:00Z', message: 'Try', branch: 'next' }), canonical_deployment: run({ at: '2027-03-09T10:00:00Z' }),
+    deployment_configs: { production: { env_vars: { MAIL_KEY: { type: 'secret_text', value: '' }, SITE: { type: 'plain_text', value: 'a-value-that-must-not-be-kept' }, 'no name': {} } }, preview: { env_vars: { SITE: { type: 'plain_text', value: 'x' } } } },
+  }], { total_pages: 2 }),
+  [`${CF}/accounts/acc1/pages/projects?page=2`]: page([{ name: 'old', subdomain: 'old.pages.dev', domains: [], latest_deployment: run({ status: 'failure', stage: 'build', at: '2027-03-01T10:00:00Z' }), canonical_deployment: null }], { total_pages: 2 }),
+  [`${CF}/accounts/acc1/workers/workers`]: page([{ name: 'api', updated_on: '2027-03-02T00:00:00Z', deployed_on: '2027-03-03T00:00:00Z', subdomain: { enabled: true, url: 'api.ana.workers.dev' } }, { name: 'draft', updated_on: '2027-03-02T00:00:00Z', deployed_on: null }], { total_pages: 1 }),
+  [`${CF}/accounts/acc2/pages/projects`]: page([]), [`${CF}/accounts/acc2/workers/workers`]: refuse(403),
+  [`${CF}/zones`]: page([{ name: 'shop.dev', account: { id: 'acc1' } }, { name: 'client.example', account: { id: 'acc2' } }, { name: 'stranger.example', account: { id: 'acc9' } }], { total_pages: 1 }),
+  [`${CF}/accounts/acc1/registrar/registrations`]: page([{ domain_name: 'shop.dev', expires_at: '2027-09-01T00:00:00Z', auto_renew: true }], { cursor: '' }),
+  ...extra,
+})
+
+test('Cloudflare: Pages, Workers and domains of every account, without the values', async () => {
+  const seen: Seen[] = []
+  const r = await readAccount('cloudflare', ' tok ', { now: NOW, fetch: fake(cloudflare(), seen) })
+  assert.equal(r.account, 'Ana, Client')
+  assert.deepEqual(r.projects.map((p) => [p.id, p.url, p.repo, p.deploy?.state]), [
+    ['pages/acc1/shop', 'https://shop.dev', 'https://github.com/ana/shop', 'ok'], ['pages/acc1/old', 'https://old.pages.dev', undefined, 'failed'],
+    ['worker/acc1/api', 'https://api.ana.workers.dev', undefined, 'ok'], ['worker/acc1/draft', undefined, undefined, undefined],
+  ])
+  assert.deepEqual(r.projects[0]!.keys, [{ name: 'MAIL_KEY', at: ['production'], hidden: true }, { name: 'SITE', at: ['production', 'preview'] }])
+  assert.ok(!JSON.stringify(r).includes('must-not-be-kept'))
+  assert.equal(r.projects[0]!.deploy!.title, 'Fix cart', 'a preview that is still being built is not the release')
+  assert.deepEqual(r.events.filter((e) => e.projectId === 'pages/acc1/shop').map((e) => [e.state, e.preview]), [['running', true], ['ok', undefined]])
+  assert.deepEqual(r.domains, [{ name: 'shop.dev', expiresOn: '2027-09-01', autoRenew: true, registrar: 'Cloudflare' }, { name: 'client.example' }], 'a domain of somebody else is left out')
+  assert.deepEqual(r.notes, ['Workers could not be read. Give the token "Workers Scripts: Read".'])
+  assert.ok(seen.every((s) => s.auth === 'Bearer tok' && s.url.startsWith(`${CF}/`)))
+
+  const one = await readAccount('cloudflare', 'tok', { scope: 'client', now: NOW, fetch: fake(cloudflare()) })
+  assert.deepEqual([one.account, one.projects, one.domains], ['Client', [], [{ name: 'client.example' }]])
+  await assert.rejects(readAccount('cloudflare', 'tok', { scope: 'nobody', fetch: fake(cloudflare()) }), /no account called "nobody". It sees Ana, Client/)
+  await assert.rejects(readAccount('cloudflare', 'tok', { fetch: fake({ [`${CF}/accounts`]: page([]) }) }), /Account Settings: Read/)
+  // What Cloudflare really answers to something that is no token, and to one that was deleted.
+  for (const [status, body] of [[400, '{"success":false,"errors":[{"code":6003,"message":"Invalid request headers"}]}'], [401, '{"success":false,"errors":[{"code":1000,"message":"Invalid API Token"}]}']] as const)
+    await assert.rejects(readAccount('cloudflare', 'tok', { fetch: fake({ [`${CF}/accounts`]: refuse(status, body) }) }), /did not accept this token/)
+})
+
+const SB = 'https://api.supabase.com/v1'
+test('Supabase: a free database that was paused is said, and it is a part of an app', async () => {
+  const routes = {
+    [`${SB}/organizations`]: [{ id: 'old-id', slug: 'ana-org', name: 'Ana' }, { id: 'x', slug: 'client-org', name: 'Client' }],
+    [`${SB}/organizations/ana-org`]: { id: 'old-id', name: 'Ana', plan: 'free' }, [`${SB}/organizations/client-org`]: refuse(403),
+    [`${SB}/projects`]: [
+      { ref: 'abcdefghijklmnopqrst', id: 'abcdefghijklmnopqrst', name: 'Shop', organization_slug: 'ana-org', region: 'eu-west-1', status: 'INACTIVE' },
+      { ref: 'bbcdefghijklmnopqrst', id: 'bbcdefghijklmnopqrst', name: 'Blog', organization_slug: 'client-org', region: 'us-east-1', status: 'ACTIVE_UNHEALTHY' },
+    ],
+  }
+  const r = await readAccount('supabase', 'tok', { now: NOW, fetch: fake(routes) })
+  assert.deepEqual([r.account, r.plan], ['Ana, Client', 'Free'])
+  assert.deepEqual(r.projects.map((p) => [p.name, p.paused, p.description]), [['Shop', true, 'Database in eu-west-1'], ['Blog', undefined, 'Database in us-east-1. It has problems.']])
+  assert.deepEqual((await readAccount('supabase', 'tok', { scope: 'Client', fetch: fake(routes) })).projects.map((p) => p.name), ['Blog'])
+  await assert.rejects(readAccount('supabase', 'tok', { fetch: fake({ [SB]: refuse(401, '{"message":"JWT could not be decoded"}') }) }), /did not accept this token/)
+})
+
+const RN = 'https://api.render.com/v1'
+test('Render: services, releases and names of variables, page by page', async () => {
+  const service = (n: number, extra = {}) => ({ cursor: `c${n}`, service: { id: `srv-${n}`, name: `s${n}`, type: 'web_service', ownerId: 'tea-1', dashboardUrl: `https://dashboard.render.com/web/srv-${n}`, updatedAt: '2027-03-01T00:00:00Z', suspended: 'not_suspended', serviceDetails: { url: `https://s${n}.onrender.com`, plan: 'free' }, ...extra } })
+  const routes = {
+    [`${RN}/owners`]: [{ cursor: 'a', owner: { id: 'tea-1', name: 'Ana', email: 'a@mail.example' } }],
+    [`${RN}/services?includePreviews=false&limit=100`]: Array.from({ length: 100 }, (_, i) => service(i, i ? {} : { repo: 'https://github.com/ana/shop', suspended: 'suspended' })),
+    [`${RN}/services?includePreviews=false&limit=100&cursor=c99`]: [service(100), service(101, { ownerId: 'tea-9' })],
+    [`${RN}/services/srv-0/deploys`]: [{ deploy: { id: 'd2', status: 'build_failed', commit: { message: 'Break it' }, createdAt: '2027-03-09T00:00:00Z' } }, { deploy: { id: 'd1', status: 'live', createdAt: '2027-03-08T00:00:00Z' } }],
+    [`${RN}/services/srv-0/env-vars`]: [{ cursor: 'x', envVar: { key: 'MAIL_KEY', value: 'a-value-that-must-not-be-kept' } }],
+  }
+  const seen: Seen[] = []
+  const r = await readAccount('render', 'tok', { now: NOW, fetch: fake(routes, seen), mine: (p) => p.id === 'srv-0' })
+  assert.deepEqual([r.account, r.projects.length], ['Ana', 101], 'without the one of another workspace')
+  const p = r.projects[0]!
+  assert.deepEqual([p.repo, p.paused, p.deploy?.state, p.deploy?.title, p.keys, p.description], ['https://github.com/ana/shop', true, 'failed', 'Break it', [{ name: 'MAIL_KEY', at: ['production'] }], 'Web service, free plan'])
+  assert.ok(!JSON.stringify(r).includes('must-not-be-kept'))
+  assert.deepEqual(r.events.map((e) => e.state), ['failed', 'ok'])
+  assert.equal(seen.length, 5, 'only what belongs to an app is asked about')
+})
+
+test('an account that only the program can read: it waits, is read when it is time, and a new token is used at once', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const app = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/ana/shop' }] } as App)
+    const id = await addConnection(vault, newId, { provider: 'cloudflare', secret: 'a' })
+    const two = await addConnection(vault, newId, { provider: 'cloudflare', secret: 'b', scope: 'Client' })
+    await addConnection(vault, newId, { provider: 'github', secret: 'c' })
+    assert.deepEqual(vault.data.connections.filter((c) => c.provider === 'cloudflare').map((c) => c.name).sort(), ['Cloudflare', 'Cloudflare 2'])
+    const seen: Seen[] = []
+    await readQuietly(vault, { fetch: fake(cloudflare(), seen) })
+    assert.ok(seen.length && seen.every((x) => x.url.startsWith(CF)), 'GitHub is read by the page')
+    assert.deepEqual(vault.data.live.map((l) => l.account).sort(), ['Ana, Client', 'Client'])
+    const asked = seen.length
+    await readQuietly(vault, { fetch: fake(cloudflare(), seen) })
+    assert.equal(seen.length, asked, 'not again so soon')
+    assert.equal(appLive(vault.data, app).state, 'ok')
+    assert.deepEqual(hostKeys(vault.data, vault.get<App>(app) as Rec<App>).map((h) => [h.provider, h.extra, h.hidden, h.url]), [['cloudflare', ['MAIL_KEY', 'SITE'], ['MAIL_KEY'], 'https://dash.cloudflare.com/acc1/pages/view/shop']])
+
+    await replaceToken(vault, id, 'd')
+    assert.ok(isDue(vault.data, vault.get<Connection>(id) as Rec<Connection>) && !isDue(vault.data, vault.get<Connection>(two) as Rec<Connection>))
+    assert.equal(vault.data.live.find((l) => l.connectionId === id)!.projects.length, 4, 'what was known stays')
+    await readQuietly(vault, { fetch: fake(cloudflare(), (seen.length = 0, seen)) })
+    assert.ok(seen.length && seen.every((x) => x.auth === 'Bearer d'))
+
+    // Somebody stopped the database of this app.
+    const sb = await addConnection(vault, newId, { provider: 'supabase', secret: 'e' })
+    await refresh(vault, sb, { fetch: fake({ [`${SB}/organizations`]: [{ id: 'o', slug: 'o', name: 'Ana' }], [`${SB}/projects`]: [{ id: 'r', ref: 'r', name: 'Shop', organization_slug: 'o', status: 'INACTIVE' }] }) })
+    await linkProject(vault, newId, liveRows(vault.data).find((r) => r.provider === 'supabase')!, app)
+    assert.ok(findIssues(vault.data).some((i) => i.title === 'Shop: Shop on Supabase is paused'))
+
+    // A token that may not use keys leaves them alone.
+    const look = await Vault.fromToken(s.url, await createToken(vault, 'look', { write: true, secrets: 'none' }, null))
+    seen.length = 0
+    await readQuietly(look, { fetch: fake(cloudflare(), seen) })
+    assert.equal(seen.length, 0)
   } finally {
     await s.stop()
   }

@@ -6,7 +6,7 @@ import { LINK_PROVIDERS, safeUrl, type App, type Data, type LiveEvent, type Rec,
 import { appColor, AppIcon, brandVar, ProviderIcon } from './icons.tsx'
 import { dayOf } from '../../shared/report.ts'
 import { addDays, showDay } from './log.tsx'
-import { refreshNow, useBusy } from './refresh.ts'
+import { readable, refreshNow, useBusy } from './refresh.ts'
 import { go } from './store.ts'
 import { ago, Button, cx } from './ui.tsx'
 import { plural } from '../../shared/text.ts'
@@ -154,7 +154,8 @@ const XMark = () => <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" 
 /** Reads every account that reports releases. AWS only reports costs, and bills each look. */
 export function RefreshButton({ d }: { d: Data }) {
   const busy = useBusy()
-  const ids = d.connections.filter((c) => c.provider !== 'aws').map((c) => c.id)
+  const ids = readable(d)
+  if (!ids.length) return null
   return <Button icon={RefreshCw} busy={busy.size > 0} onClick={() => void refreshNow(ids)}>Refresh</Button>
 }
 
@@ -162,8 +163,8 @@ export function RefreshButton({ d }: { d: Data }) {
 export function ConnectPrompt() {
   return (
     <section data-theme="dark" className="board dots flex flex-wrap items-center gap-x-8 gap-y-5 rounded-3xl px-7 py-7">
-      <div className="flex -space-x-2">{LINK_PROVIDERS.map((p) => <span key={p} className="rounded-[14px] ring-4 ring-bg"><ProviderIcon id={p} size={44} /></span>)}</div>
-      <div className="min-w-0 flex-1 basis-72"><h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">See what is really going on</h2><p className="mt-0.5 max-w-[62ch] text-ink2">Connect GitHub, Vercel, Netlify, AWS or Sentry to see releases, broken builds, security alerts, errors and what each one really charged.</p></div>
+      <div className="flex flex-wrap gap-y-1 -space-x-2">{LINK_PROVIDERS.map((p) => <span key={p} className="rounded-[14px] ring-4 ring-bg"><ProviderIcon id={p} size={44} /></span>)}</div>
+      <div className="min-w-0 flex-1 basis-72"><h2 className="font-display text-[1.35rem] font-semibold tracking-[-0.015em]">See what is really going on</h2><p className="mt-0.5 max-w-[62ch] text-ink2">Connect GitHub, Vercel, Cloudflare, Supabase, Sentry and others to see releases, broken builds, security alerts, errors and what each one really charged.</p></div>
       <Button look="primary" icon={Plug} onClick={() => go('accounts')}>Connect an account</Button>
     </section>
   )

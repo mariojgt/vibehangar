@@ -72,7 +72,7 @@ const HELP = `Vibehangar ${VERSION}
                                   as a file for your own calendar. Options: --overwrite
   domains                         Your domains, where you bought them and when they end
   domains --now                   Ask their registries first, and save the right dates
-  sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
+  sync [account] [--now]          Read the connected accounts again when it is time
   backup                          Save an encrypted backup, and remove the ones that are too old
   backup login <url> [folder]     Set that up, with a token from the web app (Settings)
   live                            Releases, builds, alerts and errors of each app
