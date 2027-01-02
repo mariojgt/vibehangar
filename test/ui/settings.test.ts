@@ -10,6 +10,15 @@ import { Vault } from '../../shared/vault.ts'
 import { cli } from '../helpers.ts'
 import { open, startUi } from './browser.ts'
 
+/** Saving goes on after the page shows its answer. */
+async function until(done: () => Promise<boolean>) {
+  for (let i = 0; i < 40; i++) {
+    if (await done()) return
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  assert.fail('It did not happen in time')
+}
+
 test('settings: a new recovery key needs the password, other devices can be locked, and wrong passwords are reported', async () => {
   const ui = await startUi()
   try {
@@ -75,6 +84,8 @@ test('the vault gets new encryption keys from the settings page, and the new rec
     await box.getByLabel('Master password').fill(PASSWORD)
     await box.getByRole('button', { name: 'Change the keys' }).click()
     await box.getByText('Save your new recovery key').waitFor()
+    // Should the page lock now, the next sign-in says that nobody has the key.
+    await until(async () => !!(await signIn(url, PASSWORD)).data.settings.recoveryUnsaved)
 
     // Neither Escape nor a click next to it hides the key that is shown once.
     for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
@@ -84,11 +95,56 @@ test('the vault gets new encryption keys from the settings page, and the new rec
     await box.getByLabel('I saved it somewhere safe').check()
     await box.getByRole('button', { name: 'Done' }).click()
     await box.waitFor({ state: 'hidden' })
+    await until(async () => !(await signIn(url, PASSWORD)).data.settings.recoveryUnsaved)
 
     assert.equal((await (await unlockWithRecovery(url, key)).readSecrets([id])).get(id), 'still the same')
     await assert.rejects(Vault.fromToken(url, token), /not valid/)
     await open(p, '/activity')
     await p.getByText('gave the vault new encryption keys').waitFor()
+    assert.deepEqual(ui.problems.filter((x) => !x.includes('403')), [])
+  } finally {
+    await ui.stop()
+  }
+})
+
+test('a recovery key that was shown and not confirmed is not forgotten, and leaving the page locks it', async () => {
+  const ui = await startUi()
+  try {
+    const { url } = await ui.server()
+    await createVault(url, 'test-code', PASSWORD)
+    const p = await ui.page()
+    const signInHere = async () => {
+      await p.getByLabel('Master password').fill(PASSWORD)
+      await p.keyboard.press('Enter')
+      await p.getByRole('link', { name: 'Settings' }).first().waitFor()
+    }
+    await p.goto(url)
+    await signInHere()
+    await open(p, '/settings')
+    await p.getByLabel('Your password').fill(PASSWORD)
+    await p.getByRole('button', { name: 'Create new recovery key' }).click()
+    await p.getByText('It is shown once').waitFor()
+    await until(async () => !!(await signIn(url, PASSWORD)).data.settings.recoveryUnsaved)
+
+    // The browser may keep the page for the Back button, with everything it has in memory.
+    const owner = await signIn(url, PASSWORD)
+    const sessions = async () => (await owner.api.json<unknown[]>('GET', '/sessions')).length
+    const before = await sessions()
+    await p.evaluate(() => void dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    await p.getByLabel('Master password').waitFor()
+    assert.equal(await p.locator('code').count(), 0)
+    await until(async () => (await sessions()) === before - 1)
+    await signInHere()
+    await open(p, '/')
+    await p.getByRole('region', { name: 'Recovery key' }).getByRole('button', { name: 'Open Settings' }).click()
+    await p.getByText('Your last recovery key was shown').waitFor()
+    await p.getByLabel('Your password').fill(PASSWORD)
+    await p.getByRole('button', { name: 'Create new recovery key' }).click()
+    const key = (await p.locator('code').innerText()).replace(/\s/g, '')
+    await p.getByRole('button', { name: 'I saved it somewhere safe' }).click()
+    await p.getByRole('button', { name: 'Create new recovery key' }).waitFor()
+    assert.equal(await p.getByText('Your last recovery key was shown').count(), 0)
+    assert.equal((await unlockWithRecovery(url, key)).data.settings.recoveryUnsaved, undefined)
     assert.deepEqual(ui.problems.filter((x) => !x.includes('403')), [])
   } finally {
     await ui.stop()

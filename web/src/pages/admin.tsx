@@ -281,7 +281,20 @@ export function SettingsPage() {
           <Passkeys />
           <Card title="Recovery key">
             <p className="mb-3 text-ink2">Opens the vault if you forget the password. Create a new one if the old one was lost or seen by someone. The old one stops working, and other devices have to sign in again.</p>
-            {recovery ? <><RecoveryKeyBox recoveryKey={recovery} /><StillOpen /></> : <NewRecoveryKey onMade={setRecovery} />}
+            {recovery ? <>
+              <RecoveryKeyBox recoveryKey={recovery} />
+              <p className="mt-4 text-ink2">It is shown once. Keep it somewhere other than this computer.</p>
+              <Button look="primary" className="mt-3" onClick={() => void saveSettings({ recoveryUnsaved: undefined }, 'Recovery key confirmed').then((ok) => ok && setRecovery(null))}>I saved it somewhere safe</Button>
+              <StillOpen />
+            </> : <>
+              {s.recoveryUnsaved && (
+                <div className="mb-4 rounded-xl bg-warn-soft px-4 py-3">
+                  <p>Your last recovery key was shown, and then the page was closed or locked before you said that it is saved. If you do not have it, make a new one here.</p>
+                  <Button small className="mt-2.5" onClick={() => void saveSettings({ recoveryUnsaved: undefined }, 'Recovery key confirmed')}>I have it</Button>
+                </div>
+              )}
+              <NewRecoveryKey onMade={setRecovery} />
+            </>}
           </Card>
           <NewKeys onBackup={backup} />
           <Card title="Trash and history">
@@ -366,7 +379,7 @@ function NewRecoveryKey({ onMade }: { onMade: (key: string) => void }) {
   const [busy, setBusy] = useState(false)
   const make = async () => {
     setBusy(true)
-    await act(async (v) => onMade(await replaceRecoveryKey(v, password)))
+    await act(async (v) => onMade(await replaceRecoveryKey(v, password))) && await saveSettings({ recoveryUnsaved: true })
     setBusy(false)
   }
   return (
@@ -393,6 +406,7 @@ function NewKeys({ onBackup }: { onBackup: () => Promise<boolean> }) {
     return () => removeEventListener('beforeunload', stay)
   }, [busy])
   const close = () => {
+    if (recovery && saved) void saveSettings({ recoveryUnsaved: undefined })
     setOpen(false)
     setPassword('')
     setRecovery(null)
@@ -401,7 +415,8 @@ function NewKeys({ onBackup }: { onBackup: () => Promise<boolean> }) {
   }
   const start = async () => {
     setDone(0)
-    await act(async (v) => setRecovery(await changeLocks(v, password, (p) => (stillHere(), setDone(p)))))
+    // Written down first thing, because a page that locks or closes now takes the only copy with it.
+    await act(async (v) => setRecovery(await changeLocks(v, password, (p) => (stillHere(), setDone(p))))) && await saveSettings({ recoveryUnsaved: true })
     setDone(null)
   }
   return (

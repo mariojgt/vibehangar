@@ -83,7 +83,7 @@ const ENTITY: Record<Kind, Fix> = {
   secret: shape<Secret>({ appId: [text, ''], environmentId: [text, ''], key: [text, 'WITHOUT_A_NAME'], serviceId: text, note: text, order: [number, 0], fp: text, changedAt: [number, 0], expiresOn: day }),
   file: shape<FileEntry>({ appId: [text, ''], name: [text, NAMELESS], purpose: text, size: [number, 0], mime: text, path: text, notes: text, expiresOn: day }),
   task: shape<Task>({ appId: [text, ''], title: [text, NAMELESS], done: [yesNo, false], priority: oneOf(['low', 'normal', 'high']), due: day, notes: text, createdAt: [number, 0] }),
-  settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text }),
+  settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo }),
   connection: shape<Connection>({ provider: [oneOf(LINK_PROVIDERS), undefined], name: [text, NAMELESS], scope: text, serviceId: text, updatePrice: yesNo, projects: [byName(orNull(text)), {}] }),
   live: shape<Live>({
     connectionId: [text, ''], at: [number, 0], error: text, failedAt: number, account: [text, ''], plan: text, notes: [list(text), []], projects: [list(project), []],

@@ -87,20 +87,25 @@ export function openVault(v: Vault): void {
   emit()
   void v.lookBack(seen.get()).then(() => (emit(), seen.save(v)))
 }
-export function lock(): void {
-  const v = vault
+function forget(): void {
   vault = null
   toasts = []
   openDialogs.clear()
   for (const d of document.querySelectorAll('dialog')) d.close()
   emit()
+}
+export function lock(): void {
+  const v = vault
+  forget()
   if (v) void v.api.json('POST', '/logout').catch(() => {})
 }
 
-// A page that is closed or loaded again has forgotten its keys. Its sign-in is of no use any more, so it ends too.
-addEventListener('pagehide', (e) => {
+// Leaving the page ends its sign-in too. The browser may keep the page for the Back button, so it forgets its keys as well.
+addEventListener('pagehide', () => {
+  if (!vault) return
   // Nobody waits for the answer any more, and it is sent all the same.
-  if (vault && !e.persisted) void fetch(`${vault.api.base}/api/logout`, { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${vault.api.auth}` } }).catch(() => {})
+  void fetch(`${vault.api.base}/api/logout`, { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${vault.api.auth}` } }).catch(() => {})
+  forget()
 })
 
 // ---- toasts

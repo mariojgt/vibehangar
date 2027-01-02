@@ -202,6 +202,8 @@ export interface Settings {
   lastBackupAt?: number
   /** Version of the terms that was accepted. Since 0.7.8 the server keeps this. */
   terms?: string
+  /** A new recovery key was shown, and nobody has said yet that it is saved somewhere. */
+  recoveryUnsaved?: boolean
 }
 
 // ---- accounts at other providers, and what was last read from them
@@ -224,6 +226,7 @@ export interface Connection {
 }
 export type RunState = 'ok' | 'failed' | 'running' | 'stopped'
 export type AlertLevel = 'critical' | 'high' | 'medium' | 'low'
+export const LEVELS: AlertLevel[] = ['critical', 'high', 'medium', 'low']
 export interface LiveRun { state: RunState; at: number; title?: string; branch?: string; url?: string }
 /** The name of a variable that a host has, and where it uses it. Never its value. */
 export interface LiveKey {

@@ -1,6 +1,6 @@
 import { CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
-import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
-import { slugify } from './model.ts'
+import type { App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
+import { LEVELS, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { setVariables, uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
@@ -55,7 +55,6 @@ const withRow = <T extends { projectId: string }>(d: Data, pick: (l: Live) => T[
   }))
 }
 export const liveEvents = (d: Data): (LiveEvent & { row: LiveRow })[] => withRow(d, (l) => l.events).sort((a, b) => b.at - a.at)
-export const LEVELS: AlertLevel[] = ['critical', 'high', 'medium', 'low']
 export const liveAlerts = (d: Data): (LiveAlert & { row: LiveRow })[] => withRow(d, (l) => l.alerts).sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || b.at - a.at)
 
 export interface AppLive {

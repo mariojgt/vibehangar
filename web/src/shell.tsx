@@ -17,7 +17,7 @@ import { SecurityPage } from './pages/security.tsx'
 import { ServicePage } from './pages/service.tsx'
 import { ToolsPage } from './pages/tools.tsx'
 import { useAutoRefresh } from './refresh.ts'
-import { act, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
+import { act, go, lock, redraw, seen, toast, useData, useRoute, useVaultOrNull } from './store.ts'
 import { olderText } from '../../shared/text.ts'
 import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { closeReplace, Replace } from './replace.tsx'
@@ -69,6 +69,18 @@ function Older() {
     <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-warn-soft px-5 py-2.5 md:px-8">
       <p className="min-w-0 flex-1 basis-60">{olderText(v, 'this browser')}</p>
       <Button small onClick={accept}>This is expected</Button>
+    </div>
+  )
+}
+
+/** A recovery key is shown once. When the page closed or locked itself at that moment, nobody has it. */
+function RecoveryUnsaved() {
+  const v = useVaultOrNull()
+  if (!v?.data.settings.recoveryUnsaved) return null
+  return (
+    <div role="region" aria-label="Recovery key" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-warn-soft px-5 py-2.5 md:px-8">
+      <p className="min-w-0 flex-1 basis-60">Nobody confirmed that your recovery key is saved. Without it, a forgotten password locks you out for good.</p>
+      <Button small onClick={() => go('settings')}>Open Settings</Button>
     </div>
   )
 }
@@ -125,7 +137,7 @@ export default function Shell() {
         <AiSwitch />
         <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
-      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged /><NewTerms />{view(route)}</main>
+      <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged />{route[0] !== 'settings' && <RecoveryUnsaved />}<NewTerms />{view(route)}</main>
       <Editor />
       <Replace />
       <SearchBox open={search} onClose={() => setSearch(false)} pages={PAGES} />
