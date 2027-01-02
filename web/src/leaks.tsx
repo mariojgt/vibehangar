@@ -36,7 +36,7 @@ export function Leaks({ list, apps }: { list: ReturnType<typeof allLeaks>; apps?
               <li key={app.id + leak.file + leak.what.join()} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                 {apps && <a href={`#/apps/${app.slug}/variables`} className="flex items-center gap-2 font-medium hover:underline"><AppIcon app={app} size={22} />{app.name}</a>}
                 <span className="min-w-0 flex-1 basis-60 font-mono text-[0.88rem] [overflow-wrap:anywhere]">{leak.what.join(', ')}<span className="text-ink2"> in {leak.file}{leak.line ? `:${leak.line}` : ''}</span></span>
-                <Button small look="quiet" icon={Check} aria-label={`This is fine: ${leak.file}`} onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), ...leakIds(leak)])] }), 'Marked as fine')}>This is fine</Button>
+                <Button small look="quiet" icon={Check} className="max-sm:-ml-2" aria-label={`This is fine: ${leak.file}`} onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), ...leakIds(leak)])] }), 'Marked as fine')}>This is fine</Button>
               </li>
             ))}</ul>
           </section>

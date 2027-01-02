@@ -20,7 +20,7 @@ describe('every page', { concurrency: 3 }, () => {
   for (const [name, options] of Object.entries({
     light: { colorScheme: 'light' },
     dark: { colorScheme: 'dark' },
-    phone: { colorScheme: 'light', viewport: { width: 375, height: 800 }, hasTouch: true },
+    phone: { colorScheme: 'light', viewport: { width: 320, height: 700 }, hasTouch: true },
   } as const))
     test(`every page fits and is accessible: ${name}`, async () => {
       const p = await ui.page(options)
