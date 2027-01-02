@@ -105,6 +105,25 @@ test('missing keys: nowhere, only in production, and accepted under another name
   assert.deepEqual([s.missing.filter((n) => n.group === 'keys').map((n) => n.title), s.skipped.map((n) => n.title)], [['STRIPE_SECRET_KEY'], ['RESEND_API_KEY', 'EXTRA']])
 })
 
+test('a missing key says which host has it already, and which login makes a new one', () => {
+  const needs = scan({ keys: ['STRIPE_SECRET_KEY', 'RESEND_API_KEY', 'DEPLOY_TOKEN', 'CRON_SECRET'].map((k) => ({ key: k, from: 'a.ts' })) })
+  const both = ['production' as const]
+  const live = (id: string, connectionId: string, project: object) => rec(id, { kind: 'live', connectionId, at: 1, projects: [{ id: 'shop', name: 'shop', repo: 'https://github.com/ana/shop', ...project }], alerts: [], costs: [], events: [] } as unknown as Entity)
+  const d = toData([
+    app({ needs, repos: [{ url: 'https://github.com/ana/shop' }] }), env('l', 'local'), env('p', 'production'), key('CRON_SECRET', 'p'), key('OTHER', 'l'), key('OTHER', 'p'),
+    rec('s', { kind: 'service', name: 'Stripe', provider: 'stripe', category: 'payments', appIds: [], account: 'ana' } as unknown as Entity),
+    rec('v', { kind: 'connection', provider: 'vercel', name: 'Vercel', projects: { shop: 'a' } } as unknown as Entity), rec('g', { kind: 'connection', provider: 'github', name: 'GitHub', projects: { shop: 'a' } } as unknown as Entity),
+    live('lv', 'v', { keys: [{ name: 'STRIPE_SECRET_KEY', at: both }, { name: 'RESEND_API_KEY', at: both, hidden: true }, { name: 'CRON_SECRET', at: both }] }), live('lg', 'g', { secrets: ['DEPLOY_TOKEN'] }),
+  ])
+  const got = (k: string) => appNeeds(d, d.apps[0]!).missing.find((n) => n.title === k)!
+  assert.equal(got('STRIPE_SECRET_KEY').onHost, 'Vercel')
+  assert.match(got('STRIPE_SECRET_KEY').text, /Vercel has it\. You sign in to Stripe as ana\.$/)
+  assert.equal(got('RESEND_API_KEY').onHost, undefined)
+  assert.match(got('RESEND_API_KEY').text, /Vercel has it, but nobody can read it there\.$/)
+  assert.match(got('DEPLOY_TOKEN').text, /GitHub Actions has it, but nobody can read it there\.$/)
+  assert.deepEqual([got('CRON_SECRET').onHost, /Vercel/.test(got('CRON_SECRET').text)], [undefined, false], 'production has it here already, and only this computer lacks it')
+})
+
 test('a phone app needs its account, signing key and passwords', () => {
   const base = [app({ phones: { android: { id: 'com.me.shop', keystore: '/safe/upload.jks' } } })]
   const state = (more: Rec[]) => { const d = toData([...base, ...more]); return Object.fromEntries(appNeeds(d, d.apps[0]!).needs.filter((n) => n.group === 'phones').map((n) => [n.id.slice(8), n.ok])) }
