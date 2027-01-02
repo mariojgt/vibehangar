@@ -114,10 +114,12 @@ test('keys map to providers', () => {
   assert.equal(id('DO_SPACES_KEY'), 'digitalocean')
   assert.equal(id('GEMINI_API_KEY'), 'gemini')
   for (const [key, want] of Object.entries({
-    AZURE_OPENAI_API_KEY: 'azure', OPENAI_API_KEY: 'openai', GROQ_API_KEY: 'groq', XAI_API_KEY: 'xai', X_API_KEY: 'x', SQUARESPACE_TOKEN: 'squarespace', SQUARE_ACCESS_TOKEN: 'square', NPM_TOKEN: 'npm',
+    AZURE_OPENAI_API_KEY: 'azure', OPENAI_API_KEY: 'openai', GROQ_API_KEY: 'groq', XAI_API_KEY: 'xai', X_BEARER_TOKEN: 'x', SQUARESPACE_TOKEN: 'squarespace', SQUARE_ACCESS_TOKEN: 'square', NPM_TOKEN: 'npm',
     CONVERTKIT_API_KEY: 'kit', CONVEX_DEPLOYMENT: 'convex', VAULT_TOKEN: 'vault', HCAPTCHA_SECRET: 'hcaptcha', WHATSAPP_TOKEN: 'whatsapp', NEW_RELIC_LICENSE_KEY: 'new-relic', DOCKER_PASSWORD: 'docker-hub', N8N_HOST: 'n8n',
+    STRIPEKEY: 'stripe', MONGODB_URI: 'mongodb', MONGO_URL: 'mongodb', POSTGRESQL_URL: 'postgresql', MYSQLHOST: 'mysql', MEILISEARCH_HOST: 'meilisearch', ANDROID_KEYSTORE_PASSWORD: 'google-play', GOOGLE_API_KEY: 'google-cloud', SENTRYDSN: 'sentry', S3_BUCKET: 'aws',
+    RESEND_API_KEY: 'resend', RESEND_KEY: 'resend', META_APP_SECRET: 'meta', NEXT_PUBLIC_META_PIXEL_ID: 'meta', CIRCLECI_TOKEN: 'circleci', CIRCLE_TOKEN: 'circleci', VITE_TIKTOK_PIXEL: 'tiktok', SLACK_BOT_TOKEN: 'slack', COCKROACHDB_URL: 'cockroachdb', DATABASE_POSTGRES_URL: 'postgresql',
   })) assert.equal(id(key), want, key)
-  for (const key of ['MAX_API_CALLS', 'VAULT_NAME', 'TRIGGER_DELAY', 'SEGMENT_SIZE', 'DAILY_LIMIT', 'PROBABLY_ON', 'DOCKER_HOST', 'CIRCLE_RADIUS', 'KIT_NAME', 'UNITY_SCALE', 'TEMPORAL_BLUR']) assert.equal(id(key), undefined, key)
+  for (const key of ['MAX_API_CALLS', 'VAULT_NAME', 'TRIGGER_DELAY', 'SEGMENT_SIZE', 'DAILY_LIMIT', 'PROBABLY_ON', 'DOCKER_HOST', 'CIRCLE_RADIUS', 'KIT_NAME', 'UNITY_SCALE', 'TEMPORAL_BLUR', 'NEXT_PUBLIC_META_TITLE', 'X_API_KEY', 'TIKTOKEN_CACHE_DIR', 'VISIONOS_TARGET', 'TAXI_API_KEY', 'CIRCLE_API_KEY', 'MAX_NOTIONAL', 'OTP_RESEND_DELAY', 'REDISTRIBUTE', 'GROQUETTE_ID']) assert.equal(id(key), undefined, key)
   assert.equal(id('GOOGLE_SITE_VERIFICATION'), undefined)
   assert.equal(id('APP_NAME'), undefined)
   assert.equal(looksSensitive('STRIPE_SECRET_KEY'), true)
@@ -140,6 +142,10 @@ test('frameworks are found in project files of many languages', () => {
   assert.deepEqual(find('pubspec.yaml', 'name: x\ndependencies:\n  flutter:\n    sdk: flutter'), ['Flutter'])
   assert.deepEqual(find('build.gradle.kts', 'plugins { id("org.springframework.boot") version "3.4.0" }'), ['Spring Boot'])
   assert.deepEqual(findFrameworks(['next', 'react', 'react-dom', 'typescript'], () => false), ['Next.js', 'TypeScript'], 'Next.js already says React')
+  for (const [name, want] of [['paddlepaddle', undefined], ['paddleocr', undefined], ['paddle-python-sdk', 'paddle'], ['@paddle/paddle-js', 'paddle'], ['laravel/cashier-paddle', 'paddle']]) assert.equal(providerForPackage(name!)?.id, want, name)
+  const t = performance.now()
+  for (const [file, text] of [['requirements.txt', '\n'.repeat(1e6)], ['pyproject.toml', `"a${'['.repeat(1e6)}`], ['pyproject.toml', '"a[\n'.repeat(3e5)], ['Gemfile', ' '.repeat(1e6)], ['go.mod', ' \n'.repeat(5e5)], ['pom.xml', '<groupId>'.repeat(1e5)], ['Cargo.toml', `[${'a-'.repeat(5e5)}`]]) packagesIn(file!, text!)
+  assert.ok(performance.now() - t < 1500, `${performance.now() - t} ms`)
   assert.ok(packagesIn('requirements.txt', 'boto3').some((n) => providerForPackage(n.replace(/^py:/, ''))?.id === 'aws'))
 })
 

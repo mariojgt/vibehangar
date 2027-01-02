@@ -60,8 +60,10 @@ const lines = (text: string, re: RegExp, lang: string): string[] => [...text.mat
 /** The packages that a project file of another language than JavaScript and PHP asks for. Good enough to recognise names, not a full parser. */
 export function packagesIn(file: string, text: string): string[] {
   const name = file.slice(file.lastIndexOf('/') + 1)
+  // Empty lines and very long ones say nothing, and would make the patterns below slow.
+  text = text.split('\n').filter((l) => l.length < 500 && l.trim()).join('\n')
   if (/^requirements[\w.-]*\.txt$/.test(name)) return lines(text, /^\s*([A-Za-z][\w.-]*)/gm, 'py')
-  if (name === 'pyproject.toml' || name === 'Pipfile') return [...lines(text, /^\s*["']([A-Za-z][\w.-]*)[^"'\n]*["']\s*,?\s*(?:#.*)?$/gm, 'py'), ...lines(text, /["']([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*[<>=~!][^"'\n]*["']/g, 'py'), ...lines(text, /^([A-Za-z][\w.-]*)\s*=\s*["'{]/gm, 'py')]
+  if (name === 'pyproject.toml' || name === 'Pipfile') return [...lines(text, /^\s*["']([A-Za-z][\w.-]*)[^"'\n]*["']\s*,?\s*(?:#.*)?$/gm, 'py'), ...lines(text, /["']([A-Za-z][\w.-]*)(?:\[[^\]\n]*\])?\s*[<>=~!][^"'\n]*["']/g, 'py'), ...lines(text, /^([A-Za-z][\w.-]*)\s*=\s*["'{]/gm, 'py')]
   if (name === 'Gemfile') return lines(text, /^\s*gem\s+["']([\w-]+)["']/gm, 'rb')
   if (name === 'go.mod') return lines(text, /^\s*(?:require\s+)?([\w.-]+\.[a-z]+\/[\w./-]+)\s+v\d/gm, 'go')
   if (name === 'Cargo.toml') return lines(/^\s*\[(?:workspace\.)?(?:[\w-]+-)?dependencies[^\]]*\][\s\S]*/m.exec(text)?.[0] ?? '', /^\s*(?:\[(?:[\w-]+-)?dependencies\.)?([a-z][\w-]*)(?:\s*=|\])/gm, 'rs')

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, sep } from 'node:path'
 import { completable } from '@modelcontextprotocol/sdk/server/completable.js'
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -455,7 +455,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     const a = appOf(v, app)
     const full = expand(path)
     checkReadForTools(full)
-    const rel = a.localPath && full.startsWith(a.localPath + '/') ? full.slice(a.localPath.length + 1) : undefined
+    const home = a.localPath && expand(a.localPath)
+    const rel = home && full.startsWith(home + sep) ? full.slice(home.length + 1).split(sep).join('/') : undefined
     const id = await v.uploadFile({ appId: a.id, name: basename(full), purpose, notes, path: rel }, readSmallFile(full))
     return `Saved ${basename(full)} (id ${id}).`
   })

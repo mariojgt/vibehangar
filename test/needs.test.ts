@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -149,4 +149,31 @@ test('saving, checking and finding projects on this computer', async (t) => {
   assert.equal(projectsIn(vault.data, dir)[0]!.app?.id, saved.id)
   const help = await cli(['--help'], { VIBEHANGAR_HOME: join(dir, 'nobody') })
   assert.match(help.out, /check \[app\]/)
+})
+
+test('odd project files do not stop a scan', (t) => {
+  for (const text of ['null', '[]', '"x"', '{', '{"engines":{"node":22},"scripts":{"dev":1,"build":["x"]},"packageManager":5,"dependencies":"next","description":7}', '{"scripts":null,"engines":"x","require":{"php":8}}']) {
+    const s = scanProject(project(t, { 'package.json': text, 'composer.json': text, 'src/a.ts': 'x' }))
+    assert.equal(s.needs.tools.find((x) => x.id === 'node')?.version, undefined, text)
+    assert.ok(s.needs.tools.every((x) => versionFits('22.1.0', x.version)))
+  }
+  const start = performance.now()
+  const big = '\n'.repeat(1_500_000)
+  const s = scanProject(project(t, { '.git/config': `[remote "origin"]${big}\n\turl = https://github.com/me/slow.git\n`, 'docker-compose.yml': `${big}  image: redis:7`, 'android/app/build.gradle': "apply 'key.properties'", 'android/key.properties': `${big}storeFile=x`, 'README.md': `# Setup${big}` }))
+  assert.equal(s.repo, 'https://github.com/me/slow')
+  assert.deepEqual(s.needs.local.map((x) => x.name), ['Redis'])
+  assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`)
+})
+
+test('worktrees, linked .env files and other ways to write a folder', async (t) => {
+  const main = project(t, { 'package.json': '{}', '.git/config': '[core]\n\tbare = false\n[remote "backup"]\n\turl = https://github.com/me/other.git\n[remote "origin"]\n\turl = git@github.com:me/shop.git\n', '.git/worktrees/one/commondir': '../..\n', 'shared/.env': 'A=1\n' })
+  const tree = project(t, { 'package.json': '{}', '.git': `gitdir: ${join(main, '.git/worktrees/one')}\n`, 'secret.txt': 'B=2' })
+  symlinkSync(join(main, 'shared/.env'), join(tree, '.env'))
+  symlinkSync(join(tree, 'secret.txt'), join(tree, '.env.production'))
+  symlinkSync(join(tree, 'nowhere/.env'), join(tree, '.env.staging'))
+  const s = scanProject(tree)
+  assert.equal(s.repo, 'https://github.com/me/shop')
+  assert.deepEqual(s.envs.map((e) => [e.file, e.pairs.length]), [['.env', 1]])
+  const at = (localPath: string) => projectsIn(toData([{ id: 'a', rev: 1, updatedAt: 0, hasSecret: false, kind: 'app', name: 'Tree', slug: 'tree', status: 'live', localPath } as Rec<App>]), tree)[0]!.app?.id
+  assert.deepEqual([at(tree), at(`${tree}/`), at('/somewhere/else')], ['a', 'a', undefined])
 })
