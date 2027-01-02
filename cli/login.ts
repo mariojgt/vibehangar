@@ -12,7 +12,7 @@ import { lastAddress, type Config } from './config.ts'
 
 /** Where somebody without a server of their own has the vault. */
 const LIVE = 'https://vibehangar.com'
-const MINUTES = 10
+export const MINUTES = 10
 const isLocal = (host: string) => ['localhost', '127.0.0.1', '[::1]'].includes(host)
 
 /** The address as the rest of the program needs it, whether typed or copied from the browser. */
@@ -32,7 +32,7 @@ export function tidy(said: string, allowHttp = false): string {
 
 /** What a server says about itself. Nothing when it answers in another way, which the sign-in then explains. */
 const statusOf = (url: string) =>
-  new Api(url).json<{ hosted?: unknown }>('GET', '/status').catch((e: unknown) => {
+  new Api(url).json<{ hosted?: unknown; version?: string }>('GET', '/status').catch((e: unknown) => {
     if (e instanceof ApiError && !e.status) throw e
     return null
   })
@@ -68,6 +68,8 @@ export async function askToken(): Promise<string> {
 
 // ------------------------------------------------------------------ with the browser
 
+export class Cancelled extends Error {}
+
 /** Not over SSH, where the browser is on another computer and could not reach this program. */
 export const hasBrowser = (): boolean =>
   !process.env.SSH_CONNECTION && !process.env.SSH_TTY && (process.platform === 'darwin' || process.platform === 'win32' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY || process.env.WSL_DISTRO_NAME))
@@ -100,11 +102,38 @@ async function bodyOf(req: IncomingMessage): Promise<URLSearchParams> {
   return new URLSearchParams(text)
 }
 
+export interface Asked {
+  site: string
+  /** Nobody said where the vault is, so this is a guess. */
+  guessed: boolean
+  /** On this computer. It leads to the site, once. */
+  link: string
+  /** The page shows the same one. */
+  code: string
+}
+interface How {
+  /** Called once the browser is on its way. */
+  asked: (a: Asked) => void
+  /** With the login, before the browser shows how it went. Gives back what to say there. */
+  done: (login: Config, tools: string[]) => string
+  /** The AI tool that needs it. */
+  by?: string
+  /** AI tools that could be connected at the same time. */
+  tools?: string[]
+  allowHttp?: boolean
+}
+/** Since this version the page understands which AI tool asks, and lets the owner choose some. */
+const knowsTools = (version = '') => {
+  const [a = 0, b = 0, c = 0] = version.split('.').map(Number)
+  return a * 1e6 + b * 1e3 + c >= 7130
+}
+
 /** Opens the web app, waits until the owner has agreed there, and gives back what the page sent to this computer. */
-export async function askBrowser(given: string | undefined, say: (s: string) => void, allowHttp?: boolean): Promise<Config & { vault: Vault }> {
+export async function askBrowser(given: string | undefined, { asked, done: finish, by, tools, allowHttp }: How): Promise<Config & { vault: Vault }> {
   const said = given ?? lastAddress()
   const site = tidy(said ?? LIVE, allowHttp)
-  const hosted = !!(await statusOf(site))?.hosted
+  const status = await statusOf(site)
+  const hosted = !!status?.hosted
   const { origin, pathname, hostname: host } = new URL(site)
   const front = hosted && !/\/v\/[^/]+$/.test(pathname)
 
@@ -137,7 +166,7 @@ export async function askBrowser(given: string | undefined, say: (s: string) => 
         const body = await bodyOf(req)
         if (body.get('no') === asking.state) {
           await show(res, 200, 'Nothing was connected', 'You chose Cancel. You can close this tab.')
-          return end(() => fail(new Error('Cancelled in the browser. Nothing was connected.')))
+          return end(() => fail(new Cancelled('Cancelled in the browser. Nothing was connected.')))
         }
         const handed = await open(body.get('box') ?? '').catch(() => null)
         if (!handed || busy) return show(res, 400, 'That did not work', 'This answer belongs to another request. Run the command again in your terminal.')
@@ -147,7 +176,7 @@ export async function askBrowser(given: string | undefined, say: (s: string) => 
           await show(res, 400, 'That did not work', result.message)
           return end(() => fail(result))
         }
-        await show(res, 200, 'This computer is connected', 'You can close this tab and go back to your terminal.', result.url)
+        await show(res, 200, 'This computer is connected', finish({ url: result.url, token: result.token }, handed.tools ?? []), result.url)
         end(() => done(result))
       }
       answer().catch(() => void (res.headersSent ? res.end() : show(res, 400, 'That did not work', 'Run the command again in your terminal.')))
@@ -156,13 +185,10 @@ export async function askBrowser(given: string | undefined, say: (s: string) => 
     const timer = setTimeout(() => (server.closeAllConnections(), end(() => fail(new Error(`Nobody agreed in the browser within ${MINUTES} minutes. Run the command again.`)))), MINUTES * 60000)
     server.once('error', (e) => end(() => fail(e)))
     server.listen(0, '127.0.0.1', () => {
-      request = ask(port(), hostname().replace(/\.(local|lan|home)$/i, ''))
+      request = ask(port(), hostname().replace(/\.(local|lan|home)$/i, ''), knowsTools(status?.version) ? { ...(by && { by }), ...(tools?.length && { tools }) } : {})
       request.then(async ({ asking }) => {
         const link = `http://127.0.0.1:${port()}/`
-        say(`Opening ${site} in your browser.${said ? '' : ' If your vault is on your own server, stop this and run login <its address>.'}`)
-        say(`If nothing opens, go to ${link}\n`)
-        say(`Sign in there and check that it shows this code:  ${await checkCode(asking)}\n`)
-        say(`Waiting for you, for up to ${MINUTES} minutes...`)
+        asked({ site, guessed: !said, link, code: await checkCode(asking) })
         openBrowser(link)
       }).catch((e: unknown) => end(() => fail(e)))
     })

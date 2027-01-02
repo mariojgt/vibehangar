@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Vault } from '../shared/vault.ts'
 import { ownFile } from './config.ts'
 import { writeNew } from './files.ts'
-import { createMcpServer } from './mcp.ts'
+import { createMcpServer, type Open } from './mcp.ts'
 
 /** The key other programs need to talk to this one. Made once, readable only by this user. */
 export function httpKey(): string {
@@ -32,12 +32,15 @@ const hostOf = (url: string) => {
  * MCP over HTTP for tools that cannot start a program, such as ones in a container.
  * It decrypts, so it only listens on this computer and asks for a key.
  */
-export async function serveHttp(open: () => Promise<Vault>, version: string, port: number, key = httpKey()): Promise<{ server: Server; url: string }> {
+export async function serveHttp(open: Open, version: string, port: number, key = httpKey()): Promise<{ server: Server; url: string }> {
   let vault: Promise<Vault> | null = null
-  const shared = () => (vault ??= open().catch((e: unknown) => {
-    vault = null
-    throw e
-  }))
+  const shared: Open = (by, again) => {
+    if (again) vault = null
+    return (vault ??= open(by, again).catch((e: unknown) => {
+      vault = null
+      throw e
+    }))
+  }
   const server = createServer((req, res) => {
     const refuse = (status: number, message: string) => void res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }))
     if (!LOCAL.has(hostOf(`http://${req.headers.host}`)) || (req.headers.origin && !LOCAL.has(hostOf(req.headers.origin)))) return refuse(403, 'Only programs on this computer can connect.')

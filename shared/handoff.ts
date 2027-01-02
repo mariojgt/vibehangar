@@ -16,11 +16,17 @@ export interface Asking {
   key: string
   /** What the computer calls itself. Anybody can write anything here. */
   name: string
+  /** The AI tool that needs it, as an id of shared/clients.ts. */
+  by?: string
+  /** AI tools on this computer that could be connected at the same time. */
+  tools?: string[]
 }
 export interface Handed {
   /** The address of the vault. */
   address: string
   token: string
+  /** The ones the owner chose. */
+  tools?: string[]
 }
 
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' }
@@ -37,16 +43,16 @@ async function boxFor(mine: CryptoKey, theirs: string, sender: string, asking: A
 }
 
 /** For the program: what it asks with, and how it opens the answer. */
-export async function ask(port: number, name: string): Promise<{ asking: Asking; open: (sealed: string) => Promise<Handed> }> {
+export async function ask(port: number, name: string, more: Pick<Asking, 'by' | 'tools'> = {}): Promise<{ asking: Asking; open: (sealed: string) => Promise<Handed> }> {
   const pair = await newPair()
-  const asking: Asking = { port, state: toB64(randomBytes(16)), key: await half(pair), name }
+  const asking: Asking = { port, state: toB64(randomBytes(16)), key: await half(pair), name, ...more }
   return {
     asking,
     open: async (sealed) => {
       const [sender = '', box = ''] = sealed.split('~')
       const said = JSON.parse(await (await boxFor(pair.privateKey, sender, sender, asking)).open(box, CONTEXT)) as Partial<Handed>
       if (typeof said.address !== 'string' || typeof said.token !== 'string') throw new Error('Incomplete answer.')
-      return { address: said.address, token: said.token }
+      return { address: said.address, token: said.token, ...(Array.isArray(said.tools) && { tools: said.tools.map(String) }) }
     },
   }
 }
@@ -66,9 +72,10 @@ export async function checkCode(a: Asking): Promise<string> {
 }
 
 /** It goes behind the # of an address, which browsers never send to the server. */
-export const askingHash = (a: Asking): string => `#/computer/${a.port}/${a.state}/${a.key}/${encodeURIComponent(a.name)}`
+export const askingHash = (a: Asking): string =>
+  `#/computer/${a.port}/${a.state}/${a.key}/${encodeURIComponent(a.name)}${a.by || a.tools?.length ? `/${a.by ?? ''}~${(a.tools ?? []).join('.')}` : ''}`
 export function readAsking(hash: string): Asking | null {
-  const m = /^#\/computer\/(\d{4,5})\/([\w-]{22})\/([\w-]{87})\/([^/]{0,400})$/.exec(hash)
+  const m = /^#\/computer\/(\d{4,5})\/([\w-]{22})\/([\w-]{87})\/([^/]{0,400})(?:\/([a-z-]{0,30})~([a-z.-]{0,400}))?$/.exec(hash)
   const port = Number(m?.[1])
   if (!m || port < 1024 || port > 65535) return null
   let name = ''
@@ -78,5 +85,6 @@ export function readAsking(hash: string): Asking | null {
   } catch {
     // Cut off in the middle of a letter.
   }
-  return { port, state: m[2]!, key: m[3]!, name: name || 'This computer' }
+  const tools = m[6]?.split('.').filter(Boolean)
+  return { port, state: m[2]!, key: m[3]!, name: name || 'This computer', ...(m[5] && { by: m[5] }), ...(tools?.length && { tools }) }
 }

@@ -78,7 +78,7 @@ export const CLI = join(import.meta.dirname, '../cli/main.ts')
 /** Runs the command line as its own process. Never throws: tests look at the exit code. It must not block: the server is in this process. */
 export function cli(args: string[], env: Record<string, string>, input?: string, program = CLI): Promise<{ code: number; out: string; err: string }> {
   return new Promise((done) => {
-    const child = execFile(process.execPath, [program, ...args], { timeout: 30000, env: { ...process.env, ...env } }, (e, out, err) => done({ code: e ? Number(e.code ?? 1) : 0, out, err }))
+    const child = execFile(process.execPath, [program, ...args], { timeout: 30000, env: { ...process.env, BROWSER: 'none', ...env } }, (e, out, err) => done({ code: e ? Number(e.code ?? 1) : 0, out, err }))
     child.stdin!.end(input ?? '')
   })
 }
