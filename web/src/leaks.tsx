@@ -1,5 +1,5 @@
 import { Check, ClipboardCopy, ShieldAlert } from 'lucide-react'
-import { allLeaks, LEAK_ORDER, LEAK_TEXT, leakId, leaksOf, leakTask } from '../../shared/leaks.ts'
+import { allLeaks, LEAK_ORDER, LEAK_TEXT, leakIds, leaksOf, leakTask } from '../../shared/leaks.ts'
 import type { App, Data, Rec } from '../../shared/model.ts'
 import { plural } from '../../shared/text.ts'
 import { AppIcon } from './icons.tsx'
@@ -12,7 +12,7 @@ export function AppLeaks({ app, d }: { app: Rec<App>; d: Data }) {
   return (
     <>
       <Leaks list={leaksOf(d, app).map((leak) => ({ app, leak }))} />
-      {fine.length > 0 && <p className="text-[0.92rem] text-ink2">You marked {plural(fine.length, 'place')} with a key as fine. <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: app.notNeeded!.filter((x) => !fine.includes(x)) }), 'Shown again')}>Show again</button></p>}
+      {fine.length > 0 && <p className="text-[0.92rem] text-ink2">You marked {plural(fine.length, 'key')} in such places as fine. <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: app.notNeeded!.filter((x) => !fine.includes(x)) }), 'Shown again')}>Show again</button></p>}
     </>
   )
 }
@@ -36,7 +36,7 @@ export function Leaks({ list, apps }: { list: ReturnType<typeof allLeaks>; apps?
               <li key={app.id + leak.file + leak.what.join()} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                 {apps && <a href={`#/apps/${app.slug}/variables`} className="flex items-center gap-2 font-medium hover:underline"><AppIcon app={app} size={22} />{app.name}</a>}
                 <span className="min-w-0 flex-1 basis-60 font-mono text-[0.88rem] [overflow-wrap:anywhere]">{leak.what.join(', ')}<span className="text-ink2"> in {leak.file}{leak.line ? `:${leak.line}` : ''}</span></span>
-                <Button small look="quiet" icon={Check} aria-label={`This is fine: ${leak.file}`} onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), leakId(leak)])] }), 'Marked as fine')}>This is fine</Button>
+                <Button small look="quiet" icon={Check} aria-label={`This is fine: ${leak.file}`} onClick={() => void act((v) => v.patch<App>(app.id, { notNeeded: [...new Set([...(app.notNeeded ?? []), ...leakIds(leak)])] }), 'Marked as fine')}>This is fine</Button>
               </li>
             ))}</ul>
           </section>

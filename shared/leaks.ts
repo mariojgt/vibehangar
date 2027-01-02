@@ -2,13 +2,21 @@ import { holdsValue } from './dotenv.ts'
 import type { App, Data, Leak, Rec } from './model.ts'
 import { environmentsOf, variables } from './lookup.ts'
 import { looksSensitive, providerForKey } from './providers.ts'
+import { plain } from './text.ts'
 
 /** Names that a build tool copies into the page or the app, where everybody who opens it can read the value. */
 const IN_BROWSER = /^(NEXT_PUBLIC|NUXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|GATSBY|VUE_APP|NG_APP|MIX|STORYBOOK|PLASMO_PUBLIC|PUBLIC)_/
 export const inBrowser = (key: string): boolean => IN_BROWSER.test(key.toUpperCase())
+/** Services whose keys are in every page and app that uses them, and keys that are made for that. */
+const FOR_ALL = /PUBLISHABLE|PUBLIC|ANON|SITE_?KEY|CLIENT_ID|SENTRY\w*DSN|FIREBASE|GOOGLE_MAPS|MAPBOX|POSTHOG(?!.*PERSONAL)|(PUSHER|REVERB)_APP_KEY|SEARCH_(ONLY_)?(API_)?KEY|(MIXPANEL|AMPLITUDE|SEGMENT|LOGROCKET|CLARITY)\w*(TOKEN|KEY)|MEASUREMENT|TURNSTILE_SITE|ONESIGNAL_APP_ID|REVENUECAT|REVENUE_CAT|SUPERWALL|WALLET_?CONNECT|REOWN|ALCHEMY|INFURA/
+/** The same services have other keys that nobody else may have, and those say so in their name. */
+const FOR_OWNER = /SECRET|PRIVATE|PASSW|SERVICE_ACCOUNT|CREDENTIAL|ADMIN|(AUTH|REFRESH|PERSONAL)\w*_TOKEN|^FIREBASE_TOKEN|REST_(API_)?KEY/
 /** Keys that are made to be seen by everybody, although their name sounds like a secret. */
-const FOR_ALL = /PUBLISHABLE|PUBLIC(?!_(API_)?SECRET)|ANON|SITE_?KEY|CLIENT_ID|SENTRY\w*DSN|FIREBASE|GOOGLE_MAPS|MAPBOX|POSTHOG(?!.*PERSONAL)|(PUSHER|REVERB)_APP_KEY|SEARCH_(ONLY_)?(API_)?KEY|(MIXPANEL|AMPLITUDE|SEGMENT|LOGROCKET|CLARITY)\w*(TOKEN|KEY)|MEASUREMENT|TURNSTILE_SITE|ONESIGNAL_APP|REVENUECAT|REVENUE_CAT|SUPERWALL|WALLET_?CONNECT|REOWN|ALCHEMY|INFURA/
-export const madeForAll = (key: string, value = ''): boolean => FOR_ALL.test(key.toUpperCase().replace(IN_BROWSER, '')) || /^(pk_|pk\.|phc_|sb_publishable_)/.test(value)
+export function madeForAll(key: string, value = ''): boolean {
+  if (/^(pk_|pk\.|phc_|sb_publishable_)/.test(value)) return true
+  const name = key.toUpperCase().replace(IN_BROWSER, '')
+  return FOR_ALL.test(name) && !FOR_OWNER.test(name) && !/^sk[._-]/.test(value) && !keysIn(value).length
+}
 
 /** Whether the value of a variable with this name ends up with every visitor although only the server should have it. */
 export function sentToBrowser(key: string): boolean {
@@ -47,10 +55,10 @@ const MADE_UP = /example|your|placeholder|dummy|sample|changeme|hunter2|password
 export const looksReal = (value: string): boolean => value.length >= 12 && !MADE_UP.test(value) && new Set(value).size >= 8
 
 /** Names that sound like a key and say something about one. */
-const ABOUT_A_KEY = /_(TYPE|NAME|HEADER|EXPIR\w*|TTL|LIFETIME|ALGORITHM|PREFIX|PATH|FILE|DIR|ENDPOINT|ISSUER|AUDIENCE|VERSION|ENABLED|LIMIT)(_\w+)?$/
+const ABOUT_A_KEY = /PRIVATE_KEY_ID$|_(TYPE|NAME|HEADER|EXPIR\w*|TTL|LIFETIME|ALGORITHM|PREFIX|PATH|FILE|DIR|ENDPOINT|ISSUER|AUDIENCE|VERSION|ENABLED|LIMIT)(_\w+)?$/
 /** Whether a variable holds a key that only its owner may have. An address counts when there is a password in it, or when whoever knows it may send something. */
 export function holdsKey(key: string, value: string): boolean {
-  if (!looksSensitive(key) || ABOUT_A_KEY.test(key.toUpperCase()) || madeForAll(key, value) || !looksReal(value)) return false
+  if (!(looksSensitive(key) || sentToBrowser(key)) || ABOUT_A_KEY.test(key.toUpperCase()) || madeForAll(key, value) || !looksReal(value)) return false
   return !/^[a-z][\w+.-]*:\/\//i.test(value) || /:\/\/[^\s/@]{0,200}:[^\s/@]{4,500}@[\w-]{1,63}\./.test(value) || /webhook|hooks\./i.test(`${key} ${value}`)
 }
 
@@ -88,8 +96,8 @@ export function withoutKeys(text: string, mine: Iterable<string> = []): string {
   }).join('\n')
 }
 
-/** For the list of things the owner says are fine as they are. */
-export const leakId = (x: Leak): string => `leak:${x.where}:${x.file}`
+/** For the list of things the owner says are fine as they are. One for each key, so that another one in the same file is still shown. */
+export const leakIds = (x: Leak): string[] => x.what.map((key) => `leak:${x.where}:${x.file}:${key}`)
 /**
  * What is open for an app: what the last scan found, and saved variables whose name sends them to every visitor. The
  * names are looked at here as well, for apps that were never scanned.
@@ -101,11 +109,12 @@ export function leaksOf(d: Data, app: Rec<App>): Leak[] {
     const what = variables(d, e.id).filter((s) => s.hasSecret && !known.has(s.key) && sentToBrowser(s.key)).map((s) => s.key)
     return what.length ? [{ where: 'browser', file: e.name, what }] : []
   })
-  return [...scan, ...named].filter((x) => !app.notNeeded?.includes(leakId(x))).sort((a, b) => LEAK_ORDER.indexOf(a.where) - LEAK_ORDER.indexOf(b.where))
+  const fine = new Set(app.notNeeded)
+  return [...scan, ...named].map((x) => ({ ...x, what: x.what.filter((_, i) => !fine.has(leakIds(x)[i]!)) })).filter((x) => x.what.length).sort((a, b) => LEAK_ORDER.indexOf(a.where) - LEAK_ORDER.indexOf(b.where))
 }
 export const allLeaks = (d: Data): { app: Rec<App>; leak: Leak }[] => d.apps.filter((a) => a.status !== 'archived').flatMap((app) => leaksOf(d, app).map((leak) => ({ app, leak })))
 /** In one line: where it is and which keys. */
-export const sayLeak = (x: Leak): string => `${x.file}${x.line ? `:${x.line}` : ''} (${x.what.join(', ')})`
+export const sayLeak = (x: Leak): string => `${plain(x.file)}${x.line ? `:${x.line}` : ''} (${x.what.map((w) => plain(w)).join(', ')})`
 
 /** What a scan could not look at, for whoever reads its result. */
 export const sayUnseen = (unseen: Leak['where'][]): string[] => [
@@ -135,5 +144,5 @@ const TASK: Record<Leak['where'], string> = {
 export const leakTask = (list: { app: Rec<App>; leak: Leak }[]): string =>
   `Keys of my projects are in places where other people can see them. Fix the places below. Never print a key, and change nothing else. At the end, list the keys I have to replace, because moving a key does not make it secret again. I make the new ones myself.\n\n${LEAK_ORDER.flatMap((where) => {
     const mine = list.filter((x) => x.leak.where === where)
-    return mine.length ? [`${TASK[where]}\n${mine.map((x) => `- ${x.app.name}: ${sayLeak(x.leak)}`).join('\n')}`] : []
+    return mine.length ? [`${TASK[where]}\n${mine.map((x) => `- ${plain(x.app.name)}: ${sayLeak(x.leak)}`).join('\n')}`] : []
   }).join('\n\n')}`

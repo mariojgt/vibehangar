@@ -10,7 +10,7 @@ import { Leaks } from '../leaks.tsx'
 import { loadCounts, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { act, getVault, go, useData } from '../store.ts'
 import { ago, Button, Card, ConfirmButton, copy, cx, Empty, Page, Segmented, Tag } from '../ui.tsx'
-import { plural } from '../../../shared/text.ts'
+import { plain, plural } from '../../../shared/text.ts'
 
 type Alert = ReturnType<typeof liveAlerts>[number]
 const LEVEL: Record<AlertLevel, { name: string; look: string; number: string; Icon: LucideIcon }> = {
@@ -43,7 +43,7 @@ export function AlertRows({ list, compact }: { list: Alert[]; compact?: boolean 
 const forAi = (list: Alert[]) =>
   `Update these vulnerable packages, run the tests of each project, and tell me about anything that breaks. Change only what is needed.\n\n${[...new Set(list.map((a) => a.row.key))].map((k) => {
     const mine = list.filter((a) => a.row.key === k)
-    return `${mine[0]!.row.repo ?? mine[0]!.row.name}\n${mine.map((a) => `- ${a.package} (${a.ecosystem}, ${a.level}): ${a.fixedIn ? `update to ${a.fixedIn} or newer` : 'no fixed version yet, suggest a replacement'}. ${a.url}`).join('\n')}`
+    return `${plain(mine[0]!.row.repo ?? mine[0]!.row.name)}\n${mine.map((a) => `- ${plain(a.package)} (${a.ecosystem}, ${a.level}): ${a.fixedIn ? `update to ${a.fixedIn} or newer` : 'no fixed version yet, suggest a replacement'}. ${a.url}`).join('\n')}`
   }).join('\n\n')}`
 
 export function SecurityPage() {
