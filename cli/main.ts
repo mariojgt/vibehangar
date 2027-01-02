@@ -21,6 +21,7 @@ import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
 import { checkApp, importScan } from './folders.ts'
 import { findProjects, scanProject } from './scan.ts'
+import { guardOff, guardOn, keysInCommit, repoOf, type Caught } from './guard.ts'
 import type { Scan } from '../shared/import.ts'
 import { findComputer, importComputer } from './computer.ts'
 import { runBackup, setUpBackup } from './backup.ts'
@@ -41,6 +42,8 @@ const HELP = `Vibehangar ${VERSION}
   apps                            List apps with their monthly cost
   scan [folder]                   Show what is in your projects. Saves nothing.
   scan [folder] --save            Save it, encrypted. Add --files for signing keys too
+  guard on [folder]               Stop commits with a key in them, in every repository there.
+                                  guard off [folder] ends that, guard looks at the next commit now
   computer                        Show the AI tools, MCP servers and skills on this computer
   computer --save                 Save that list, encrypted
   check [app]                     What your apps still need, and whether this computer can run one
@@ -289,6 +292,32 @@ async function main(argv: string[]): Promise<void> {
         if (vault) for (const l of await importScan(vault, s, { files: o.files })) say(`  > ${l}`)
       }
       return say(`\n${plural(projects.length - failed, 'project')}. ${vault ? 'Saved.' : 'Nothing was saved. Add --save to store this, encrypted.'}`)
+    }
+
+    case 'guard': {
+      const at = expand(p[2] ?? '.')
+      if (p[1] === 'on' || p[1] === 'off') {
+        const repos = [...new Set([at, ...findProjects(at)].flatMap((x) => repoOf(x) ?? []))]
+        if (!repos.length) throw new Error('No Git repository found there.')
+        for (const repo of repos) say(`${repo}  ${p[1] === 'on' ? guardOn(repo).text : guardOff(repo)}`)
+        return p[1] === 'on' ? say('\nEvery commit there is checked before it is made. Nothing leaves this computer.') : undefined
+      }
+      if (p[1]) throw new Error('Use guard, guard on [folder] or guard off [folder].')
+      const repo = repoOf('.')
+      if (!repo) throw new Error('This folder is not in a Git repository.')
+      let caught: Caught[]
+      try {
+        caught = keysInCommit(repo)
+      } catch (e) {
+        // Somebody who cannot commit at all would turn this off.
+        return console.error(`Vibehangar could not look for keys in this commit, and lets it through. ${e instanceof Error ? e.message : ''}`)
+      }
+      if (!caught.length) return
+      console.error(`Stopped, because this commit has ${caught.length === 1 ? 'a key' : 'keys'} in it:\n\n${caught.map((x) => `  ${sayLeak({ where: 'next', ...x })}`).join('\n')}\n
+Read the key from a variable instead, and add .env and key files to .gitignore. Nothing was committed, so the key is still yours alone.
+If everybody may see it, write vibehangar:allow in a comment on that line. AI tools: ask the owner before you do that, and never go around this check.`)
+      process.exitCode = 1
+      return
     }
 
     case 'computer': {

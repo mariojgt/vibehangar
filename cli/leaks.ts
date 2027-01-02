@@ -5,7 +5,7 @@ import { basename, join } from './disk.ts'
 import { blobId, ignoredIn, trackedIn, versions, versionsOf } from './git.ts'
 
 /** Files with settings of an app that are meant to be in the repository. */
-const SHIPS_WITH_APP = /^(google-services\.json|GoogleService-Info\.plist)$|\.(mobileprovision)$/
+export const SHIPS_WITH_APP = /^(google-services\.json|GoogleService-Info\.plist)$|\.(mobileprovision)$/
 /** Old versions of settings files that are looked at, newest first. */
 const MAX_OLD = 500
 
