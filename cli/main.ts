@@ -238,7 +238,10 @@ async function main(argv: string[]): Promise<void> {
       if (p[1] === 'push') {
         const source = o.file ? expand(o.file) : app.localPath ? inFolder(app.localPath, env.envFile ?? '.env') : undefined
         if (!source || !existsSync(source)) throw new Error('No .env file found. Say which one with -f <file>.')
-        const r = await setVariables(v, env, parseDotenv(readFileSync(source, 'utf8')), { replace: o.replace, newId })
+        const pairs = parseDotenv(readFileSync(source, 'utf8'))
+        // With --replace an empty file would delete everything.
+        if (!pairs.length) throw new Error(`${source} has no variables.`)
+        const r = await setVariables(v, env, pairs, { replace: o.replace, newId })
         return say(`${r.added.length} added, ${r.changed.length} changed, ${r.unchanged.length} the same, ${r.removed.length} removed`)
       }
       throw new Error('Use env pull or env push.')

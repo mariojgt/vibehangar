@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { newId, randomBytes } from '../shared/crypto.ts'
-import { holdsValue, parseDotenv } from '../shared/dotenv.ts'
+import { holdsValue, parseDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
 import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Rec,
@@ -421,7 +421,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     environment: EnvRef,
     variables: z.object({}).catchall(z.string()).describe('Names and values, e.g. {"LOG_LEVEL": "debug"}'),
   }, async ({ app, environment, variables: vars }, v) => {
-    const bad = Object.keys(vars).find((k) => !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(k))
+    const bad = Object.keys(vars).find((k) => !VARIABLE_NAME.test(k))
     if (bad !== undefined) throw new Error(`"${bad}" cannot be a variable name. Use letters, digits and _.`)
     return summary(await setVariables(v, envOf(v, appOf(v, app), environment), Object.entries(vars).map(([key, value]) => ({ key, value })), { newId }))
   })
@@ -429,7 +429,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
   tool('generate_secret', { title: 'Create a random secret' }, 'Creates a strong random value and stores it as a variable, without showing it. Use write_env_file afterwards to put it on disk.', {
     app: AppRef,
     environment: EnvRef,
-    key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/),
+    key: z.string().regex(VARIABLE_NAME),
     length: z.number().int().min(16).max(256).optional().describe('Characters, default 40'),
     replace: z.boolean().optional().describe('Needed to overwrite a value that already exists'),
   }, async ({ app, environment, key, length = 40, replace }, v) => {

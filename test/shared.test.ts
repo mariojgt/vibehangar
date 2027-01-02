@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
+import { parseEnv } from 'node:util'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
 import { formatDotenv, holdsValue, parseDotenv } from '../shared/dotenv.ts'
 import { passwordProblem } from '../shared/password.ts'
@@ -65,10 +67,43 @@ test('.env parsing covers quotes, comments, multi-line and export', () => {
   assert.equal(get('OFF'), undefined)
 })
 
+const ODD = ['', 'plain', 'with space', `it's`, `both ' and "`, 'a\nb', `a\nb'c`, '$HOME', 'back\\slash', `back\\sl'ash\\n`, '#hash', ' padded ', 'base64==', '{"json":"yes"}', 'tab\there', '`tick`', 'C:\\new\\temp', 'C:\\app\\', `C:\\it's`, '~/keys', 'https://x.dev/?a=1&b=2', `it's $HOME`, `'$(echo RAN)`, "'`echo RAN`", `"\nB='`, `a'\\"\nB=x`, '"', "'", '\\', `{"a":"it's"}`, 'x\\"', '-----BEGIN X-----\nab\n-----END X-----']
+
 test('.env values survive a round trip', () => {
-  const values = ['', 'plain', 'with space', `it's`, `both ' and "`, 'a\nb', `a\nb'c`, '$HOME', 'back\\slash', `back\\sl'ash\\n`, '#hash', ' padded ', 'base64==', '{"json":"yes"}', 'tab\there', '`tick`']
-  const pairs = values.map((value, i) => ({ key: `K${i}`, value }))
-  assert.deepEqual(parseDotenv(formatDotenv(pairs, 'Header line')).map((p) => p.value), values)
+  const pairs = ODD.map((value, i) => ({ key: `K${i}`, value }))
+  assert.deepEqual(parseDotenv(formatDotenv(pairs, 'Header line')), pairs)
+})
+
+test('a shell that loads a .env file gets the values, and runs nothing in them', { skip: process.platform === 'win32' }, () => {
+  // Only what has both a single quote and a new line reads differently there.
+  const pairs = ODD.filter((x) => !(x.includes("'") && x.includes('\n'))).map((value, i) => ({ key: `K${i}`, value }))
+  const script = `${formatDotenv(pairs)}\nfor i in $(seq 0 ${pairs.length - 1}); do eval "printf '%s\\0' \\"\\$K$i\\""; done`
+  assert.deepEqual(execFileSync('sh', ['-c', script], { encoding: 'utf8' }).split('\0').slice(0, -1), pairs.map((p) => p.value))
+})
+
+test('Node reads the same from a .env file, apart from escaped characters', () => {
+  const pairs = ODD.filter((x) => !(x.includes("'") && /["$`\\]/.test(x)) && !/\\$/.test(x)).map((value, i) => ({ key: `K${i}`, value }))
+  assert.deepEqual({ ...parseEnv(formatDotenv(pairs)) }, Object.fromEntries(pairs.map((p) => [p.key, p.value])))
+})
+
+test('.env files with odd quotes lose no variable', () => {
+  const read = (text: string) => Object.fromEntries(parseDotenv(text).map((p) => [p.key, p.value]))
+  assert.deepEqual(read('DIR="C:\\app\\"\nNEXT=1\nPASS="p"\nLAST=2'), { DIR: 'C:\\app\\', NEXT: '1', PASS: 'p', LAST: '2' })
+  assert.deepEqual(read('P="C:\\temp\\new"\n2FA_SECRET=abc'), { P: 'C:\\temp\\new', '2FA_SECRET': 'abc' })
+  assert.deepEqual(read("A='x\nB='y'\nC=3"), { A: "'x", B: 'y', C: '3' })
+  assert.deepEqual(read('A="x\nB=2\nC="y"'), { A: '"x', B: '2', C: 'y' })
+  assert.deepEqual(read('A="abc" # c\nB="a\\$b"\nJ="{\n  \\"k\\": 1\n}"'), { A: 'abc', B: 'a$b', J: '{\n  "k": 1\n}' })
+  const t = performance.now()
+  for (const x of ['\\" ', '\\"#', '" ']) parseDotenv(`A="${x.repeat(200000)}\nB=1`)
+  assert.ok(performance.now() - t < 1000)
+})
+
+test('a variable that points at another one still does after writing', () => {
+  const text = 'APP_NAME="Acme Shop"\nMAIL_FROM_NAME="${APP_NAME}"\nPRICE=\'${unknown} $5\'\n'
+  const out = formatDotenv(parseDotenv(text))
+  assert.match(out, /^MAIL_FROM_NAME="\$\{APP_NAME\}"$/m)
+  assert.match(out, /^PRICE='\$\{unknown\} \$5'$/m)
+  assert.ok(formatDotenv([{ key: 'A', value: 'x' }, { key: 'B', value: '${A} $(id) `id`' }]).includes('B="${A} \\$(id) \\`id\\`"'))
 })
 
 test('keys map to providers', () => {
