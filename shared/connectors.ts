@@ -1,4 +1,4 @@
-import type { AlertLevel, LinkProvider, Live, LiveCost, LiveEvent, LiveProject, RunState } from './model.ts'
+import type { AlertLevel, LinkProvider, Live, LiveCost, LiveEvent, LiveKey, LiveProject, RunState } from './model.ts'
 import { repoUrl } from './model.ts'
 
 /**
@@ -18,6 +18,8 @@ interface Ctx {
   /** A team, organization or account name. */
   scope?: string
   before?: Live
+  /** Whether a project belongs to an app, so that it is worth another question. */
+  mine?: (p: LiveProject) => boolean
 }
 
 /** The only errors whose text is saved, because it is ours. Others may quote what they stumbled over, such as a token. */
@@ -67,6 +69,23 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10)
 export const monthStart = (now: number, back = 0): string => {
   const d = new Date(now)
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 10)
+}
+
+/** What a host sets by itself, and what only its own tools use. */
+const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^NODE_ENV$/
+/** Asks for the variables of each project that is an app. Some hosts send the values along. They are dropped here, before anything is kept. */
+async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: (id: string) => Promise<LiveKey[] | undefined>): Promise<void> {
+  const list = projects.filter((p) => c.mine?.(p) ?? true).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 40)
+  const next = async (): Promise<void> => {
+    for (let p = list.shift(); p; p = list.shift()) {
+      const { id } = p
+      const keys = await optional(out, 'The names of some variables could not be read.', () => read(id))
+      const by = new Map<string, Set<LiveKey['at'][number]>>()
+      for (const k of keys ?? []) if (/^[\w.-]{1,200}$/.test(k.name) && !HOST_OWN.test(k.name) && k.at.length) by.set(k.name, new Set([...(by.get(k.name) ?? []), ...k.at]))
+      if (keys) p.keys = [...by].slice(0, 400).map(([name, at]) => ({ name, at: [...at] })).sort((a, b) => a.name.localeCompare(b.name))
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, next))
 }
 
 /** Adds up charges per month, by what was used and by project. */
@@ -197,6 +216,8 @@ interface VcProject {
   id: string; name: string; framework?: string | null; updatedAt?: number; link?: { type?: string; org?: string; repo?: string } | null
   targets?: { production?: { alias?: string[]; readyState?: string; createdAt?: number; url?: string } | null } | null
 }
+interface VcKey { key: string; type?: string; target?: string | string[] | null }
+const VERCEL_AT: Record<string, LiveKey['at'][number]> = { production: 'production', preview: 'preview', development: 'local' }
 interface VcDeployment { uid: string; projectId?: string; name: string; url?: string; created?: number; createdAt?: number; state?: string; readyState?: string; target?: string | null; inspectorUrl?: string; meta?: Record<string, string> }
 
 async function vercel(c: Ctx, token: string): Promise<LiveResult> {
@@ -223,18 +244,26 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
       if (!at || !d.projectId) continue
       out.events.push({ type: 'deploy', state, at, projectId: d.projectId, title: cut(d.meta?.githubCommitMessage ?? d.meta?.gitlabCommitMessage) ?? d.name, branch: d.meta?.githubCommitRef ?? d.meta?.gitlabCommitRef, url: d.inspectorUrl ?? (d.url && `https://${d.url}`), preview: d.target !== 'production' || undefined })
     }
+    const mine: LiveProject[] = []
     for (const p of projects) {
       const prod = p.targets?.production
       const domains = (prod?.alias ?? []).filter((a) => !a.endsWith('.vercel.app'))
       const latest = out.events.find((e) => e.projectId === p.id && !e.preview)
       const address = domains.toSorted((a, b) => a.length - b.length)[0] ?? prod?.alias?.[0]
-      out.projects.push({
+      mine.push({
         id: p.id, name: p.name, stack: p.framework ?? undefined, updatedAt: p.updatedAt, url: address && `https://${address}`, adminUrl: `https://vercel.com/${slug ?? 'dashboard'}${slug ? `/${p.name}` : ''}`,
         repo: p.link?.org && p.link.repo ? `https://${p.link.type?.startsWith('gitlab') ? 'gitlab' : 'github'}.com/${p.link.org}/${p.link.repo}` : undefined,
         domains: domains.length ? domains : undefined,
         deploy: latest ? { state: latest.state!, at: latest.at, title: latest.title, branch: latest.branch, url: latest.url } : prod?.readyState ? { state: VERCEL_STATE[prod.readyState] ?? 'stopped', at: prod.createdAt ?? c.now } : undefined,
       })
     }
+    out.projects.push(...mine)
+    await readKeys(c, out, mine, async (id) => {
+      const r = await get<VcKey[] | { envs: VcKey[]; pagination?: { next?: number | null }; hiddenProductionEnvCount?: number }>(`/v10/projects/${encodeURIComponent(id)}/env`, team)
+      // Half a list would call keys missing that are there.
+      if (!Array.isArray(r) && (r.pagination?.next || r.hiddenProductionEnvCount)) throw new Refused(403, 'Not all variables can be read.')
+      return (Array.isArray(r) ? r : r.envs).filter((k) => k.type !== 'system').map((k) => ({ name: k.key, at: [k.target ?? []].flat().flatMap((t) => VERCEL_AT[t] ?? []) }))
+    })
     const names = await optional(out, 'Domains could not be read.', () => get<{ domains: { name: string; expiresAt?: number | null; renew?: boolean; boughtAt?: number | null }[] }>('/v5/domains?limit=100', team))
     for (const x of names?.domains ?? []) out.domains.push({ name: x.name, expiresOn: x.expiresAt ? day(x.expiresAt) : undefined, autoRenew: x.renew, registrar: x.boughtAt ? 'Vercel' : undefined })
 
@@ -261,6 +290,7 @@ interface NfSite {
   id: string; name: string; url?: string; ssl_url?: string; admin_url?: string; custom_domain?: string | null; domain_aliases?: string[] | null; updated_at?: string; account_slug?: string
   published_deploy?: NfDeploy | null; build_settings?: { repo_url?: string | null } | null
 }
+const NETLIFY_AT: Record<string, LiveKey['at']> = { all: ['production', 'preview', 'local'], production: ['production'], 'deploy-preview': ['preview'], 'branch-deploy': ['preview'], branch: ['preview'], dev: ['local'], 'dev-server': ['local'] }
 async function netlify(c: Ctx, token: string): Promise<LiveResult> {
   const headers = { Authorization: `Bearer ${token}` }
   const get = <T>(path: string) => json<T>(c, `https://api.netlify.com/api/v1${path}`, { headers })
@@ -286,6 +316,8 @@ async function netlify(c: Ctx, token: string): Promise<LiveResult> {
     const last = list.find((d) => d.context === 'production')
     if (last) out.projects.find((p) => p.id === s.id)!.deploy = { state: netlifyState(last.state), at: time(last.created_at) ?? c.now, title: cut(last.title ?? last.error_message), branch: last.branch, url: last.admin_url }
   })))
+  await readKeys(c, out, out.projects, async (id) =>
+    (await get<{ key: string; values?: { context?: string }[] }[]>(`/sites/${encodeURIComponent(id)}/env`)).map((k) => ({ name: k.key, at: (k.values ?? []).flatMap((v) => NETLIFY_AT[v.context ?? ''] ?? []) })))
   return out
 }
 
@@ -384,8 +416,8 @@ export const looksRight = (provider: LinkProvider, secret: string): boolean => L
 
 const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, sentry, aws }
 
-export async function readAccount(provider: LinkProvider, secret: string, o: { scope?: string; before?: Live; now?: number; fetch?: typeof fetch } = {}): Promise<LiveResult> {
-  const c: Ctx = { name: CONNECTOR_NAME[provider], fetch: o.fetch ?? ((...a) => fetch(...a)), now: o.now ?? Date.now(), scope: o.scope?.trim() || undefined, before: o.before }
+export async function readAccount(provider: LinkProvider, secret: string, o: { scope?: string; before?: Live; now?: number; fetch?: typeof fetch; mine?: Ctx['mine'] } = {}): Promise<LiveResult> {
+  const c: Ctx = { name: CONNECTOR_NAME[provider], fetch: o.fetch ?? ((...a) => fetch(...a)), now: o.now ?? Date.now(), scope: o.scope?.trim() || undefined, before: o.before, mine: o.mine }
   const out = await READ[provider](c, secret.trim())
   const newest = (a: { at: number }, b: { at: number }) => b.at - a.at
   return { ...out, events: out.events.sort(newest).slice(0, 80) as LiveEvent[], projects: out.projects.slice(0, 200) as LiveProject[], alerts: out.alerts.slice(0, 200) }

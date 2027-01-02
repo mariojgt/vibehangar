@@ -5,8 +5,9 @@ import { addDemoLive } from '../scripts/demo-live.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { monthStart, readAccount, signAws } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
-import { actuals, addConnection, appLive, foundDomains, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
-import type { App, Connection, Service } from '../shared/model.ts'
+import { actuals, addConnection, appLive, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import type { App, Connection, Environment, Rec, Service } from '../shared/model.ts'
+import { setVariables } from '../shared/ops.ts'
 import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
 import { cli, startServer } from './helpers.ts'
 
@@ -45,6 +46,7 @@ const vercel = {
     { uid: 'd2', projectId: 'prj_1', name: 'shop-web', created: NOW - 1000, state: 'BUILDING', target: null, meta: { githubCommitMessage: 'Try\nmore', githubCommitRef: 'next' } },
     { uid: 'd1', projectId: 'prj_1', name: 'shop-web', created: NOW - 5000, state: 'ERROR', target: 'production', inspectorUrl: 'https://vercel.com/ana/shop-web/d1', meta: { githubCommitMessage: 'Fix cart', githubCommitRef: 'main' } },
   ] },
+  'https://api.vercel.com/v10/projects/prj_1/env': { envs: [], pagination: { count: 0, next: null, prev: null } },
   'https://api.vercel.com/v5/domains': { domains: [{ name: 'shop.dev', expiresAt: Date.parse('2027-09-01T00:00:00Z'), renew: true, boughtAt: 1 }] },
   'https://api.vercel.com/v1/billing/charges': [
     { BilledCost: 20, ChargePeriodStart: '2027-02-01T08:00:00.000Z', ServiceName: 'Pro' }, { BilledCost: 10.5, ChargePeriodStart: '2027-02-02T08:00:00.000Z', ServiceName: 'Functions', Tags: { ProjectId: 'prj_1' } },
@@ -112,6 +114,72 @@ test('Netlify: a failed release is shown even though an older one is still publi
   }) })
   assert.deepEqual([r.plan, r.projects[0]!.repo, r.projects[0]!.deploy!.state, r.events.length, r.costs.length], ['Pro', 'https://github.com/ana/blog', 'failed', 2, 0])
   assert.match(r.notes[0]!, /does not share costs/)
+})
+
+test('names of variables are compared with the host, and their values are dropped', async () => {
+  const value = 'the-value-nobody-may-see'
+  const envs = 'https://api.vercel.com/v10/projects/prj_1/env'
+  const key = (name: string, target: unknown, type = 'encrypted') => ({ key: name, target, type, value })
+  const withKeys = (answer: unknown) => ({ ...vercel, [envs]: answer })
+  const all = [key('DB_URL', ['production', 'preview']), key('DB_URL', 'development'), key('MAIL_KEY', ['production'], 'sensitive'), key('ONLY_TEST', ['preview']), key('VERCEL_URL', ['production'], 'system'), key('odd name\n', ['production'])]
+  const seen: Seen[] = []
+  const r = await readAccount('vercel', 't', { now: NOW, fetch: fake(withKeys({ envs: all, pagination: { count: 6, next: null, prev: null } }), seen) })
+  assert.deepEqual(r.projects[0]!.keys, [{ name: 'DB_URL', at: ['production', 'preview', 'local'] }, { name: 'MAIL_KEY', at: ['production'] }, { name: 'ONLY_TEST', at: ['preview'] }])
+  assert.ok(!JSON.stringify(r).includes(value))
+  assert.ok(seen.some((x) => x.url === `${envs}?teamId=team_1`))
+
+  // Half a list says nothing about what is missing. A plain list is fine.
+  for (const half of [{ envs: all, pagination: { next: 5 } }, { envs: all, hiddenProductionEnvCount: 2 }, refuse(403)]) {
+    const x = await readAccount('vercel', 't', { now: NOW, fetch: fake(withKeys(half)) })
+    assert.deepEqual([x.projects[0]!.keys, x.notes], [undefined, ['The names of some variables could not be read.']])
+  }
+  assert.equal((await readAccount('vercel', 't', { now: NOW, fetch: fake(withKeys(all)) })).projects[0]!.keys!.length, 3)
+
+  const api = 'https://api.netlify.com/api/v1'
+  const site = await readAccount('netlify', 't', { now: NOW, fetch: fake({
+    [`${api}/accounts`]: [{ name: 'Ana', slug: 'ana' }], [`${api}/sites?`]: [{ id: 's1', name: 'blog', account_slug: 'ana' }], [`${api}/sites/s1/deploys`]: [],
+    [`${api}/sites/s1/env`]: [{ key: 'A_KEY', is_secret: false, values: [{ context: 'all', value }] }, { key: 'B_KEY', values: [{ context: 'dev', value }, { context: 'branch', context_parameter: 'next', value }] }, { key: 'EMPTY', values: [] }],
+  }) })
+  assert.deepEqual(site.projects[0]!.keys, [{ name: 'A_KEY', at: ['production', 'preview', 'local'] }, { name: 'B_KEY', at: ['local', 'preview'] }])
+  assert.ok(!JSON.stringify(site).includes(value))
+
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const shop = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/ana/shop' }] } as App)
+    const vc = await addConnection(vault, newId, { provider: 'vercel', secret: 'vc-token-value-1' })
+    const asked: Seen[] = []
+    const again = () => refresh(vault, vc, { now: NOW, fetch: fake(withKeys(all), asked) })
+    const check = () => hostKeys(vault.data, vault.get<Rec<App>>(shop)!)
+    const issues = () => findIssues(vault.data, NOW).map((i) => i.title).filter((t) => / key|keys /.test(t))
+    await again()
+    // Nothing is saved yet, so everything the host has would be lost with it.
+    assert.deepEqual([check()[0]!.missing, check()[0]!.extra], [[], ['DB_URL', 'MAIL_KEY']])
+    assert.deepEqual(issues(), ['Shop: 2 keys are only on Vercel'])
+
+    const env = await vault.create({ kind: 'environment', appId: shop, name: 'production', type: 'production', hostId: vault.get<Connection>(vc)!.serviceId } as Environment)
+    await setVariables(vault, vault.get<Environment>(env)! as Rec<Environment>, [{ key: 'DB_URL', value: 'x' }, { key: 'NEW_KEY', value: 'y' }, { key: 'NODE_ENV', value: 'production' }], { newId })
+    assert.deepEqual([check()[0]!.missing, check()[0]!.extra, check()[0]!.same, check()[0]!.url], [['NEW_KEY'], ['MAIL_KEY'], ['DB_URL'], 'https://vercel.com/ana/shop-web/settings/environment-variables'])
+    assert.deepEqual(issues(), ['Shop: 1 key saved for production is not on Vercel', 'Shop: 1 key is only on Vercel'])
+    // It is in production, so only one of the two warnings is right.
+    const local = await vault.create({ kind: 'environment', appId: shop, name: 'local', type: 'local' } as Environment)
+    await setVariables(vault, vault.get<Environment>(local)! as Rec<Environment>, [{ key: 'MAIL_KEY', value: 'x' }], { newId })
+    assert.ok(!issues().some((t) => t.includes('in local but not')))
+
+    await vault.patch<App>(shop, { notNeeded: [hostMark('NEW_KEY'), hostMark('MAIL_KEY')] })
+    assert.deepEqual([check()[0]!.missing, check()[0]!.extra], [[], []])
+    // An API on a server of its own has other keys.
+    await vault.patch<Environment>(env, { hostId: shop })
+    assert.equal(check()[0]!.env, undefined)
+
+    // Projects that are not one of the apps are not asked about.
+    await linkProject(vault, newId, liveRows(vault.data)[0]!, null)
+    asked.length = 0
+    await again()
+    assert.ok(asked.length && !asked.some((x) => x.url.startsWith(envs)))
+  } finally {
+    await s.stop()
+  }
 })
 
 test('Sentry: open errors by project, from the region the data is in', async () => {

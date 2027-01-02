@@ -53,7 +53,11 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
   const release = (projectId: string, hours: number, title: string, state: RunState, branch = 'main'): LiveEvent => ({ type: 'deploy', state, at: ago(hours), projectId, title, branch, url: 'https://vercel.com/example', preview: branch !== 'main' || undefined })
   add({ provider: 'vercel', name: 'Vercel', serviceId: service('vercel'), updatePrice: false }, {
     account: 'Example team', plan: 'Pro',
-    projects: [site('prj_tide', 'tidewatch', 'tidewatch', ['ok', 2, 'Show the next high tide on the map'], 'tidewatch.example'), site('prj_notes', 'margin-notes', undefined, ['ok', 410, 'Bring back the sidebar']), site('prj_land', 'harbour-landing', undefined, ['failed', 30, 'New hero image'])],
+    projects: [{
+      ...site('prj_tide', 'tidewatch', 'tidewatch', ['ok', 2, 'Show the next high tide on the map'], 'tidewatch.example'),
+      // One that was forgotten there, and two that were only ever typed in there.
+      keys: ['NEXT_PUBLIC_SITE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'RESEND_API_KEY', 'CRON_SECRET'].map((name) => ({ name, at: ['production' as const] })),
+    }, site('prj_notes', 'margin-notes', undefined, ['ok', 410, 'Bring back the sidebar']), site('prj_land', 'harbour-landing', undefined, ['failed', 30, 'New hero image'])],
     events: [release('prj_tide', 2, 'Show the next high tide on the map', 'ok'), release('prj_tide', 3.2, 'Tide map, second try', 'ok', 'tide-map'), release('prj_tide', 4, 'Tide map', 'failed', 'tide-map'), release('prj_land', 30, 'New hero image', 'failed'), release('prj_tide', 52, 'Faster harbour list', 'ok'), release('prj_notes', 410, 'Bring back the sidebar', 'ok')],
     costs: costs([{ 'Pro seat': 20, 'Fast Data Transfer': 1.1 }, { 'Pro seat': 20, 'Fast Data Transfer': 2.3 }, { 'Pro seat': 20, 'Fast Data Transfer': 3.8, 'Function Duration': 1.4 }, { 'Pro seat': 20, 'Fast Data Transfer': 6.2, 'Function Duration': 3.5 }, { 'Pro seat': 20, 'Fast Data Transfer': 9.6, 'Function Duration': 7.25 }, { 'Pro seat': 20, 'Fast Data Transfer': 0.4 }], (t) => [{ id: 'prj_tide', amount: Math.round((t - 20) * 90) / 100 }, { id: 'prj_notes', amount: Math.round((t - 20) * 10) / 100 }]),
     domains: [{ name: 'tidewatch.example', autoRenew: true }, { name: 'harbour-landing.example', expiresOn: new Date(now + 160 * 86400000).toISOString().slice(0, 10), autoRenew: true, registrar: 'Vercel' }],
