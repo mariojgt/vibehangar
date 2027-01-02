@@ -29,7 +29,7 @@ function start() {
   const size = Number(env.MAX_VAULT_MB || 200)
   if (!SIGNUPS.includes(signups)) throw new Error('SIGNUPS must be open, invite or closed.')
   if (!(size > 0)) throw new Error('MAX_VAULT_MB must be a number above 0.')
-  const app = createHosted({ ...common, signups, maxBytes: size * 1024 * 1024 })
+  const app = createHosted({ ...common, signups, newPerDay: Number(env.NEW_PER_DAY) || undefined, maxBytes: size * 1024 * 1024 })
   return {
     ...app,
     hello: () => {

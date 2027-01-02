@@ -1,6 +1,6 @@
 # Hosting Vibehangar for several people
 
-This page is about your own server with Docker. It needs no email address and no email service: people open their vault by its name and their master password. To run it on Cloudflare instead, with accounts by email if you like, see [Cloudflare](CLOUDFLARE.md).
+This page is about your own server with Docker. It needs no email address and no email service: people sign in with a username and their master password. To run it on Cloudflare instead, see [Cloudflare](CLOUDFLARE.md).
 
 Normally Vibehangar holds one vault for one person. With `HOSTED=1` one server holds many, for a team, friends or customers. Each vault has its own address, password, recovery key, AI tokens, log and database file. Nobody can see another vault, and you as the operator cannot read any of them.
 
@@ -38,7 +38,8 @@ To try it on your own computer without Docker: `HOSTED=1 npm start`.
 | Variable | Default | |
 |---|---|---|
 | `HOSTED` | off | Set to `1` to hold many vaults |
-| `SIGNUPS` | `invite` | `invite` needs an invitation, `open` lets anyone create a vault, `closed` takes no new ones |
+| `SIGNUPS` | `invite` | `invite` needs an invitation, `open` lets anyone create an account, `closed` takes no new ones |
+| `NEW_PER_DAY` | no limit | With `open`: how many new accounts fit in 24 hours, from everybody together |
 | `MAX_VAULT_MB` | `200` | Size limit for each vault, files included |
 
 The settings from the README work too. `SETUP_CODE` is ignored, because each vault gets its own.
@@ -54,7 +55,7 @@ The settings from the README work too. `SETUP_CODE` is ignored, because each vau
 
 - **You cannot reset a password.** Someone who loses both the password and the recovery key has lost the vault.
 - **People have to trust the code you serve.** You cannot read a stored vault, but whoever controls the server could change the web app so that it leaks the next password typed into it. Keep the server patched and limit who has access.
-- **You can see some things:** vault names, IP addresses in your proxy's log, when a vault is used, how big it is, and the names of AI tokens. See [Security](SECURITY.md).
+- **You can see some things:** usernames, IP addresses in your proxy's log, when a vault is used, how big it is, and the names of AI tokens. See [Security](SECURITY.md).
 - **Back up the whole data folder.** Stop the container first or use a snapshot, so the database files are complete.
 - **Everyone accepts the same terms.** People see them when they create a vault. The text is in [`shared/legal.ts`](../shared/legal.ts). Have someone qualified check it before you charge money.
 - **The privacy policy describes vibehangar.com.** It is in the same file. If you let others in, change it to say who you are, which companies you use and how to reach you.

@@ -29,7 +29,7 @@ test('the web app from a copy of the code opens a vault on another server, and s
   await p.goto(here)
   await p.getByText(`Your vault stays at ${s.url.replace('http://', '')}`).waitFor()
   await p.getByLabel('Master password').fill(PASSWORD)
-  await p.getByRole('button', { name: 'Unlock' }).click()
+  await p.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
   await p.getByRole('heading', { name: 'Welcome' }).waitFor()
   await open(p, '/security')
   await p.getByText('Comes from your own copy of the code').waitFor()

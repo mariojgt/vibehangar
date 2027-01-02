@@ -8,7 +8,7 @@ export const SECURITY: LegalDoc = {
   sections: [
     ['What the server gets', [
       'Your browser or the command line encrypts everything before it is sent: keys, .env values, signing files, and also the names of your apps, services and domains. It uses AES-256-GCM, with keys made from random numbers on your device. The server stores the result and has nothing to open it with.',
-      'It can see your email address, the name of your vault, the names of your tokens and passkeys, how many items there are, how big they are, when they changed, and which kind of browser signed in. The [privacy policy](/privacy) has the full list.',
+      'It can see your username, the names of your tokens and passkeys, how many items there are, how big they are, when they changed, and which kind of browser signed in. The [privacy policy](/privacy) has the full list.',
     ]],
     ['If somebody steals the database', [
       'They still have to guess your master password. On their own computers they can try as often as they like, but each guess takes 64 MB of memory and three rounds of Argon2id, which makes it slow and expensive. Easy passwords are refused when you choose one. A long one that you use nowhere else is the most important thing you can do.',

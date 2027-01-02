@@ -170,7 +170,7 @@ test('locking closes an open form, and nothing of it is left after signing in ag
   await p.getByRole('button', { name: 'Add domain' }).first().click()
   await p.getByLabel('Domain', { exact: true }).fill('left.example')
   await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Lock')!.click())
-  await p.getByRole('heading', { name: /^Unlock / }).waitFor()
+  await p.getByRole('heading', { name: /^(Unlock|Sign in as) / }).waitFor()
   await p.getByLabel('Master password').fill(PASSWORD)
   await p.keyboard.press('Enter')
   await p.getByRole('heading', { name: 'Domains', exact: true }).waitFor()

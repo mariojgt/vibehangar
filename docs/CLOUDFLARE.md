@@ -18,7 +18,7 @@ flowchart LR
   person --> worker
 ```
 
-On Cloudflare it always holds many vaults, each with its own address, password and database, as described in [Hosting](HOSTING.md). If it is only for you, invite only yourself.
+On Cloudflare it always holds many vaults, each with its own address, password and database, as described in [Hosting](HOSTING.md). If it is only for you, set `SIGNUPS` to `closed` after you made your account.
 
 ## Try it on your computer
 
@@ -40,11 +40,18 @@ You need a free Cloudflare account.
 ```sh
 npx wrangler login     # opens your browser
 npm run deploy         # shows the address when it is done
+```
+
+Open the address and choose **Create an account**. People sign up with a username and a master password. Anybody who knows the address can do that.
+
+To choose who may sign up, set `SIGNUPS` to `invite` in `cloudflare/wrangler.jsonc`, run `npm run deploy`, and make invitations:
+
+```sh
 npm run admin-key      # makes the key for invitations, once
 npm run invite -- https://vibehangar.your-name.workers.dev
 ```
 
-The last command prints an invitation link. Open it to create the first vault. Add two numbers for more: `npm run invite -- https://… 5 30` makes a link for five vaults that works for 30 days.
+The last command prints an invitation link. Add two numbers for more: `npm run invite -- https://… 5 30` makes a link for five accounts that works for 30 days.
 
 To use your own domain, add it to your Cloudflare account. Then open the Worker in the dashboard and add a custom domain such as `example.com` under **Settings**, **Domains & Routes**.
 
@@ -52,7 +59,7 @@ To use your own domain, add it to your Cloudflare account. Then open the Worker 
 
 ## Accounts with an email address
 
-Without this, people choose a vault name and open their vault by that name. With it, they sign up with their email, and the code that proves the address is sent through [Resend](https://resend.com). Only the Cloudflare version has accounts. A server in Docker never asks for an email address.
+Without this, people sign up with a username, and no email is sent. With it, they sign up with their email, and the code that proves the address is sent through [Resend](https://resend.com). Only the Cloudflare version has accounts. A server in Docker never asks for an email address.
 
 1. Create a Resend account and add your domain under **Domains**. The button **Sign in to Cloudflare** adds the DNS records for you.
 2. Set `MAIL_FROM` in `cloudflare/wrangler.jsonc` to an address on that domain, and run `npm run deploy`.
@@ -61,8 +68,9 @@ Without this, people choose a vault name and open their vault by that name. With
    ```sh
    npx wrangler secret put RESEND_API_KEY
    ```
+4. Change the terms and the privacy policy in `shared/legal.ts`. They say that you do not ask for an email address. Then you do, and Resend gets it to deliver the codes.
 
-From then on the sign-in page asks for an email address. Vaults that were made by name keep working at their own address. To go back, run `npx wrangler secret delete RESEND_API_KEY`.
+From then on the sign-in page asks for an email address. Accounts with a username keep working: people type it in the same field. To go back, run `npx wrangler secret delete RESEND_API_KEY`.
 
 How it works:
 
@@ -82,7 +90,7 @@ Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-ba
 
 ## Publish on every git push
 
-Cloudflare can watch a GitHub repository and publish the web app and the server together after each push. Do the steps above once first, so the Worker and its admin key exist. Then open the Worker in the dashboard, connect your repository under **Settings**, **Builds**, and fill in:
+Cloudflare can watch a GitHub repository and publish the web app and the server together after each push. Do the steps above once first, so the Worker exists. Then open the Worker in the dashboard, connect your repository under **Settings**, **Builds**, and fill in:
 
 | Field | Value |
 |---|---|
@@ -101,12 +109,13 @@ In `cloudflare/wrangler.jsonc`:
 
 | Variable | Default | |
 |---|---|---|
-| `SIGNUPS` | `invite` | `invite` needs an invitation, `open` lets anyone create a vault, `closed` takes no new ones |
-| `MAX_VAULT_MB` | `50` | Size limit for each vault, files included |
+| `SIGNUPS` | `open` | `open` lets anyone create an account, `invite` needs an invitation, `closed` takes no new ones |
+| `NEW_PER_DAY` | `100` | How many new accounts fit in 24 hours, from everybody together. One address can make five an hour |
+| `MAX_VAULT_MB` | `20` | Size limit for each vault, files included |
 | `MAIL_FROM` | `Vibehangar <no-reply@vibehangar.com>` | The sender of sign-in codes, once there is a `RESEND_API_KEY` |
 | `MAILS_PER_DAY` | `95` | How many emails may be sent in 24 hours |
 
-The admin key is in `cloudflare/.admin-key`, which git ignores. It can make invitations and nothing else. To replace it, delete the file and run `npm run admin-key` again.
+The admin key for invitations is in `cloudflare/.admin-key`, which git ignores. It can make invitations and nothing else. To replace it, delete the file and run `npm run admin-key` again.
 
 ## What fits in the free plan
 

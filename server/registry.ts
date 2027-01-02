@@ -11,6 +11,8 @@ export type Signups = 'open' | 'invite' | 'closed'
 export const SIGNUPS: Signups[] = ['open', 'invite', 'closed']
 export interface RegistryOptions {
   signups: Signups
+  /** With open sign-ups, so many new vaults fit in 24 hours, from everybody together. So nobody can fill up the server overnight. */
+  newPerDay?: number
   /** Makes the place where the vault is kept. The name is free again when this fails. */
   make?: (name: string, setupCode: string) => Promise<void> | void
   /** Deletes a vault that nobody set up. False when someone did, and then it stays. */
@@ -106,8 +108,10 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     return hash
   }
   function checkPace(req: Req): void {
-    db.run('DELETE FROM made WHERE at < ?', Date.now() - HOUR)
-    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM made WHERE who = ?', caller(req.ip))!.n >= 5) throw new HttpError(429, 'Too many new vaults from this address. Try again in an hour.')
+    const now = Date.now()
+    db.run('DELETE FROM made WHERE at < ?', now - HOUR)
+    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM made WHERE who = ?', caller(req.ip))!.n >= 5) throw new HttpError(429, 'Too many new accounts from this address. Try again in an hour.')
+    if (o.signups === 'open' && o.newPerDay && db.get<{ n: number }>('SELECT COUNT(*) AS n FROM vaults WHERE created_at > ?', now - DAY)!.n >= o.newPerDay) throw new HttpError(429, 'There are no more new accounts today. Try again tomorrow.')
   }
   /** Takes the name, uses up the invitation and makes the vault, or none of it. */
   async function place(req: Req, name: string, invited: string | null, email?: string) {
@@ -135,10 +139,10 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     if (o.mail) throw new HttpError(403, 'Create an account with your email address instead.')
     const body = await readJson(req, 10000)
     const name = typeof body.name === 'string' ? body.name.trim().toLowerCase() : ''
-    if (!NAME.test(name) || RESERVED.has(name)) throw bad('Choose a name of 3 to 30 letters, numbers or dashes.')
+    if (!NAME.test(name) || RESERVED.has(name)) throw bad('Choose a username of 3 to 30 letters, numbers or dashes.')
     checkPace(req)
     const invited = o.signups === 'invite' ? checkInvite(req, body.invite) : null
-    if (db.get('SELECT 1 FROM vaults WHERE name = ?', name)) throw new HttpError(409, 'That name is taken. Choose another one.')
+    if (db.get('SELECT 1 FROM vaults WHERE name = ?', name)) throw new HttpError(409, 'That username is taken. Choose another one.')
     return place(req, name, invited)
   }
 

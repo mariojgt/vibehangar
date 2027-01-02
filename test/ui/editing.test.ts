@@ -13,7 +13,7 @@ before(async () => {
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url })
   await p.goto(url)
   await p.getByLabel('Master password').fill('wrong password')
-  await p.getByRole('button', { name: 'Unlock' }).click()
+  await p.getByRole('button', { name: /^(Unlock|Sign in)$/ }).click()
   await p.getByText('Wrong password.').waitFor()
   await unlock(p, url)
 })
@@ -301,6 +301,6 @@ test('the page of a service shows its login, its apps, its keys and its price', 
 test('nothing was logged as an error, and locking hides everything', async () => {
   assert.deepEqual(ui.problems, [])
   await p.getByRole('button', { name: 'Lock' }).click()
-  await p.getByRole('heading', { name: /^Unlock / }).waitFor()
+  await p.getByRole('heading', { name: /^(Unlock|Sign in as) / }).waitFor()
   assert.ok(!(await p.content()).includes('Tidewatch'))
 })

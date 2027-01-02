@@ -20,17 +20,25 @@ export const ADDRESS = (ELSEWHERE ?? location.origin) + BASE
 /** The top of a hosted server, where people sign in. */
 export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
 
-/** Who used this browser last on a server with accounts: only the email and where the vault is, so next time the password is enough. */
+interface Account {
+  /** A username, or an email address on a server that asks for one. */
+  login: string
+  path: string
+  /** Until there is a password. So somebody who left halfway can go on later. */
+  setup?: string
+}
+/** Who used this browser last on a server with accounts, so next time the password is enough. */
 export const account = {
-  get(): { email: string; path: string } | null {
+  get(): Account | null {
     try {
-      const a = JSON.parse(localStorage.getItem(ACCOUNT) ?? 'null') as { email: string; path: string } | null
-      return a && /^\/v\/[a-z0-9-]+\/$/.test(a.path) ? a : null
+      const a = JSON.parse(localStorage.getItem(ACCOUNT) ?? 'null') as (Account & { email?: string }) | null
+      // Before version 0.7.112 it was called email.
+      return a && /^\/v\/[a-z0-9-]+\/$/.test(a.path) ? { login: a.login ?? a.email ?? '', path: a.path, setup: a.setup } : null
     } catch {
       return null
     }
   },
-  set: (email: string, path: string) => localStorage.setItem(ACCOUNT, JSON.stringify({ email, path })),
+  set: (login: string, path: string, setup?: string) => localStorage.setItem(ACCOUNT, JSON.stringify({ login, path, setup })),
   clear: () => localStorage.removeItem(ACCOUNT),
 }
 /** The account this page belongs to. */

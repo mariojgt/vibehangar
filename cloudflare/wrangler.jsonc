@@ -8,10 +8,12 @@
   "send_metrics": false,
 
   "vars": {
-    // "invite" needs an invitation, "open" lets anyone create a vault, "closed" takes no new ones.
-    "SIGNUPS": "invite",
+    // "open" lets anyone create an account, "invite" needs an invitation, "closed" takes no new ones.
+    "SIGNUPS": "open",
+    // New accounts in 24 hours, by everybody together. So nobody can fill up the free plan overnight.
+    "NEW_PER_DAY": "100",
     // Size limit for each vault, files included. The free plan has 5 GB for all vaults together.
-    "MAX_VAULT_MB": "50",
+    "MAX_VAULT_MB": "20",
     // Who the sign-in codes come from. Does nothing until there is a RESEND_API_KEY: see docs/CLOUDFLARE.md
     "MAIL_FROM": "Vibehangar <no-reply@vibehangar.com>",
     // Stops just below what the mail service sends in a day: 100 with Resend's free plan.

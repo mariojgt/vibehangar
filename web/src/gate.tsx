@@ -17,8 +17,8 @@ import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, S
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'INR', 'NZD', 'ZAR', 'MXN', 'SGD']
 
-/** Words that others can connect with this vault: its name and the email. */
-export const ownWords = (): string[] => [BASE, accountHere()?.email ?? ''].join(' ').split(/[^a-z0-9]+/i)
+/** Words that others can connect with this vault: its name and who owns it. */
+export const ownWords = (): string[] => [BASE, accountHere()?.login ?? ''].join(' ').split(/[^a-z0-9]+/i)
 
 // Only decoration, and the logos in it are most of its size.
 const PatchArt = lazy(() => import('./art.tsx'))
@@ -86,12 +86,13 @@ function useSubmit(fn: () => Promise<void>) {
 }
 
 function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: () => void }) {
-  const [code, setCode] = useState(initial)
+  const mine = accountHere()
+  const ready = initial || mine?.setup || ''
+  const [code, setCode] = useState(ready)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [currency, setCurrency] = useState('USD')
   const [accepted, setAccepted] = useState(false)
-  const mine = accountHere()
   const [created, setCreated] = useState<{ vault: Vault; recoveryKey: string } | null>(null)
   const { busy, error, submit, setError } = useSubmit(async () => {
     const weak = passwordProblem(password, ownWords())
@@ -101,6 +102,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     // From here on the recovery key must be seen, whatever goes wrong after it.
     setCreated(r)
     seen.clear()
+    if (mine) account.set(mine.login, mine.path)
     await (currencySaved.current = saveCurrency(r.vault))
   })
   const currencySaved = useRef<Promise<unknown>>(Promise.resolve())
@@ -131,11 +133,17 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     go('')
     openVault(created.vault)
   }} />
+  if (!ready && isShared(hosted))
+    return (
+      <Frame title="This account has no password yet" intro="Somebody just chose this username. If that was you, go on in the browser where you started. Otherwise it is free again after a day.">
+        <Button look="primary" className="w-full" onClick={() => location.assign(`${FRONT}/login`)}>Back</Button>
+      </Frame>
+    )
   return (
-    <Frame title={mine ? 'Choose your master password' : 'Create your vault'} intro={`Your password encrypts everything in this browser before it is stored. The server never sees it, so nobody can reset it for you${mine ? ', not even by email' : ''}.`}>
+    <Frame title={mine ? 'Choose your master password' : 'Create your vault'} intro={`Your password encrypts everything in this browser before it is stored. The server never sees it, so nobody can reset it for you${mine ? ', not even us' : ''}.`}>
       <form onSubmit={submit} className="space-y-4">
-        {mine && <Username email={mine.email} />}
-        {!initial && <Field label="Setup code" hint="Printed in the server log when it starts."><Input value={code} onChange={(e) => setCode(e.target.value)} required className="font-mono" /></Field>}
+        {mine && <Username login={mine.login} />}
+        {!ready && <Field label="Setup code" hint="Printed in the server log when it starts."><Input value={code} onChange={(e) => setCode(e.target.value)} required className="font-mono" /></Field>}
         <Field label="Master password" hint={`At least ${MIN_PASSWORD} characters.`}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required /></Field>
         <Field label="Repeat password"><PasswordInput value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" required /></Field>
         <Field label="Main currency" hint="Costs are added up in this currency."><Select value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
@@ -144,7 +152,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
           <p><label htmlFor="accept" className="cursor-pointer">I am responsible for my keys and backups, and I accept the terms.</label> <TermsLink newTab>Read the terms</TermsLink>{isShared(hosted) && <> and the <TermsLink newTab to="privacy">privacy policy</TermsLink></>}</p>
         </div>
         {error && <p role="alert" className="text-danger">{error}</p>}
-        <Button type="submit" look="primary" busy={busy} className="w-full">Create vault</Button>
+        <Button type="submit" look="primary" busy={busy} className="w-full">{mine ? 'Create account' : 'Create vault'}</Button>
       </form>
       <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent-ink hover:text-ink">
         {restoring ? 'Restoring your backup. Keep this page open.' : 'Restore from a backup file instead'}
@@ -155,7 +163,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
 }
 
 /** Lets a password manager save the password under the right name. */
-const Username = ({ email }: { email: string }) => <input type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden className="sr-only" />
+const Username = ({ login }: { login: string }) => <input name="username" autoComplete="username" value={login} readOnly tabIndex={-1} aria-hidden className="sr-only" />
 const LINK = 'mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink'
 
 interface FrontProps {
@@ -163,6 +171,26 @@ interface FrontProps {
   invite?: string
   /** Someone came here to make a vault, not to open one. */
   start?: boolean
+}
+
+/** This browser was used before, so only the password is missing. */
+function Known({ login, path, setup, onLeave }: NonNullable<ReturnType<typeof account.get>> & { onLeave: () => void }) {
+  return (
+    <Frame title="Welcome back" intro={login}>
+      <Button look="primary" icon={LockKeyhole} className="w-full" onClick={() => location.assign(`${FRONT}${vaultAt(path, setup)}`)}>{setup ? 'Finish my account' : 'Open my vault'}</Button>
+      <button type="button" className={LINK} onClick={() => (account.clear(), onLeave())}>Use another account</button>
+    </Frame>
+  )
+}
+
+/** To the vault of a username, which is also its address. The password is asked for there. */
+async function openByName(name: string) {
+  const at = `/v/${encodeURIComponent(name)}`
+  await getStatus(`${FRONT}${at}`).catch((e: unknown) => {
+    throw e instanceof ApiError && e.status === 404 ? new Error('There is no account with this username.') : e
+  })
+  account.set(name, `${at}/`)
+  location.assign(`${FRONT}${at}/`)
 }
 
 /** Sign up and sign in with an email address. The email only says where the vault is: the password still opens it, in this browser. */
@@ -179,21 +207,17 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   const ticket = useRef('')
   const send = async () => void (ticket.current = (await api.json<{ ticket: string }>('POST', '/code', { email: to, fresh, ...(fresh && { invite }) })).ticket)
   const { busy, error, submit, setError } = useSubmit(async () => {
+    // From before this server asked for an email address.
+    if (!fresh && !to.includes('@')) return openByName(to)
     if (!sent) return void (await send(), setSent(true))
     const r = await api.json<{ path: string; setupCode?: string }>('POST', '/account', { email: to, code, ticket: ticket.current })
     const at = vaultAt(r.path, r.setupCode)
-    account.set(to, r.path)
+    account.set(to, r.path, r.setupCode)
     location.assign(`${FRONT}${at}`)
   })
   const back = () => (setSent(false), setCode(''), setError(null))
 
-  if (known)
-    return (
-      <Frame title="Welcome back" intro={known.email}>
-        <Button look="primary" icon={LockKeyhole} className="w-full" onClick={() => location.assign(`${FRONT}${vaultAt(known.path)}`)}>Open my vault</Button>
-        <button type="button" className={LINK} onClick={() => (account.clear(), setKnown(null))}>Use another account</button>
-      </Frame>
-    )
+  if (known) return <Known {...known} onLeave={() => setKnown(null)} />
   if (sent)
     return (
       <Frame title="Check your email" intro={`${fresh ? `We sent a 6-digit code to ${to}.` : `If ${to} has an account here, a 6-digit code is on its way.`} It works for 10 minutes.`}>
@@ -209,9 +233,9 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
   return (
     <Frame title={fresh ? 'Create your account' : 'Sign in'} intro={fresh ? 'We email you a code to check your address. Then you choose the master password that encrypts your vault.' : 'We email you a code. Then you enter your master password.'}>
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Email" error={error}><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required autoComplete="email" maxLength={254} /></Field>
+        <Field label={fresh ? 'Email' : 'Email or username'} error={error}><Input key={`${fresh}`} type={fresh ? 'email' : 'text'} value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required autoComplete={fresh ? 'email' : 'username'} maxLength={254} /></Field>
         {fresh && signups === 'invite' && <Field label="Invitation" hint="New accounts need an invitation for now. This is the code from your link."><Input value={invite} onChange={(e) => setInvite(e.target.value)} required className="font-mono" /></Field>}
-        <Button type="submit" look="primary" busy={busy} className="w-full">Email me a code</Button>
+        <Button type="submit" look="primary" busy={busy} className="w-full">{fresh || !to || to.includes('@') ? 'Email me a code' : 'Continue'}</Button>
       </form>
       {signups !== 'closed' && <button type="button" className={LINK} onClick={() => (setFresh(!fresh), setError(null))}>{fresh ? 'I already have an account' : 'Create an account'}</button>}
     </Frame>
@@ -225,30 +249,29 @@ function vaultAt(path: string, setupCode?: string): string {
   return `/v/${encodeURIComponent(name)}/${setupCode ? `#/setup/${encodeURIComponent(setupCode)}` : ''}`
 }
 
-/** The first page of a server that holds many vaults and sends no email: a vault has a name its owner chose. */
+/** Sign up and sign in with a username, on a server that sends no email. */
 function Front({ signups, invite: initial = '', start }: FrontProps) {
-  const [mode, setMode] = useState<'open' | 'new'>(start || signups === 'open' ? 'new' : 'open')
+  const [known, setKnown] = useState(start ? null : account.get())
+  const [fresh, setFresh] = useState(!!start)
   const [name, setName] = useState('')
   const [invite, setInvite] = useState(initial)
   const wanted = name.trim().toLowerCase()
   const { busy, error, submit, setError } = useSubmit(async () => {
-    const api = new Api(BASE)
-    if (mode === 'new') {
-      const r = await api.json<{ path: string; setupCode: string }>('POST', '/vaults', { name: wanted, invite })
-      return void location.assign(`${BASE}${vaultAt(r.path, r.setupCode)}`)
-    }
-    await getStatus(`${BASE}/v/${encodeURIComponent(wanted)}`)
-    location.assign(`${BASE}/v/${encodeURIComponent(wanted)}/`)
+    if (!fresh) return openByName(wanted)
+    const r = await new Api(FRONT).json<{ path: string; setupCode: string }>('POST', '/vaults', { name: wanted, invite })
+    const at = vaultAt(r.path, r.setupCode)
+    account.set(wanted, r.path, r.setupCode)
+    location.assign(`${FRONT}${at}`)
   })
-  const fresh = mode === 'new'
+  if (known) return <Known {...known} onLeave={() => setKnown(null)} />
   return (
-    <Frame title={fresh ? 'Get your own vault' : 'Open your vault'} intro={fresh ? 'Every vault on this server is separate and encrypted in your browser. Whoever runs the server cannot read it.' : 'Type the name you chose when you created it.'}>
+    <Frame title={fresh ? 'Create your account' : 'Sign in'} intro={fresh ? 'Choose a username. Next you choose the master password that encrypts everything you save.' : 'Next you enter your master password.'}>
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Vault name" error={error} hint={fresh ? `Your address will be ${location.host}${BASE}/v/${wanted || 'name'}/` : undefined}><Input key={mode} value={name} onChange={(e) => setName(e.target.value)} autoFocus required maxLength={30} /></Field>
+        <Field label="Username" error={error} hint={fresh ? '3 to 30 letters, numbers or dashes. Others can find out that it is taken, so choose nothing private.' : undefined}><Input key={`${fresh}`} value={name} onChange={(e) => setName(e.target.value)} autoFocus required autoComplete="username" maxLength={30} /></Field>
         {fresh && signups === 'invite' && <Field label="Invitation" hint="The code from your invitation link."><Input value={invite} onChange={(e) => setInvite(e.target.value)} required className="font-mono" /></Field>}
-        <Button type="submit" look="primary" busy={busy} className="w-full">{fresh ? 'Create vault' : 'Open'}</Button>
+        <Button type="submit" look="primary" busy={busy} className="w-full">Continue</Button>
       </form>
-      {signups !== 'closed' && <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(fresh ? 'open' : 'new'), setError(null))}>{fresh ? 'I already have a vault' : 'Create a new vault'}</button>}
+      {signups !== 'closed' && <button type="button" className={LINK} onClick={() => (setFresh(!fresh), setError(null))}>{fresh ? 'I already have an account' : 'Create an account'}</button>}
     </Frame>
   )
 }
@@ -260,7 +283,7 @@ export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
         <code className="flex-1 font-mono text-[1rem] leading-relaxed [word-spacing:0.1em]">{recoveryKey.replace(/-/g, '- ').trim()}</code>
         <CopyButton text={recoveryKey} label="Copy recovery key" />
       </div>
-      <Button icon={Download} className="mt-3" onClick={() => download('vibehangar-recovery-key.txt', `Vibehangar recovery key\n\n${recoveryKey}\n\nThis opens your vault if you forget the password. Keep it private and away from this computer.\n`, 'text/plain')}>Download as a file</Button>
+      <Button icon={Download} className="mt-3" onClick={() => download('vibehangar-recovery-key.txt', `Vibehangar recovery key\n\n${recoveryKey}\n\nFor ${ADDRESS}/\n\nThis opens your vault if you forget the password. Keep it private and away from this computer.\n`, 'text/plain')}>Download as a file</Button>
     </>
   )
 }
@@ -291,7 +314,8 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
   const [recovered, setRecovered] = useState<Vault | null>(null)
   const mine = accountHere()
   // An account's vault has a made-up name, which says nothing to its owner.
-  const called = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : name ? 'your vault' : 'Vibehangar'
+  const username = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : undefined
+  const login = mine?.login ?? username
   const { busy, error, submit, setError } = useSubmit(async () => {
     if (mode === 'recovery') return setRecovered(await unlockWithRecovery(BASE, value))
     const device = withCode ? fresh : knownHere.get()
@@ -315,7 +339,7 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
   if (recovered) return <NewPassword vault={recovered} />
   const recovery = mode === 'recovery'
   return (
-    <Frame title={recovery ? 'Use your recovery key' : `Unlock ${called}`} intro={recovery ? 'You will choose a new password next.' : mine?.email}>
+    <Frame title={recovery ? 'Use your recovery key' : username ? `Sign in as ${username}` : name ? 'Unlock your vault' : 'Unlock Vibehangar'} intro={recovery ? 'You will choose a new password next.' : username ? undefined : mine?.login}>
       {whyLocked && !recovery && <p role="status" className="mb-5 rounded-xl bg-warn-soft px-4 py-3">{whyLocked}</p>}
       {first && !recovery && (
         <>
@@ -325,14 +349,14 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
         </>
       )}
       <form onSubmit={submit} className="space-y-4">
-        {mine && !recovery && <Username email={mine.email} />}
+        {login && !recovery && <Username login={login} />}
         <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery
             ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
             : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus={!first} required />}
         </Field>
         {withCode && !recovery && <Field label="Code from your authenticator app" hint="This browser is then not asked again for 30 days."><CodeInput value={code} onChange={setCode} /></Field>}
-        <Button type="submit" look={first && !recovery ? 'plain' : 'primary'} icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Unlock'}</Button>
+        <Button type="submit" look={first && !recovery ? 'plain' : 'primary'} icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : username ? 'Sign in' : 'Unlock'}</Button>
       </form>
       {offer && !first && !recovery && (
         <>
@@ -343,7 +367,7 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
       <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(recovery ? 'password' : 'recovery'), setValue(''), setError(null))}>
         {recovery ? 'Use my password' : withCode ? 'I lost my phone, or forgot my password' : 'I forgot my password'}
       </button>
-      {mine && <button type="button" className={LINK} onClick={() => (account.clear(), location.assign(`${FRONT}/login`))}>Use another account</button>}
+      {login && !isOwnCopy && <button type="button" className={LINK} onClick={() => (account.clear(), location.assign(`${FRONT}/login`))}>Use another account</button>}
     </Frame>
   )
 }

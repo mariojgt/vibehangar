@@ -51,14 +51,14 @@ test('two people on one server cannot reach each other', async () => {
 })
 
 test('invitations need the admin key, and work as often as they say', async () => {
-  const c = await startCloud()
+  const c = await startCloud({ SIGNUPS: 'invite' })
   try {
     assert.deepEqual((await new Api(c.url).json<Status>('GET', '/status')).hosted, { signups: 'invite', accounts: false })
     await assert.rejects(create(c, 'ana'), /invitation is not valid/)
     assert.equal((await invite(c, 'wrong')).status, 403)
     assert.equal((await invite(c, ADMIN_KEY, { uses: 0 })).status, 400)
     const { code } = (await (await invite(c, ADMIN_KEY)).json()) as { code: string }
-    for (const bad of ['a', 'Ana!', '../etc', '-ana', 'admin', 'x'.repeat(31)]) await assert.rejects(create(c, bad, code), /Choose a name/)
+    for (const bad of ['a', 'Ana!', '../etc', '-ana', 'admin', 'x'.repeat(31)]) await assert.rejects(create(c, bad, code), /Choose a username/)
     await create(c, 'ana', code)
     await assert.rejects(create(c, 'ben', code), /invitation is not valid/, 'an invitation is used up')
     const more = ((await (await invite(c, ADMIN_KEY)).json()) as { code: string }).code
@@ -124,7 +124,7 @@ test('a vault moves from a computer of your own to Cloudflare and back, with eve
 })
 
 test('files longer than one row arrive complete, and a backup moves them to another vault', async () => {
-  const c = await startCloud({ SIGNUPS: 'open' })
+  const c = await startCloud({ SIGNUPS: 'open', MAX_VAULT_MB: '50' })
   try {
     const ana = await open(c, 'ana', 'ana has a long password')
     const appId = await ana.create(app('Shop'))
