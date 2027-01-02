@@ -18,6 +18,7 @@ const KEEP_GOOD = 90 * GOOD_AFTER
 const SESSION_IDLE = 60 * 60 * 1000
 /** An open page keeps its session awake, so there is an end that nothing moves. */
 const SESSION_MAX = 12 * 60 * 60 * 1000
+const KEEP_LOG = 20000
 /** Strangers can cause these, so they must not push everything else out of the log. */
 const KEEP_FAILED = 500
 /** Uploaded files whose record has not arrived yet. */
@@ -121,7 +122,9 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
   const audit = (actor: string, action: string, ids: string[] = []) => {
     db.run('INSERT INTO audit (at, actor, action, record_ids) VALUES (?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids))
-    db.run('DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - 20000')
+    // Counted without the failed sign-ins, and only now and then, because counting reads the whole log.
+    if (db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0)
+      db.run("DELETE FROM audit WHERE action <> 'login.failed' AND id <= (SELECT id FROM audit WHERE action <> 'login.failed' ORDER BY id DESC LIMIT 1 OFFSET ?)", KEEP_LOG)
     if (action === 'login.failed') db.run("DELETE FROM audit WHERE action = 'login.failed' AND id <= (SELECT id FROM audit WHERE action = 'login.failed' ORDER BY id DESC LIMIT 1 OFFSET ?)", KEEP_FAILED)
   }
 
@@ -358,6 +361,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
 
     const a = actorOf(req)
+    // A request can take its time to arrive. Whoever was let in at the start may have been shut out by the end.
+    const body = req.body.bind(req)
+    req.body = async (max) => {
+      const all = await body(max)
+      actorOf(req)
+      return all
+    }
     const reads = req.method === 'GET' || ['POST /logout', 'POST /secrets/read'].includes(route)
     if (!reads && !req.path.startsWith('/api/rekey/') && rekey.active()) throw new HttpError(423, 'This vault is getting new keys right now. Try again in a few minutes.')
 
@@ -404,19 +414,22 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const id = file[2]!
       if (file[1] === 'PUT') {
         canWrite(a)
-        const body = await req.body(MAX_FILE)
-        if (body.length < 28) throw bad('Empty file.')
-        checkRoom(body.length)
-        if (db.get('SELECT 1 FROM blobs WHERE id = ?', id)) throw new HttpError(409, 'That file already exists.')
+        const content = await req.body(MAX_FILE)
+        if (content.length < 28) throw bad('Empty file.')
+        checkRoom(content.length)
+        // Under the id of something else it would be stored where nobody sees it.
+        if (db.get('SELECT 1 FROM blobs WHERE id = ? UNION ALL SELECT 1 FROM records WHERE id = ?', id, id)) throw new HttpError(409, 'That file already exists.')
         // A file is sent before the record that names it. Without an end to that, a token could fill the disk unseen.
         const waiting = () => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM blobs WHERE id NOT IN (SELECT id FROM records)')!.n
         if (waiting() >= MAX_WAITING) {
           tidy(3600000)
           if (waiting() >= MAX_WAITING) throw new HttpError(429, 'Too many unfinished uploads. Try again in an hour.')
         }
-        putFile(id, body)
+        putFile(id, content)
         return { ok: true }
       }
+      // What is in the trash is for the owner to bring back, not for a token to read.
+      if (!db.get('SELECT 1 FROM records WHERE id = ? AND deleted = 0', id)) throw new HttpError(404, 'That file does not exist.')
       const out = sendFile(id)
       audit(a.name, 'file.read', [id])
       return out
@@ -508,7 +521,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'DELETE /revisions') {
       db.tx(() => {
         db.run('DELETE FROM revisions')
-        db.run('DELETE FROM blobs WHERE id NOT IN (SELECT id FROM records WHERE deleted = 0)')
+        // A file without any record may be one that is being added right now.
+        db.run('DELETE FROM blobs WHERE id IN (SELECT id FROM records WHERE deleted = 1) OR (id NOT IN (SELECT id FROM records) AND created_at < ?)', Date.now() - 3600000)
         audit('You', 'history.cleared')
       })
       db.scrub()
@@ -540,6 +554,8 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const b = await readJson(req)
       provePassword(a, ip, b.currentAuth, 'The password is not right.')
       db.run('UPDATE vault SET recovery_hash = ?, recovery_keys = ?', sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)))
+      // Whoever signed in with the old one may have been the reason to replace it.
+      db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
       audit('You', 'recovery.changed')
       return { ok: true }
     }
@@ -547,8 +563,10 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (req.path.startsWith('/api/rekey/')) {
       if (route === 'POST /rekey/start') {
         // Always, also after signing in with the recovery key: the new keys are locked with this password, so it must be the right one.
+        const proof = sha(auth((await readJson(req, SMALL)).currentAuth))
+        // After reading, or many requests at once could each have a guess.
         guard(ip)
-        if (!same(sha(auth((await readJson(req, SMALL)).currentAuth)), vault()!.password_hash)) {
+        if (!same(proof, vault()!.password_hash)) {
           failed(ip)
           throw new HttpError(403, 'The password is not right.')
         }
@@ -558,8 +576,9 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
 
     if (route === 'DELETE /vault') {
       if (!opts.onDelete) throw new HttpError(404, 'Not found.')
+      const proof = sha(auth((await readJson(req, SMALL)).currentAuth))
       guard(ip)
-      if (!same(sha(auth((await readJson(req)).currentAuth)), vault()!.password_hash)) {
+      if (!same(proof, vault()!.password_hash)) {
         failed(ip)
         throw new HttpError(403, 'The password is not right.')
       }

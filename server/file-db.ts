@@ -41,7 +41,8 @@ export class FileDb implements Db {
     }
   }
   size(): number {
-    return this.get<{ n: number }>('SELECT page_count * page_size AS n FROM pragma_page_count, pragma_page_size')!.n
+    // Without the pages that deleted data left free, because they are used again.
+    return this.get<{ n: number }>('SELECT (page_count - freelist_count) * page_size AS n FROM pragma_page_count, pragma_freelist_count, pragma_page_size')!.n
   }
   scrub(): void {
     this.raw.exec('PRAGMA wal_checkpoint(TRUNCATE)')

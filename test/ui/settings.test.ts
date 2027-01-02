@@ -11,7 +11,7 @@ test('settings: a new recovery key needs the password, other devices can be lock
   try {
     const { url } = await ui.server()
     await createVault(url, 'test-code', PASSWORD)
-    const elsewhere = await signIn(url, PASSWORD)
+    const before = await signIn(url, PASSWORD)
     for (let i = 0; i < 3; i++) await assert.rejects(signIn(url, `wrong ${i}`))
     const p = await ui.page()
     await p.goto(url)
@@ -34,7 +34,9 @@ test('settings: a new recovery key needs the password, other devices can be lock
     await make.click()
     await unlockWithRecovery(url, (await p.locator('code').innerText()).replace(/\s/g, ''))
 
-    await elsewhere.sync()
+    // The new key already locked whoever was signed in.
+    await assert.rejects(before.sync(), /Locked/)
+    const elsewhere = await signIn(url, PASSWORD)
     await p.getByRole('button', { name: 'Lock all other devices' }).click()
     await p.getByText('Locked everywhere else').waitFor()
     await assert.rejects(elsewhere.sync(), /Locked/)
