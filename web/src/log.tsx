@@ -2,6 +2,7 @@ import { Archive, Bot, Download, FileCheck2, KeyRound, LockKeyhole, LogIn, Penci
 import { useEffect, useMemo, useState } from 'react'
 import type { AuditCount, AuditEntry, Revision } from '../../shared/api.ts'
 import type { Entity } from '../../shared/model.ts'
+import { dayOf } from '../../shared/report.ts'
 import { getVault, message, toast, useData } from './store.ts'
 import { cx } from './ui.tsx'
 
@@ -37,12 +38,7 @@ export const isRead = (action: string) => action === 'secret.read' || action ===
 export const isTool = (actor: string) => actor !== 'You' && actor !== 'Unknown'
 export const nameOf = (r: Entity | undefined) => (!r ? undefined : r.kind === 'secret' ? r.key : r.kind === 'task' ? r.title : r.kind === 'settings' ? 'settings' : r.kind === 'live' ? `data from ${r.account}` : r.name)
 
-const two = (n: number) => String(n).padStart(2, '0')
 /** YYYY-MM-DD in the viewer's own time zone. */
-export const dayOf = (t: number | Date): string => {
-  const d = new Date(t)
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
-}
 export const addDays = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 export const showDay = (day: string, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }): string => new Date(`${day}T00:00:00Z`).toLocaleDateString('en', { timeZone: 'UTC', ...o })
 const dayTitle = (day: string) => {

@@ -93,9 +93,11 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     if (weak) throw new Error(weak)
     if (password !== repeat) throw new Error('The two passwords are not the same.')
     const r = await createVault(BASE, code, password, TERMS_VERSION)
-    await r.vault.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }])
+    // From here on the recovery key must be seen, whatever goes wrong after it.
     setCreated(r)
+    await saveCurrency(r.vault)
   })
+  const saveCurrency = (v: Vault) => v.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }]).catch(() => {})
   const [restoring, setRestoring] = useState(false)
   const restore = async (file?: File) => {
     if (!file) return
@@ -113,7 +115,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     }
   }
 
-  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => (go(''), openVault(created.vault))} />
+  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => (created.vault.get(SETTINGS_ID) || void saveCurrency(created.vault), go(''), openVault(created.vault))} />
   return (
     <Frame title={mine ? 'Choose your master password' : 'Create your vault'} intro={`Your password encrypts everything in this browser before it is stored. The server never sees it, so nobody can reset it for you${mine ? ', not even by email' : ''}.`}>
       <form onSubmit={submit} className="space-y-4">

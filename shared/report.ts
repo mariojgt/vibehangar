@@ -12,6 +12,27 @@ export function perMonth(c: Cost | null | undefined): number {
   return c.interval === 'once' ? 0 : c.amount
 }
 
+/** Reads an amount as people write it: 1,299.00 and 1.299,00 and 9,50. In a rate a comma is always the decimal one. Null when it is not a number. */
+export function readAmount(text: string, rate = false): number | null {
+  const t = text.replace(/[\s'’]/g, '')
+  const one = /^(\d*)([.,]?)(\d*)$/.exec(t)
+  if (one) {
+    if (!one[1] && !one[3]) return null
+    const thousands = !rate && one[2] === ',' && one[3]!.length === 3 && /^[1-9]\d{0,2}$/.test(one[1]!)
+    return Number(`${one[1]}${thousands ? '' : '.'}${one[3]}`)
+  }
+  const many = /^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:(?!\2)[.,](\d*))?$/.exec(t)
+  return many ? Number(`${many[1]!.replace(/[.,]/g, '')}.${many[3] ?? ''}`) : null
+}
+
+/** Another main currency. The rates stay right when it is known what one is worth in the other. */
+export function changeCurrency(s: Data['settings'], to: string): Pick<Data['settings'], 'currency' | 'rates'> {
+  const per = s.rates[to]
+  if (to === s.currency || !per || !(per > 0)) return { currency: to, rates: to === s.currency ? s.rates : {} }
+  const neat = (n: number) => Number(n.toPrecision(6))
+  return { currency: to, rates: { ...Object.fromEntries(Object.entries(s.rates).filter(([c]) => c !== to).map(([c, r]) => [c, neat(r / per)])), [s.currency]: neat(1 / per) } }
+}
+
 /** Returns null when no exchange rate is known, so callers can say so rather than guess. */
 export function convert(amount: number, from: string, s: Data['settings']): number | null {
   if (from === s.currency) return amount
@@ -106,10 +127,15 @@ export function money(n: number, currency: string, exact = false): string {
   }
 }
 
+/** The day it is here, not in Greenwich. */
+export const dayOf = (t: number | Date): string => {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 export function daysUntil(date: string | undefined, now = Date.now()): number | null {
   if (!date) return null
   const t = Date.parse(`${date.slice(0, 10)}T00:00:00Z`)
-  return Number.isNaN(t) ? null : Math.ceil((t - now) / 86400000)
+  return Number.isNaN(t) ? null : Math.round((t - Date.parse(`${dayOf(now)}T00:00:00Z`)) / 86400000)
 }
 
 export interface Issue {
@@ -136,7 +162,7 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
     if (days === null || days > 45) continue
     if (days < 0) out.push({ level: 'critical', title: `${dom.name} has expired`, detail: `It expired on ${dom.expiresOn}.`, recordId: dom.id, appId: dom.appIds[0] })
     else if (!dom.autoRenew)
-      out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires in ${days} ${days === 1 ? 'day' : 'days'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
+      out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
   }
 
   for (const s of d.services) {
@@ -175,7 +201,7 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
 
   for (const c of d.connections) {
     const l = d.live.find((x) => x.connectionId === c.id)
-    if (l?.error) out.push({ level: 'warning', title: `${c.name} could not be refreshed`, detail: l.error, link: 'connections' })
+    if (l?.error) out.push({ level: 'warning', title: `${c.name} could not be refreshed`, detail: l.error, link: 'accounts' })
   }
   for (const a of active) {
     const x = appLive(d, a.id)
@@ -297,7 +323,7 @@ export function datesBetween(d: Data, from: string, to: string, tokens: { name: 
   }
   for (const x of d.domains) if (x.expiresOn) add({ date: x.expiresOn.slice(0, 10), type: 'domain', title: x.name, id: x.id, cost: x.cost, urgent: !x.autoRenew })
   for (const t of d.tasks) if (t.due && !t.done) add({ date: t.due.slice(0, 10), type: 'task', title: t.title, id: t.id })
-  for (const t of tokens) if (t.expiresAt) add({ date: new Date(t.expiresAt).toISOString().slice(0, 10), type: 'access', title: t.name })
+  for (const t of tokens) if (t.expiresAt) add({ date: dayOf(t.expiresAt), type: 'access', title: t.name })
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))
 }
 

@@ -11,7 +11,7 @@ import { repoUrl, safeUrl, toData, type App, type Connection, type Rec } from '.
 import { findApp } from '../shared/ops.ts'
 import { findFrameworks, packagesIn } from '../shared/frameworks.ts'
 import { looksSensitive, providerForKey, providerForPackage, PROVIDERS } from '../shared/providers.ts'
-import { costReport, findIssues, yearAhead } from '../shared/report.ts'
+import { changeCurrency, costReport, daysUntil, findIssues, readAmount, yearAhead } from '../shared/report.ts'
 
 const base = { rev: 1, updatedAt: 0, hasSecret: false }
 const rec = (r: object) => ({ ...base, ...r }) as Rec
@@ -263,4 +263,27 @@ test('names without letters from a to z are not taken for each other', () => {
   const c = { kind: 'connection', provider: 'github', name: 'G', projects: {} } as Connection
   const match = (name: string, repo?: string) => appFor(d, c, { id: name, name, repo })?.id
   assert.deepEqual([match('проект'), match('api', 'https://github.com/ben/api'), match('api', 'https://github.com/ana/api'), match('api')], [undefined, undefined, '2', '2'])
+})
+
+test('amounts are read the way people write them', () => {
+  const same: [string, number | null][] = [['1,299.00', 1299], ['1.299,00', 1299], ['1,299', 1299], ['12,500,000', 12500000], ['1 299,5', 1299.5], ["1'299.50", 1299.5], ['9,50', 9.5], ['9.50', 9.5], ['.5', 0.5], ['0,299', 0.299], ['1.299', 1.299], ['20', 20], ['0', 0], ['', null], ['.', null], ['abc', null], ['1,2,3', null], ['1.2.3', null], ['1,29.00', null], ['-5', null]]
+  for (const [text, want] of same) assert.equal(readAmount(text), want, text)
+  assert.equal(readAmount('1,085', true), 1.085)
+  assert.equal(readAmount('156,3', true), 156.3)
+})
+
+test('another main currency keeps the rates when they can be worked out', () => {
+  const s = { kind: 'settings' as const, currency: 'USD', rates: { EUR: 1.25, GBP: 1.5 } }
+  assert.deepEqual(changeCurrency(s, 'EUR'), { currency: 'EUR', rates: { GBP: 1.2, USD: 0.8 } })
+  assert.deepEqual(changeCurrency(s, 'USD'), { currency: 'USD', rates: s.rates })
+  assert.deepEqual(changeCurrency(s, 'JPY'), { currency: 'JPY', rates: {} })
+})
+
+test('days are counted from the day it is here', () => {
+  const at = (h: number) => new Date(2027, 2, 10, h, 30).getTime()
+  for (const h of [0, 3, 12, 20, 23]) assert.deepEqual(['2027-03-09', '2027-03-10', '2027-03-11', '2027-04-10'].map((d) => daysUntil(d, at(h))), [-1, 0, 1, 31], `${h}:30`)
+  for (const tz of ['Pacific/Auckland', 'America/Los_Angeles', 'Asia/Kolkata']) {
+    const code = `import { daysUntil } from './shared/report.ts'; const t = (h) => new Date(2027, 2, 10, h, 30).getTime(); console.log([0, 9, 23].map((h) => daysUntil('2027-03-11', t(h))).join())`
+    assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim(), '1,1,1', tz)
+  }
 })

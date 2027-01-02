@@ -3,14 +3,14 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { TokenInfo } from '../../../shared/api.ts'
 import { miniGraph } from '../../../shared/graph.ts'
 import { APP_STATUSES, type AppStatus, type Data } from '../../../shared/model.ts'
-import { checklist, CHECKS, costReport, datesBetween, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
+import { checklist, CHECKS, costReport, datesBetween, dayOf, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
 import { Calendar, DATE_TYPE, openDate } from '../calendar.tsx'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
 import { AppIcon, ProviderIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, Lanes, StateCard, WALL } from '../live.tsx'
-import { ActivityGrid, addDays, dayOf, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLive } from '../log.tsx'
+import { ActivityGrid, addDays, isChange, isTool, loadCounts, loadLog, LogList, showDay, useLive } from '../log.tsx'
 import { getVault, go, useData } from '../store.ts'
 import { Button, Card, cx, Page } from '../ui.tsx'
 import { TaskRows } from './app.tsx'
@@ -64,7 +64,7 @@ function Welcome() {
       <div className="grid gap-5 md:grid-cols-3">
         {[
           { t: 'Let an AI tool do it', b: 'Connect Claude Code, Cursor or any other MCP tool, then ask it to scan your projects folder.', a: <Button look="primary" onClick={() => go('connect')}>Connect AI</Button> },
-          { t: 'Use the command line', b: 'The same scanner works without AI. It shows what it found first and saves only when you say so.', a: <Button onClick={() => go('connect')}>Get the command</Button> },
+          { t: 'Use the command line', b: 'The same scanner works without AI. It shows what it found first and saves only when you say so.', a: <Button onClick={() => go('connect/cli')}>Get the command</Button> },
           { t: 'Add an app by hand', b: 'Give it a name, then paste its .env file. Each key is linked to the service it belongs to.', a: <Button onClick={() => create('app', {}, (id) => go(`apps/${id}`))}>Add app</Button> },
         ].map((x) => <Card key={x.t}><h2 className="font-display text-[1.35rem] leading-tight font-semibold tracking-[-0.015em]">{x.t}</h2><p className="mt-1.5 mb-4 text-ink2">{x.b}</p>{x.a}</Card>)}
       </div>

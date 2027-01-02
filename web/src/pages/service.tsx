@@ -68,7 +68,7 @@ export function ServicePage({ id }: { id: string }) {
           <dl>
             <Fact name="Login">{s.account ? <>{s.account}<CopyButton text={s.account} label="Copy login" /></> : <Button small look="quiet" onClick={() => edit(s.id)}>Add the login</Button>}</Fact>
             <Fact name="Type">{CATEGORY_LABEL[s.category]}</Fact>
-            <Fact name="Price">{s.cost?.amount ? <span className="tabular-nums">{money(s.cost.amount, s.cost.currency)} <span className="font-normal text-ink2">{INTERVAL[s.cost.interval]}</span></span> : <span className="font-normal text-ink3">No price</span>}</Fact>
+            <Fact name="Price">{s.cost?.amount ? <span className="tabular-nums">{money(s.cost.amount, s.cost.currency)} <span className="font-normal text-ink2">{INTERVAL[s.cost.interval]}</span></span> : <span className="font-normal text-ink3">{s.cost ? 'Free' : 'No price'}</span>}</Fact>
             {s.plan && <Fact name="Plan">{s.plan}</Fact>}
             {s.renewsOn && <Fact name="Renews">{days !== null && days <= 30 ? <Tag tone={days < 7 ? 'warn' : 'plain'}>{days < 0 ? 'Passed' : days === 0 ? 'Today' : `In ${days} ${days === 1 ? 'day' : 'days'}`}</Tag> : null}<span className="tabular-nums">{s.renewsOn}</span></Fact>}
             {linked.map((c) => <Fact key={c.id} name="Connected"><a href="#/accounts" className="underline decoration-ink/25 underline-offset-3 hover:decoration-accent">{c.name}</a></Fact>)}

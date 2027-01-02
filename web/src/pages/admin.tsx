@@ -10,6 +10,8 @@ import { MIN_PASSWORD, passwordProblem } from '../../../shared/password.ts'
 import { changeLocks } from '../../../shared/rekey.ts'
 import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
+import { restoreDeleted } from '../../../shared/ops.ts'
+import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
@@ -41,6 +43,8 @@ function ChooseAi() {
   )
   return (
     <Card title="3. Choose your AI">
+      <p className="mb-2 text-ink2">Connect every AI tool it finds on this computer, or choose one below.</p>
+      <div className="mb-6 max-w-[60ch]"><CodeBlock wrap code={`${CLI} connect --all`} /></div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">{CLIENTS.map((c) => pick(c, <AiIcon id={c.id} name={c.name} size={28} />))}</div>
@@ -60,7 +64,7 @@ function ChooseAi() {
   )
 }
 
-export function ConnectPage() {
+export function ConnectPage({ cli }: { cli?: boolean }) {
   const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
   const [name, setName] = useState('My computer')
   const [write, setWrite] = useState(true)
@@ -69,15 +73,22 @@ export function ConnectPage() {
   const [token, setToken] = useState<string | null>(null)
   const [busy, run] = useBusy()
   const url = location.origin + BASE
+  const signIn = `${CLI} login ${url}`
   const add = async () => {
     await act(async (v) => setToken(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
     reload()
   }
   return (
-    <Page title="Connect AI" sub="Your AI tools read and update Vibehangar through a small program on your computer. It decrypts there, so the server still only sees encrypted data.">
-      <AiCard />
+    <Page title={cli ? 'Use the command line' : 'Connect AI'} sub={cli ? 'A small program on your computer finds your projects and fills in their keys. It decrypts there, so the server still only sees encrypted data.' : 'Your AI tools read and update Vibehangar through a small program on your computer. It decrypts there, so the server still only sees encrypted data.'}>
+      {!cli && <AiCard />}
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card title="1. Create a token">
+        <Card title="1. Get the program">
+          <p className="mb-3 text-ink2">Run this on your computer. It needs Node 22 or newer.</p>
+          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs`} />
+          <p className="mt-4 mb-2 text-ink2">After step 2 you sign in with this, and it asks for your token.</p>
+          <CodeBlock wrap code={signIn} />
+        </Card>
+        <Card title="2. Create a token">
           <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void run(add))}>
             <Field label="Name" hint="One token can serve all your AI tools. The activity log shows which one it was."><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -88,16 +99,10 @@ export function ConnectPage() {
             <Button type="submit" look="primary" busy={busy}>Create token</Button>
           </form>
         </Card>
-        <Card title="2. Sign in on your computer">
-          <p className="mb-3 text-ink2">This gets the program and asks for the token. It needs Node 22 or newer.</p>
-          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs\nnode ~/.vibehangar/cli.mjs login ${url}`} />
-          <p className="mt-4 mb-2 text-ink2">Then connect every AI tool it finds on this computer, or choose one below.</p>
-          <CodeBlock wrap code={`${CLI} connect --all`} />
-        </Card>
       </div>
-      <ChooseAi />
-      <Card title="4. Bring in your apps">
-        <p className="mb-3 max-w-[75ch] text-ink2">Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with Vibehangar, show me what you found, then save it."</strong> Or use the command line. The first command only looks, the second one saves.</p>
+      {!cli && <ChooseAi />}
+      <Card title={`${cli ? 3 : 4}. Bring in your apps`}>
+        <p className="mb-3 max-w-[75ch] text-ink2">{!cli && <>Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with Vibehangar, show me what you found, then save it."</strong> Or use the command line. </>}The first command only looks, the second one saves. Put your own projects folder in place of ~/code.</p>
         <CodeBlock wrap code={'node ~/.vibehangar/cli.mjs scan ~/code\nnode ~/.vibehangar/cli.mjs scan ~/code --save'} />
       </Card>
       <Card title="Tokens" flush>
@@ -112,8 +117,10 @@ export function ConnectPage() {
           )
         })}</ul> : tokens && <p className="px-5 pb-4 text-ink2">No tokens yet.</p>}
       </Card>
-      <Dialog kind="modal" className="wide" open={!!token} onClose={() => setToken(null)} title="Copy your token" footer={<><span className="flex-1" /><Button look="primary" onClick={() => setToken(null)}>Done</Button></>}>
-        <p className="mb-3 text-ink2">It is shown once. Paste it when the login command asks for it. Anyone who has it gets the access you chose.</p>
+      <Dialog kind="modal" className="wide" open={!!token} onClose={() => setToken(null)} title="Sign in with your token" footer={<><span className="flex-1" /><Button look="primary" onClick={() => setToken(null)}>Done</Button></>}>
+        <p className="mb-2 text-ink2">First run this on your computer. It asks for the token.</p>
+        <CodeBlock wrap code={signIn} label="Copy command" />
+        <p className="mt-4 mb-2 text-ink2">Then copy the token and paste it there. It is shown once, and anyone who has it gets the access you chose.</p>
         {token && <CodeBlock wrap code={token} label="Copy token" />}
       </Dialog>
     </Page>
@@ -143,14 +150,11 @@ export function ActivityPage() {
     setEnd(list.length < 200)
   }
   const appOf = (r: Entity) => ('appId' in r ? (nameOf(getVault().get(r.appId) ?? gone.get(r.appId)) ?? '') : '')
-  /** An app comes back together with what was inside it. */
-  const restore = (t: { recordId: string; data: Entity }) => {
-    const items = trash!.filter((x) => x.recordId === t.recordId || (t.data.kind === 'app' && 'appId' in x.data && x.data.appId === t.recordId) || (t.data.kind === 'environment' && 'environmentId' in x.data && x.data.kind === 'secret' && x.data.environmentId === t.recordId))
-    void act(async (v) => {
-      await v.api.json('POST', '/revisions/restore', { items: items.map((x) => ({ id: x.recordId, rev: x.rev })) })
-      await v.sync()
-    }, items.length > 1 ? `Restored ${items.length} items` : 'Restored')
-  }
+  const [restoring, run] = useBusy()
+  const restore = (id: string) => void run(() => act(async (v) => {
+    const n = await restoreDeleted(v, id)
+    toast(n > 1 ? `Restored ${n} items` : 'Restored')
+  }))
   return (
     <Page title="Activity" actions={<Segmented label="View" value={view} onChange={setView} options={[{ value: 'log', label: 'Log' }, { value: 'trash', label: 'Trash', count: trash?.length }]} />}>
       {view === 'log' ? (
@@ -167,7 +171,7 @@ export function ActivityPage() {
         <Card flush>{trash?.length ? <ul>{trash.map((t) => (
           <li key={t.recordId} className="flex items-center gap-4 border-b border-line py-2 pr-3 pl-5 last:border-0">
             <div className="min-w-0 flex-1"><p className="truncate font-medium">{nameOf(t.data)}</p><p className="text-[0.9rem] text-ink2">{[t.data.kind === 'secret' ? 'Variable' : t.data.kind[0]!.toUpperCase() + t.data.kind.slice(1), appOf(t.data)].filter(Boolean).join(' in ')}</p></div>
-            <Button look="quiet" small icon={RotateCcw} onClick={() => restore(t)}>Restore</Button>
+            <Button look="quiet" small icon={RotateCcw} disabled={restoring} onClick={() => restore(t.recordId)}>Restore</Button>
           </li>
         ))}</ul> : trash && <Empty title="The trash is empty">Deleted items wait here until you empty it in Settings.</Empty>}</Card>
       )}
@@ -195,7 +199,7 @@ export function SettingsPage() {
     setBusy(false)
   }
   const backup = () => act(async (v) => {
-    download(`vibehangar-backup-${new Date().toISOString().slice(0, 10)}.json`, await makeBackup(v.api), 'application/json')
+    download(`vibehangar-backup-${dayOf(Date.now())}.json`, await makeBackup(v.api), 'application/json')
     await v.commit([{ id: 'settings', put: { ...v.data.settings, lastBackupAt: Date.now() } }])
   }, 'Backup downloaded')
 
@@ -209,7 +213,7 @@ export function SettingsPage() {
           </Card>
           <Card title="Currency">
             <div className="space-y-4">
-              <Field label="Main currency" hint={s.currency !== 'USD' || used.length ? 'Check the rates below after changing this.' : undefined}><Select value={s.currency} onChange={(e) => void saveSettings({ currency: e.target.value, rates: {} }, 'Saved')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
+              <Field label="Main currency" hint={used.length ? 'To keep your rates when you change this, first set the rate of the currency you change to.' : undefined}><Select value={s.currency} onChange={(e) => void saveSettings(changeCurrency(s, e.target.value), 'Saved')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
               {used.map((c) => <Rate key={`${s.currency}${c}`} from={c} to={s.currency} value={s.rates[c]} onSave={(n) => void saveSettings({ rates: { ...s.rates, [c]: n } }, 'Saved')} />)}
               {used.length > 0 && <p className="text-[0.9rem] text-ink2">You set the rates yourself. Vibehangar does not look them up.</p>}
             </div>
@@ -356,7 +360,7 @@ function DeleteVault() {
 
 function Rate({ from, to, value, onSave }: { from: string; to: string; value?: number; onSave: (n: number) => void }) {
   const [v, setV] = useState(value ? String(value) : '')
-  const n = Number(v.replace(',', '.'))
+  const n = readAmount(v, true) ?? NaN
   return (
     <Field label={`1 ${from} in ${to}`}>
       <div className="flex gap-2"><Input inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="1.00" /><Button disabled={!(n > 0) || n === value} onClick={() => onSave(n)}>Save</Button></div>
