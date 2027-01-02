@@ -84,7 +84,7 @@ function Money({ app, d }: Props) {
     <Card title="Money" id="money" action={<Button look="quiet" small onClick={() => go('costs')}>All costs</Button>}>
       {!mine && !earns ? <><p className="mb-3 text-ink2">Nothing that this app uses has a price yet.</p><Button onClick={() => go(`apps/${app.slug}/services`)}>Open its services</Button></> : (
         <>
-          {mine && <div className="-mx-2"><MoneyRows currency={c.currency} rows={mine.items.map(({ row, cents }) => ({ key: row.id, name: row.name, cents, icon: <CostIcon row={row} size={24} />, side: <span className="text-[0.9rem] text-ink2 max-sm:hidden">{row.parts.length > 1 ? `of ${say(row.cents, c.currency)}` : row.cost.interval === 'year' ? sayPrice(row.cost) : ''}</span>, to: () => (row.type === 'domain' ? edit(row.id) : go(`services/${row.id}`)) }))} /></div>}
+          {mine && <div className="-mx-2"><MoneyRows currency={c.currency} rows={mine.items.map(({ row, cents }) => ({ key: row.id, name: row.name, cents, icon: <CostIcon row={row} size={24} />, side: <span className="text-[0.9rem] text-ink2 @max-md:hidden">{row.parts.length > 1 ? `of ${say(row.cents, c.currency)}` : row.cost.interval === 'year' ? sayPrice(row.cost) : ''}</span>, to: () => (row.type === 'domain' ? edit(row.id) : go(`services/${row.id}`)) }))} /></div>}
           <dl className="mt-3 space-y-1 border-t border-line pt-3 tabular-nums">
             {earns && sum('Comes in', earns.in, sayPaying(earns.income))}
             {sum(earns ? 'Goes out' : 'Each month', out)}

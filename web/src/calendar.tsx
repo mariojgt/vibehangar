@@ -37,9 +37,9 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
     )
   }
   return (
-    <Card title={showDay(first, { month: 'long', year: 'numeric' })} action={<div className="flex items-center gap-1">{month !== today.slice(0, 7) && <Button look="quiet" small onClick={() => setMonth(today.slice(0, 7))}>Today</Button>}<IconButton icon={ChevronLeft} label="Previous month" size={18} onClick={() => move(-1)} /><IconButton icon={ChevronRight} label="Next month" size={18} onClick={() => move(1)} /></div>}>
+    <Card fill title={showDay(first, { month: 'long', year: 'numeric' })} action={<div className="flex items-center gap-1">{month !== today.slice(0, 7) && <Button look="quiet" small onClick={() => setMonth(today.slice(0, 7))}>Today</Button>}<IconButton icon={ChevronLeft} label="Previous month" size={18} onClick={() => move(-1)} /><IconButton icon={ChevronRight} label="Next month" size={18} onClick={() => move(1)} /></div>}>
       <div aria-hidden className="grid grid-cols-7 gap-1 pb-1.5 text-[0.87rem] text-ink2">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => <span key={x} className="px-1.5">{x}</span>)}</div>
-      <ol className="grid grid-cols-7 gap-1">
+      <ol className="grid flex-1 auto-rows-fr grid-cols-7 gap-1">
         {days.map((day, i) => {
           const list = events.filter((e) => e.date === day)
           const shown = full === day || list.length <= 2 ? list : list.slice(0, 1)
@@ -70,7 +70,7 @@ function InYourCalendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
   const save = () => (download('vibehangar.ics', calendarFile(events), 'text/calendar'), setOpen(false))
   return (
     <>
-      <Button look="quiet" small icon={CalendarPlus} className="mt-2 -ml-2" onClick={() => setOpen(true)}>Get reminders in your own calendar</Button>
+      <Button look="quiet" small icon={CalendarPlus} className="mt-2 -ml-2 self-start" onClick={() => setOpen(true)}>Get reminders in your own calendar</Button>
       <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title="Your own calendar">
         <div className="space-y-4">
           <p>This gives you a file with {plural(events.length, 'date')} of the next 12 months: domains, yearly payments, keys and tokens that end, and tasks. Open it with Google Calendar, Apple Calendar or Outlook, and they remind you.</p>

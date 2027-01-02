@@ -69,6 +69,8 @@ They use different keys. A connected account keeps its token in the secret slot.
 
 File contents use the secret key too. That is how a token can see that `STRIPE_SECRET_KEY` exists without being able to read it. Exact fields are in [`shared/model.ts`](../shared/model.ts).
 
+One record holds the settings: the currency, the budgets, and which widgets are on the dashboard and where. It is encrypted like the others. Every program writes back the fields it does not know, so an older one on another computer does not lose what a newer one saved. Where the widgets go on a screen is calculated in [`shared/widgets.ts`](../shared/widgets.ts) from their order and their size.
+
 ## Connectors
 
 [`shared/connectors.ts`](../shared/connectors.ts) turns each provider's answers into the same shape: projects, events, costs by month, domains and alerts. [`shared/live.ts`](../shared/live.ts) matches projects to apps and compares charges with saved prices. To add a provider, write one function there, add its address to `CONNECTOR_HOSTS`, and add its token guide in `web/src/connect.tsx`. It has to allow requests from a browser (CORS). Cloudflare, for example, does not.

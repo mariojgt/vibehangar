@@ -71,7 +71,7 @@ export function EventList({ events, hideApp }: { events: Event[]; hideApp?: bool
   for (const e of events) days.set(dayOf(e.at), [...(days.get(dayOf(e.at)) ?? []), e])
   const today = dayOf(Date.now())
   return [...days].map(([day, list]) => (
-    <section key={day}>
+    <section key={day} className="@container">
       <h3 className="px-5 pt-3 pb-1 text-[0.9rem] font-medium text-ink2">{day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : showDay(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
       <ul>{list.map((e) => {
         const url = safeUrl(e.url)
@@ -80,8 +80,8 @@ export function EventList({ events, hideApp }: { events: Event[]; hideApp?: bool
           <>
             {e.row.app && !hideApp ? <AppIcon app={e.row.app} size={30} /> : <ProviderIcon id={e.row.provider} size={30} />}
             <span className="min-w-0 flex-1"><span className="block truncate font-medium">{e.title}</span><span className="block truncate text-[0.92rem] text-ink2">{[hideApp ? undefined : (e.row.app?.name ?? e.row.name), CONNECTOR_NAME[e.row.provider], e.branch].filter(Boolean).join(', ')}</span></span>
-            <span className={cx('flex shrink-0 items-center gap-1.5 text-[0.92rem]', bad ? (e.type === 'error' ? 'text-warn' : 'text-danger') : 'text-ink2')}>{e.type === 'error' ? <Bug size={16} aria-hidden /> : e.state && <RunMark state={e.state} size={16} />}<span className="max-sm:hidden">{wordFor(e)}</span></span>
-            <time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()} className="w-16 shrink-0 text-right text-[0.9rem] text-ink2 tabular-nums">{new Date(e.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+            <span className={cx('flex shrink-0 items-center gap-1.5 text-[0.92rem]', bad ? (e.type === 'error' ? 'text-warn' : 'text-danger') : 'text-ink2')}>{e.type === 'error' ? <Bug size={16} aria-hidden /> : e.state && <RunMark state={e.state} size={16} />}<span className="@max-md:sr-only">{wordFor(e)}</span></span>
+            <time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()} className="w-13 @md:w-16 shrink-0 text-right text-[0.9rem] text-ink2 tabular-nums">{new Date(e.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
           </>
         )
         const look = 'flex min-h-12 items-center gap-3 px-5 py-1.5'

@@ -1,6 +1,6 @@
 import { Check, Copy, Eye, EyeOff, Loader2, X, type LucideIcon } from 'lucide-react'
 import {
-  Component, createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  Component, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
 import { endOfValue } from '../../shared/ends.ts'
 import { safeUrl, type Secret } from '../../shared/model.ts'
@@ -152,8 +152,9 @@ export function Dialog({ kind, open, onClose, stay, typed, title, children, foot
     const d = ref.current!
     if (open && !d.open) {
       d.showModal()
-      // Start in the first field. On a phone that would push up the keyboard, so there only the search does.
-      if (className === 'palette' || matchMedia('(pointer: fine)').matches) d.querySelector<HTMLElement>('input:not([type=checkbox], [type=radio], [disabled]), textarea:not([disabled]), select')?.focus()
+      // Start in the first field. On a phone that would push up the keyboard, so there only the search does. A gallery is there to look at first.
+      if (className === 'gallery') d.querySelector<HTMLElement>('[aria-pressed=true]')?.focus()
+      else if (className === 'palette' || matchMedia('(pointer: fine)').matches) d.querySelector<HTMLElement>('input:not([type=checkbox], [type=radio], [disabled]), textarea:not([disabled]), select')?.focus()
       // Text alone can only be scrolled with the keyboard when it can be reached with it.
       const body = d.querySelector<HTMLElement>('.dialog-body')
       if (body && !body.querySelector('a[href], button, input, select, textarea, summary')) body.tabIndex = 0
@@ -220,11 +221,80 @@ export function Toasts() {
   return (
     <div aria-live="polite" popover="manual" ref={ref} className="pointer-events-none fixed inset-auto bottom-20 left-1/2 md:bottom-5 m-0 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2 overflow-visible bg-transparent p-0">
       {toasts.map((t) => (
-        <div key={t.id} className={cx('rise pointer-events-auto rounded-xl px-4 py-2.5 font-medium shadow-pop', t.error ? 'bg-danger text-surface' : 'bg-ink text-surface')}>
+        <div key={t.id} className={cx('rise pointer-events-auto flex items-center gap-3 rounded-xl px-4 py-2.5 font-medium shadow-pop', t.error ? 'bg-danger text-surface' : 'bg-ink text-surface')}>
           <span className="block">{t.text}</span>
+          {t.undo && <button type="button" onClick={t.undo} className="-my-1 -mr-2 h-8 rounded-lg px-2.5 underline decoration-2 underline-offset-4 outline-offset-0 outline-surface! hover:bg-surface/15">Undo</button>}
         </div>
       ))}
     </div>
+  )
+}
+
+export interface Item { label: string; icon?: LucideIcon; run: () => void; /** One of several, and whether it is this one. */ on?: boolean; off?: boolean; bad?: boolean }
+/** A button with a list of things to do. Groups have a line between them, and a name when they need one. */
+export function Menu({ label, icon, groups, className }: { label: string; icon: LucideIcon; groups: { name?: string; items: Item[] }[]; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const items = () => [...list.current!.querySelectorAll('button')]
+  // Each time, because what it belongs to can get another place while it is open.
+  const shown = useRef(false)
+  useLayoutEffect(() => {
+    const first = open && !shown.current
+    shown.current = open
+    if (!open) return
+    const el = list.current!
+    const main = el.closest('main')
+    const room = main?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight }
+    el.removeAttribute('data-up')
+    const at = el.getBoundingClientRect()
+    // Where it will be, when it is on a card that is still on its way.
+    let way = 0
+    for (let n = el.parentElement; n && n !== main; n = n.parentElement) way += new DOMMatrixReadOnly(getComputedStyle(n).transform).m42
+    // Above the button when it fits only there. Where it fits nowhere, the page goes along.
+    if (at.bottom - way <= room.bottom - 8) return
+    if (at.top - way - at.height - 52 > room.top + 72) el.toggleAttribute('data-up', true)
+    else if (first) el.scrollIntoView({ block: 'nearest' })
+  })
+  useLayoutEffect(() => {
+    if (!open) return
+    items()[0]?.focus({ preventScroll: true })
+    const away = (e: Event) => !box.current?.contains(e.target as Node) && setOpen(false)
+    addEventListener('pointerdown', away, true)
+    return () => removeEventListener('pointerdown', away, true)
+  }, [open])
+  const close = () => (setOpen(false), box.current?.querySelector('button')?.focus({ preventScroll: true }))
+  const keys = (e: KeyboardEvent) => {
+    if (!open) return
+    const all = items()
+    const at = all.indexOf(document.activeElement as HTMLButtonElement)
+    const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key]
+    if (to !== undefined) all[to]!.focus()
+    else if (e.key === 'Escape') close()
+    else if (e.key === 'Tab') return setOpen(false)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return (
+    <span ref={box} className={cx('relative inline-flex', className)} onKeyDown={keys}>
+      <IconButton icon={icon} label={label} size={18} aria-haspopup="menu" aria-expanded={open} className="size-10 text-ink2" onClick={() => (open ? close() : setOpen(true))} />
+      {open && (
+        <div ref={list} role="menu" aria-label={label} className="pop absolute top-full right-0 z-30 mt-1 w-max scroll-mb-4 min-w-52 rounded-xl bg-surface p-1.5 shadow-pop data-up:top-auto data-up:bottom-full data-up:mt-0 data-up:mb-1">
+          {groups.map((g, i) => (
+            <div key={i} role="group" aria-label={g.name} className={i ? 'mt-1.5 border-t border-line pt-1.5' : undefined}>
+              {g.name && <span aria-hidden className="block px-2.5 pt-0.5 pb-1 text-[0.87rem] text-ink2">{g.name}</span>}
+              {g.items.map(({ label, icon: Icon, run, on, off, bad }) => (
+                <button key={label} type="button" role={on === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={on} aria-disabled={off || undefined} tabIndex={-1} onClick={() => { if (!off) (close(), run()) }}
+                  className={cx('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left font-medium outline-offset-0 max-md:min-h-11', off ? 'text-ink3' : bad ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'hover:bg-ink/6 focus:bg-ink/6')}>
+                  {Icon && <Icon aria-hidden size={17} className="shrink-0" />}<span className="flex-1">{label}</span>{on && <Check aria-hidden size={17} className="text-accent-ink" />}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
   )
 }
 
@@ -295,16 +365,17 @@ export function CodeBlock({ code, label, wrap }: { code: string; label?: string;
   )
 }
 
-export function Card({ id, title, action, children, className, flush }: { id?: string; title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
+/** With `fill` the content gets all the height there is, for a card that is as high as the one beside it. */
+export function Card({ id, title, action, children, className, flush, fill }: { id?: string; title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean; fill?: boolean }) {
   return (
-    <section id={id} className={cx('min-w-0 rounded-2xl bg-surface shadow-card', className)}>
+    <section id={id} className={cx('min-w-0 rounded-2xl bg-surface shadow-card', fill && 'flex flex-col', className)}>
       {title && (
         <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5">
           <h2 className="font-display text-[1.15rem] font-semibold tracking-[-0.005em]">{title}</h2>
           {action}
         </header>
       )}
-      <div className={flush ? (title ? 'pb-2' : 'overflow-hidden rounded-2xl') : title ? 'px-5 pt-1 pb-5' : 'p-5'}>{children}</div>
+      <div className={cx(flush ? (title ? 'pb-2' : 'overflow-hidden rounded-2xl') : title ? 'px-5 pt-1 pb-5' : 'p-5', fill && 'flex min-h-0 flex-1 flex-col')}>{children}</div>
     </section>
   )
 }

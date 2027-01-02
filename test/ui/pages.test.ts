@@ -31,6 +31,9 @@ describe('every page', { concurrency: 3 }, () => {
       const check = async (page: string, at = p) => {
         const r = await at.evaluate(async () => {
           const main = document.querySelector('main')!
+          // Until the next frame a colour that changes is still the old one, on a background that may be the new one.
+          do await new Promise(requestAnimationFrame)
+          while (document.getAnimations().some((a) => a.playState === 'running'))
           const { violations } = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary: string }[] }[] }> } }).axe.run({
             runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
           })
@@ -85,6 +88,24 @@ describe('every page', { concurrency: 3 }, () => {
       await open(p, '/apps')
       await p.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click()
       await check('/apps as a list')
+      await open(p, '/')
+      await p.getByRole('button', { name: 'Customize' }).click()
+      await check('arranging the dashboard')
+      await p.getByRole('button', { name: 'Change Money' }).click()
+      await check('the menu of a widget')
+      await p.keyboard.press('Escape')
+      await p.getByRole('button', { name: 'Move Money' }).focus()
+      await p.keyboard.press('Enter')
+      await p.keyboard.press('ArrowRight')
+      await check('a widget that is picked up')
+      await p.keyboard.press('Escape')
+      await p.getByRole('button', { name: 'Ready-made' }).click()
+      await check('the ready-made dashboards')
+      for (const topic of ['Spending', 'Income', 'Projects', 'Releases', 'Security', 'Days and notes']) {
+        await p.getByRole('dialog').getByRole('button', { name: topic, exact: true }).click()
+        await check(`the gallery, ${topic}`)
+      }
+      await p.keyboard.press('Escape')
       await p.keyboard.press('ControlOrMeta+k')
       await check('search before typing')
       await p.getByLabel(/^Find a key/).fill('cloud')

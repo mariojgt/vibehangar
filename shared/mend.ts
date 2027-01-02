@@ -1,6 +1,6 @@
 import {
-  APP_STATUSES, APP_TYPES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Hint, type Icon, type Kind, type Leak,
-  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveIncome, type LiveKey, type LiveMoney, type LiveMonth, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task,
+  APP_STATUSES, APP_TYPES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type AiSetup, type App, type Budget, type Computer, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Hint, type Icon, type Kind, type Leak,
+  type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveIncome, type LiveKey, type LiveMoney, type LiveMonth, type LiveProject, type LiveRun, type LiveSearch, type LiveVisits, type Needs, type Phone, type Secret, type Service, type Settings, type Tag, type Task, type Widget,
 } from './model.ts'
 import { isPicture } from './icon.ts'
 
@@ -25,6 +25,8 @@ const oneOf = (all: readonly string[]): Fix => (v) => (all.includes(v as string)
 const orNull = (fix: Fix): Fix => (v) => (v === null ? null : fix(v))
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const list = (fix: Fix): Fix => (v) => (Array.isArray(v) ? v.map(fix).filter((x) => x !== undefined) : undefined)
+/** A list that somebody emptied stays empty. One that nothing fits in is as good as none. */
+const notBroken = (fix: Fix): Fix => (v) => { const x = list(fix)(v) as unknown[] | undefined; return x?.length || (v as unknown[] | undefined)?.length === 0 ? x : undefined }
 const byName = (fix: Fix): Fix => (v) => (isObject(v) ? Object.fromEntries(Object.entries(v).flatMap(([k, x]) => ((x = fix(x)), x === undefined ? [] : [[k, x]]))) : undefined)
 const shape = <T>(spec: Spec<T>): Fix => {
   const fields = Object.entries(spec) as [string, Fix | [Fix, unknown]][]
@@ -102,7 +104,10 @@ const ENTITY: Record<Kind, Fix> = {
   secret: shape<Secret>({ appId: [text, ''], environmentId: [text, ''], key: [text, 'WITHOUT_A_NAME'], serviceId: text, note: text, order: [number, 0], fp: text, was: list(text), changedAt: [number, 0], expiresOn: day, checkedAt: number, works: yesNo }),
   file: shape<FileEntry>({ appId: [text, ''], name: [text, NAMELESS], purpose: text, size: [number, 0], mime: text, path: text, notes: text, expiresOn: day }),
   task: shape<Task>({ appId: [text, ''], title: [text, NAMELESS], done: [yesNo, false], priority: oneOf(['low', 'normal', 'high']), due: day, notes: text, createdAt: [number, 0] }),
-  settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo, keysBefore: list(text) }),
+  settings: shape<Settings>({ currency: [text, 'USD'], rates: [byName(number), {}], lastBackupAt: number, terms: text, recoveryUnsaved: yesNo, keysBefore: list(text),
+    dashboard: notBroken(shape<Widget>({ id: [text, undefined], type: [text, undefined], size: [text, 'small'], app: text, by: text, budget: text, text })),
+    budgets: list(shape<Budget>({ id: [text, undefined], of: [text, undefined], key: text, limit: [number, undefined], currency: [text, undefined] })),
+  }),
   connection: shape<Connection>({ provider: [oneOf(LINK_PROVIDERS), undefined], name: [text, NAMELESS], scope: text, serviceId: text, updatePrice: yesNo, projects: [byName(orNull(text)), {}] }),
   live: shape<Live>({
     money: earned, costsAt: number,

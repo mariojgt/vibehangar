@@ -12,8 +12,10 @@ import { addEntries, fromCoins, incomeOf, mainCurrency, type StEntry, type StSub
 export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe', openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter', elevenlabs: 'ElevenLabs', railway: 'Railway', neon: 'Neon' }
 /** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
 export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
+/** These say what a model was paid. */
+export const AI_COSTS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['openai', 'anthropic', 'openrouter', 'elevenlabs'])
 /** These say nothing about releases and builds. */
-export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...COUNTERS, 'stripe', 'openai', 'anthropic', 'openrouter', 'elevenlabs'])
+export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...COUNTERS, 'stripe', ...AI_COSTS])
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.

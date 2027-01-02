@@ -32,10 +32,10 @@ export function Ledger({ out, income, currency, size = 'big' }: { out: Side; inc
 export function MoneyRows({ rows, currency }: { rows: { key: string; name: string; cents: number; icon?: ReactNode; side?: ReactNode; to?: () => void; /** Many things put together, which would dwarf the bars of single ones. */ rest?: boolean }[]; currency: string }) {
   const max = Math.max(1, ...rows.map((r) => (r.rest ? 0 : r.cents)))
   return (
-    <ul>{rows.map((r) => (
-      <li key={r.key}><button type="button" disabled={!r.to} onClick={r.to} className="grid min-h-10 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-lg px-2 text-left transition-colors enabled:hover:bg-ink/4 disabled:cursor-default sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]">
+    <ul className="@container">{rows.map((r) => (
+      <li key={r.key}><button type="button" disabled={!r.to} onClick={r.to} className="grid min-h-10 w-full grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-4 rounded-lg px-2 text-left transition-colors enabled:hover:bg-ink/4 disabled:cursor-default @md:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]">
         <span className="flex min-w-0 items-center gap-2.5">{r.icon}<span className="truncate" title={r.name}>{r.name}</span></span>
-        <span aria-hidden className="max-sm:hidden">{!r.rest && r.cents > 0 && <span className="block h-3.5 min-w-[3px] rounded-r-[4px] bg-series" style={{ width: `${(Math.max(0, r.cents) / max) * 100}%` }} />}</span>
+        <span aria-hidden className="@max-md:order-last @max-md:col-span-2 @max-md:pl-[34px]">{!r.rest && r.cents > 0 && <span className="block h-1 min-w-[3px] rounded-r-[4px] bg-series @md:h-3.5" style={{ width: `${(Math.max(0, r.cents) / max) * 100}%` }} />}</span>
         <span className="flex items-center justify-end gap-3">{r.side}<span className="min-w-16 text-right tabular-nums">{say(r.cents, currency, true)}</span></span>
       </button></li>
     ))}</ul>

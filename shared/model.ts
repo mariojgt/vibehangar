@@ -224,6 +224,27 @@ export interface Task {
   notes?: string
   createdAt: number
 }
+/** One part of the dashboard. What kinds and sizes there are says shared/widgets.ts. A newer version may save others, and they are kept. */
+export interface Widget {
+  id: string
+  type: string
+  size: string
+  /** Only what belongs to this app. */
+  app?: string
+  /** Put together by service, app, type or login. */
+  by?: string
+  budget?: string
+  text?: string
+}
+/** What somebody wants to spend in a month at most. */
+export interface Budget {
+  id: string
+  /** `all`, or `app`, `type` or `service` together with `key`: the id of it, or the category. */
+  of: string
+  key?: string
+  limit: number
+  currency: string
+}
 export interface Settings {
   kind: 'settings'
   currency: string
@@ -236,6 +257,9 @@ export interface Settings {
   recoveryUnsaved?: boolean
   /** Names of the encryption keys this vault had before. A device that saw it with one of them knows that this copy is newer. */
   keysBefore?: string[]
+  /** The dashboard as somebody arranged it. Without it everybody sees the same one, and an empty list is one that was cleared on purpose. */
+  dashboard?: Widget[]
+  budgets?: Budget[]
 }
 
 // ---- accounts at other providers, and what was last read from them
