@@ -15,6 +15,9 @@ export function git(dir: string, args: string[], input?: string | Buffer): { ok:
   return { ok: !r.error && r.status === 0, status: r.error ? null : r.status, out: r.stdout ?? Buffer.alloc(0) }
 }
 
+/** Whether older versions can be looked at. */
+export const SEES_HISTORY: boolean = true
+
 /** The ones of these files that are in the repository. Nothing when the folder is in none. */
 export function trackedIn(dir: string, paths: string[]): Set<string> | undefined {
   const r = git(dir, ['--literal-pathspecs', 'ls-files', '-z', '--', ...paths])

@@ -37,7 +37,7 @@ export function NeedsPage() {
   const unread = list.filter((n) => !n.scan)
   const loose = liveRows(d).filter((r) => !r.app && !r.ignored)
   const missing = list.reduce((n, x) => n + x.missing.length, 0)
-  if (!list.length) return <Page title="Needs"><Card><Empty title="No apps yet" action={<Button look="primary" onClick={() => create('app')}>Add app</Button>}>Add an app, or let your AI tool read your projects folder. What each one needs shows up here.</Empty></Card></Page>
+  if (!list.length) return <Page title="Needs"><Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('scan')}>Scan a folder</Button><Button onClick={() => create('app')}>Add app</Button></>}>Scan the folder that has your projects in it, or add an app. What each one needs shows up here.</Empty></Card></Page>
   return (
     <Page title="Needs" sub={missing ? `${plural(missing, 'thing')} your apps need ${missing === 1 ? 'is' : 'are'} missing: keys, logins, signing files and know-how.` : 'Everything your apps need is saved.'}>
       <Board list={list} />

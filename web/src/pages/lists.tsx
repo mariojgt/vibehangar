@@ -1,4 +1,4 @@
-import { ArrowUpRight, GitCommitHorizontal, Plus } from 'lucide-react'
+import { ArrowUpRight, FolderSearch, GitCommitHorizontal, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { portfolioGraph, toMermaid } from '../../../shared/graph.ts'
 import { APP_STATUSES, CATEGORIES, CATEGORY_LABEL, safeUrl, type AppStatus, type Data, type Domain, type Rec, type Service } from '../../../shared/model.ts'
@@ -41,9 +41,9 @@ export function AppsPage() {
   if (sort === 'cost') list.sort((a, b) => appMonthly(report, b.id) - appMonthly(report, a.id))
   const add = () => create('app', {}, (id) => go(`apps/${id}`))
   return (
-    <Page title="Apps" actions={<Button look="primary" icon={Plus} onClick={add}>Add app</Button>}>
+    <Page title="Apps" actions={d.apps.length > 0 && <><Button icon={FolderSearch} onClick={() => go('scan')}>Scan a folder</Button><Button look="primary" icon={Plus} onClick={add}>Add app</Button></>}>
       {d.apps.length === 0 ? (
-        <Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('connect')}>Connect an AI tool</Button><Button onClick={add}>Add one by hand</Button></>}>Connect an AI tool and ask it to scan your projects folder, or add an app yourself.</Empty></Card>
+        <Card><Empty title="No apps yet" action={<><Button look="primary" onClick={() => go('scan')}>Scan a folder</Button><Button onClick={() => go('connect')}>Connect an AI tool</Button><Button onClick={add}>Add one by hand</Button></>}>Choose the folder that has your projects in it, and this page finds them.</Empty></Card>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">

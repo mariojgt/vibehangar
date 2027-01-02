@@ -61,10 +61,11 @@ export function DashboardPage() {
 
 function Welcome() {
   return (
-    <Page title="Welcome" sub="Three ways to get your apps in here. You can mix them.">
-      <div className="grid gap-5 md:grid-cols-3">
+    <Page title="Welcome" sub="Four ways to get your apps in here. You can mix them.">
+      <div className="grid gap-5 md:grid-cols-2">
         {[
-          { t: 'Let an AI tool do it', b: 'Connect Claude Code, Cursor or any other MCP tool, then ask it to scan your projects folder.', a: <Button look="primary" onClick={() => go('connect')}>Connect AI</Button> },
+          { t: 'Scan a folder', b: 'Choose the folder that has your projects in it. This page finds them, with their .env files and services, and asks before it saves.', a: <Button look="primary" onClick={() => go('scan')}>Scan a folder</Button> },
+          { t: 'Let an AI tool do it', b: 'Connect Claude Code, Cursor or any other MCP tool, then ask it to scan your projects folder.', a: <Button onClick={() => go('connect')}>Connect AI</Button> },
           { t: 'Use the command line', b: 'The same scanner works without AI. It shows what it found first and saves only when you say so.', a: <Button onClick={() => go('connect/cli')}>Get the command</Button> },
           { t: 'Add an app by hand', b: 'Give it a name, then paste its .env file. Each key is linked to the service it belongs to.', a: <Button onClick={() => create('app', {}, (id) => go(`apps/${id}`))}>Add app</Button> },
         ].map((x) => <Card key={x.t}><h2 className="font-display text-[1.35rem] leading-tight font-semibold tracking-[-0.015em]">{x.t}</h2><p className="mt-1.5 mb-4 text-ink2">{x.b}</p>{x.a}</Card>)}

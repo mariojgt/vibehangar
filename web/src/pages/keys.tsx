@@ -127,7 +127,7 @@ export function KeysPage() {
   return (
     <Page title="Keys" sub="Every .env file, key, signing file and login of all your apps. Values stay hidden until you ask for them.">
       {nothing ? (
-        <Card><Empty title="No keys yet" action={<Button look="primary" onClick={() => go('connect')}>Connect an AI tool</Button>}>Ask your AI tool to scan your projects, or open an app and paste its .env file.</Empty></Card>
+        <Card><Empty title="No keys yet" action={<><Button look="primary" onClick={() => go('scan')}>Scan a folder</Button><Button onClick={() => go('connect')}>Connect an AI tool</Button></>}>Scan the folder that has your projects in it, or open an app and paste its .env file.</Empty></Card>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
