@@ -22,7 +22,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
 - **Reads your accounts.** Connect GitHub, Vercel, Netlify, AWS and Sentry to see releases, broken builds, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
-- **Compares your host with your vault.** See which keys are saved here and missing on Vercel or Netlify, before a release breaks, and which are only there.
+- **Compares your host with your vault.** See which keys are saved here and missing on Vercel or Netlify, before a release breaks, and which are only there. One click copies those into the vault.
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
 - **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, half a year of activity, and a checklist of what is still missing per app.
 - **Keeps a log.** Who changed or read what, and when: you or one of your AI tools. It logs what happens in Vibehangar. It does not measure visitors or uptime.

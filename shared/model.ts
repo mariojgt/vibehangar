@@ -222,7 +222,12 @@ export type RunState = 'ok' | 'failed' | 'running' | 'stopped'
 export type AlertLevel = 'critical' | 'high' | 'medium' | 'low'
 export interface LiveRun { state: RunState; at: number; title?: string; branch?: string; url?: string }
 /** The name of a variable that a host has, and where it uses it. Never its value. */
-export interface LiveKey { name: string; at: ('production' | 'preview' | 'local')[] }
+export interface LiveKey {
+  name: string
+  at: ('production' | 'preview' | 'local')[]
+  /** The host shows the production value to nobody, not even to its owner. */
+  hidden?: boolean
+}
 export interface LiveProject {
   id: string
   name: string

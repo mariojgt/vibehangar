@@ -80,9 +80,13 @@ async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: 
     for (let p = list.shift(); p; p = list.shift()) {
       const { id } = p
       const keys = await optional(out, 'The names of some variables could not be read.', () => read(id))
-      const by = new Map<string, Set<LiveKey['at'][number]>>()
-      for (const k of keys ?? []) if (/^[\w.-]{1,200}$/.test(k.name) && !HOST_OWN.test(k.name) && k.at.length) by.set(k.name, new Set([...(by.get(k.name) ?? []), ...k.at]))
-      if (keys) p.keys = [...by].slice(0, 400).map(([name, at]) => ({ name, at: [...at] })).sort((a, b) => a.name.localeCompare(b.name))
+      const by = new Map<string, LiveKey>()
+      for (const k of keys ?? []) {
+        if (!/^[\w.-]{1,200}$/.test(k.name) || HOST_OWN.test(k.name) || !k.at.length) continue
+        const same = by.get(k.name)
+        by.set(k.name, { name: k.name, at: [...new Set([...(same?.at ?? []), ...k.at])], ...((same?.hidden || (k.hidden && k.at.includes('production'))) && { hidden: true }) })
+      }
+      if (keys) p.keys = [...by.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 400)
     }
   }
   await Promise.all(Array.from({ length: 6 }, next))
@@ -216,16 +220,24 @@ interface VcProject {
   id: string; name: string; framework?: string | null; updatedAt?: number; link?: { type?: string; org?: string; repo?: string } | null
   targets?: { production?: { alias?: string[]; readyState?: string; createdAt?: number; url?: string } | null } | null
 }
-interface VcKey { key: string; type?: string; target?: string | string[] | null }
+interface VcKey { id?: string; key: string; type?: string; target?: string | string[] | null; gitBranch?: string | null; value?: string; decrypted?: boolean }
+type VcKeys = VcKey[] | { envs: VcKey[]; pagination?: { next?: number | null }; hiddenProductionEnvCount?: number }
+const vercelAt = (k: VcKey) => [k.target ?? []].flat().flatMap((t) => VERCEL_AT[t] ?? [])
+const vercelHides = (k: VcKey) => k.type === 'sensitive' || k.type === 'secret'
 const VERCEL_AT: Record<string, LiveKey['at'][number]> = { production: 'production', preview: 'preview', development: 'local' }
 interface VcDeployment { uid: string; projectId?: string; name: string; url?: string; created?: number; createdAt?: number; state?: string; readyState?: string; target?: string | null; inspectorUrl?: string; meta?: Record<string, string> }
 
-async function vercel(c: Ctx, token: string): Promise<LiveResult> {
+/** How to ask Vercel, and the teams that this connection is about. */
+async function vercelTeams(c: Ctx, token: string) {
   const headers = { Authorization: `Bearer ${token}` }
   const get = <T>(path: string, team?: string) => json<T>(c, `https://api.vercel.com${path}${team ? `${path.includes('?') ? '&' : '?'}teamId=${encodeURIComponent(team)}` : ''}`, { headers })
   const { teams } = await get<{ teams: { id: string; slug: string; name: string; billing?: { plan?: string } }[] }>('/v2/teams?limit=20')
   const chosen = c.scope ? teams.filter((t) => t.slug === c.scope || t.id === c.scope || t.name === c.scope) : teams
   if (c.scope && !chosen.length) throw new Refused(404, `This token sees no Vercel team called "${c.scope}".`)
+  return { headers, get, chosen }
+}
+async function vercel(c: Ctx, token: string): Promise<LiveResult> {
+  const { headers, get, chosen } = await vercelTeams(c, token)
   const out = empty(chosen.map((t) => t.name).join(', ') || 'Personal account')
   const plans = [...new Set(chosen.flatMap((t) => (t.billing?.plan ? [t.billing.plan] : [])))]
   if (plans.length) out.plan = plans.map((p) => p[0]!.toUpperCase() + p.slice(1)).join(', ')
@@ -259,10 +271,10 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
     }
     out.projects.push(...mine)
     await readKeys(c, out, mine, async (id) => {
-      const r = await get<VcKey[] | { envs: VcKey[]; pagination?: { next?: number | null }; hiddenProductionEnvCount?: number }>(`/v10/projects/${encodeURIComponent(id)}/env`, team)
+      const r = await get<VcKeys>(`/v10/projects/${encodeURIComponent(id)}/env`, team)
       // Half a list would call keys missing that are there.
       if (!Array.isArray(r) && (r.pagination?.next || r.hiddenProductionEnvCount)) throw new Refused(403, 'Not all variables can be read.')
-      return (Array.isArray(r) ? r : r.envs).filter((k) => k.type !== 'system').map((k) => ({ name: k.key, at: [k.target ?? []].flat().flatMap((t) => VERCEL_AT[t] ?? []) }))
+      return (Array.isArray(r) ? r : r.envs).filter((k) => k.type !== 'system').map((k) => ({ name: k.key, at: vercelAt(k), hidden: vercelHides(k) }))
     })
     const names = await optional(out, 'Domains could not be read.', () => get<{ domains: { name: string; expiresAt?: number | null; renew?: boolean; boughtAt?: number | null }[] }>('/v5/domains?limit=100', team))
     for (const x of names?.domains ?? []) out.domains.push({ name: x.name, expiresOn: x.expiresAt ? day(x.expiresAt) : undefined, autoRenew: x.renew, registrar: x.boughtAt ? 'Vercel' : undefined })
@@ -291,6 +303,7 @@ interface NfSite {
   published_deploy?: NfDeploy | null; build_settings?: { repo_url?: string | null } | null
 }
 const NETLIFY_AT: Record<string, LiveKey['at']> = { all: ['production', 'preview', 'local'], production: ['production'], 'deploy-preview': ['preview'], 'branch-deploy': ['preview'], branch: ['preview'], dev: ['local'], 'dev-server': ['local'] }
+interface NfKey { key: string; is_secret?: boolean; values?: { context?: string; value?: string }[] }
 async function netlify(c: Ctx, token: string): Promise<LiveResult> {
   const headers = { Authorization: `Bearer ${token}` }
   const get = <T>(path: string) => json<T>(c, `https://api.netlify.com/api/v1${path}`, { headers })
@@ -317,7 +330,7 @@ async function netlify(c: Ctx, token: string): Promise<LiveResult> {
     if (last) out.projects.find((p) => p.id === s.id)!.deploy = { state: netlifyState(last.state), at: time(last.created_at) ?? c.now, title: cut(last.title ?? last.error_message), branch: last.branch, url: last.admin_url }
   })))
   await readKeys(c, out, out.projects, async (id) =>
-    (await get<{ key: string; values?: { context?: string }[] }[]>(`/sites/${encodeURIComponent(id)}/env`)).map((k) => ({ name: k.key, at: (k.values ?? []).flatMap((v) => NETLIFY_AT[v.context ?? ''] ?? []) })))
+    (await get<NfKey[]>(`/sites/${encodeURIComponent(id)}/env`)).map((k) => ({ name: k.key, at: (k.values ?? []).flatMap((v) => NETLIFY_AT[v.context ?? ''] ?? []), hidden: k.is_secret })))
   return out
 }
 
@@ -421,4 +434,43 @@ export async function readAccount(provider: LinkProvider, secret: string, o: { s
   const out = await READ[provider](c, secret.trim())
   const newest = (a: { at: number }, b: { at: number }) => b.at - a.at
   return { ...out, events: out.events.sort(newest).slice(0, 80) as LiveEvent[], projects: out.projects.slice(0, 200) as LiveProject[], alerts: out.alerts.slice(0, 200) }
+}
+
+// ------------------------------------------------------------------ values, only when someone asks for them
+
+/** Reads the production values of these variables of one project. Names that the host keeps to itself are left out. */
+export async function readValues(provider: LinkProvider, secret: string, project: string, names: string[], o: { scope?: string; fetch?: typeof fetch } = {}): Promise<Map<string, string>> {
+  const c: Ctx = { name: CONNECTOR_NAME[provider], fetch: o.fetch ?? ((...a) => fetch(...a)), now: Date.now(), scope: o.scope?.trim() || undefined }
+  const token = secret.trim()
+  const want = new Set(names)
+  const out = new Map<string, string>()
+  const id = encodeURIComponent(project)
+  if (provider === 'netlify') {
+    const keys = await json<NfKey[]>(c, `https://api.netlify.com/api/v1/sites/${id}/env`, { headers: { Authorization: `Bearer ${token}` } })
+    for (const k of keys) {
+      const value = (k.values?.find((v) => v.context === 'production') ?? k.values?.find((v) => v.context === 'all'))?.value
+      if (want.has(k.key) && !k.is_secret && typeof value === 'string') out.set(k.key, value)
+    }
+  } else if (provider === 'vercel') {
+    const { get, chosen } = await vercelTeams(c, token)
+    for (const team of chosen.length ? chosen.map((t) => t.id) : [undefined]) {
+      const r = await get<VcKeys>(`/v10/projects/${id}/env`, team).catch((e: unknown) => {
+        // The project belongs to one of the other teams.
+        if (e instanceof Refused && (e.status === 403 || e.status === 404) && chosen.length > 1) return null
+        throw e
+      })
+      if (!r) continue
+      const list = (Array.isArray(r) ? r : r.envs).filter((k) => want.has(k.key) && k.id && !k.gitBranch && !vercelHides(k) && vercelAt(k).includes('production'))
+      const next = async (): Promise<void> => {
+        for (let k = list.shift(); k; k = list.shift()) {
+          const x = await get<VcKey>(`/v1/projects/${id}/env/${encodeURIComponent(k.id!)}`, team)
+          // A value that is still locked looks like any other text, so only what Vercel calls open is taken.
+          if (typeof x.value === 'string' && (x.decrypted === true || x.type === 'plain')) out.set(k.key, x.value)
+        }
+      }
+      await Promise.all(Array.from({ length: 6 }, next))
+      break
+    }
+  } else throw new Error(`${c.name} has no variables that can be copied.`)
+  return out
 }

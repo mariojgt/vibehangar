@@ -3,11 +3,12 @@ import { test } from 'node:test'
 import { addDemoData } from '../scripts/demo-data.ts'
 import { addDemoLive } from '../scripts/demo-live.ts'
 import { createToken, createVault } from '../shared/auth.ts'
-import { monthStart, readAccount, signAws } from '../shared/connectors.ts'
+import { monthStart, readAccount, readValues, signAws } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
-import { actuals, addConnection, appLive, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
+import { actuals, addConnection, appLive, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, refresh, saveDomains, usageShares } from '../shared/live.ts'
 import type { App, Connection, Environment, Rec, Service } from '../shared/model.ts'
-import { setVariables } from '../shared/ops.ts'
+import { variables } from '../shared/lookup.ts'
+import { deleteRecord, readVariables, setVariables } from '../shared/ops.ts'
 import { appMonthly, costReport, findIssues, moneyFlow } from '../shared/report.ts'
 import { cli, startServer } from './helpers.ts'
 
@@ -124,7 +125,7 @@ test('names of variables are compared with the host, and their values are droppe
   const all = [key('DB_URL', ['production', 'preview']), key('DB_URL', 'development'), key('MAIL_KEY', ['production'], 'sensitive'), key('ONLY_TEST', ['preview']), key('VERCEL_URL', ['production'], 'system'), key('odd name\n', ['production'])]
   const seen: Seen[] = []
   const r = await readAccount('vercel', 't', { now: NOW, fetch: fake(withKeys({ envs: all, pagination: { count: 6, next: null, prev: null } }), seen) })
-  assert.deepEqual(r.projects[0]!.keys, [{ name: 'DB_URL', at: ['production', 'preview', 'local'] }, { name: 'MAIL_KEY', at: ['production'] }, { name: 'ONLY_TEST', at: ['preview'] }])
+  assert.deepEqual(r.projects[0]!.keys, [{ name: 'DB_URL', at: ['production', 'preview', 'local'] }, { name: 'MAIL_KEY', at: ['production'], hidden: true }, { name: 'ONLY_TEST', at: ['preview'] }])
   assert.ok(!JSON.stringify(r).includes(value))
   assert.ok(seen.some((x) => x.url === `${envs}?teamId=team_1`))
 
@@ -180,6 +181,64 @@ test('names of variables are compared with the host, and their values are droppe
   } finally {
     await s.stop()
   }
+})
+
+test('keys that only the host has are copied into the vault, and nothing saved is replaced', async () => {
+  const api = 'https://api.vercel.com'
+  const k = (id: string, name: string, type = 'encrypted', more = {}) => ({ id, key: name, type, target: ['production'], value: 'still-locked', ...more })
+  const open = (name: string, value: string, more = {}) => ({ key: name, type: 'encrypted', value, decrypted: true, ...more })
+  const list = [k('e1', 'DB_URL'), k('e2', 'MAIL_KEY'), k('e3', 'HIDDEN_KEY', 'sensitive'), k('e4', 'LOCKED_KEY'), k('e5', 'SITE_NAME', 'plain'), k('e6', 'MAIL_KEY', 'encrypted', { target: ['preview'], gitBranch: 'next' })]
+  const routes = {
+    ...vercel,
+    // The first team does not know this project.
+    [`${api}/v2/teams`]: { teams: [{ id: 'team_0', slug: 'old', name: 'Old' }, { id: 'team_1', slug: 'ana', name: 'Ana' }] },
+    [`${api}/v10/projects?limit=100&teamId=team_0`]: { projects: [] }, [`${api}/v7/deployments?limit=60&teamId=team_0`]: { deployments: [] },
+    [`${api}/v10/projects/prj_1/env`]: { envs: list }, [`${api}/v10/projects/prj_1/env?teamId=team_0`]: refuse(404),
+    [`${api}/v1/projects/prj_1/env/e1`]: open('DB_URL', 'from-vercel'), [`${api}/v1/projects/prj_1/env/e2`]: open('MAIL_KEY', 'mail-value'), [`${api}/v1/projects/prj_1/env/e4`]: open('LOCKED_KEY', 'still-locked', { decrypted: false }),
+    [`${api}/v1/projects/prj_1/env/e5`]: open('SITE_NAME', 'Shop', { type: 'plain', decrypted: undefined }), [`${api}/v1/projects/prj_1/env/e6`]: open('MAIL_KEY', 'for-the-branch'),
+  }
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const shop = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/ana/shop' }] } as App)
+    const vc = await addConnection(vault, newId, { provider: 'vercel', secret: 'vc-token-value-1' })
+    const seen: Seen[] = []
+    const o = { fetch: fake(routes, seen) }
+    await refresh(vault, vc, { now: NOW, ...o })
+    const app = () => vault.get<Rec<App>>(shop)!
+    const check = () => hostKeys(vault.data, app())[0]!
+    assert.deepEqual([check().extra, check().hidden], [['DB_URL', 'HIDDEN_KEY', 'LOCKED_KEY', 'MAIL_KEY', 'SITE_NAME'], ['HIDDEN_KEY']])
+    assert.ok(!seen.some((x) => x.url.includes('/v1/projects/')), 'values are only read when asked for')
+
+    const before = check()
+    assert.deepEqual((await copyFromHost(vault, newId, app(), before, o)).sort(), ['DB_URL', 'MAIL_KEY', 'SITE_NAME'])
+    const env = check().env!
+    assert.deepEqual([env.name, env.hostId, env.url], ['production', vault.get<Connection>(vc)!.serviceId, 'https://shop.dev'])
+    assert.deepEqual(Object.fromEntries((await readVariables(vault, env.id)).map((x) => [x.key, x.value])), { DB_URL: 'from-vercel', MAIL_KEY: 'mail-value', SITE_NAME: 'Shop' })
+    assert.deepEqual([check().extra, check().same], [['HIDDEN_KEY', 'LOCKED_KEY'], ['DB_URL', 'MAIL_KEY', 'SITE_NAME']])
+    assert.ok(seen.every((x) => x.auth === 'Bearer vc-token-value-1' && x.url.startsWith(`${api}/`)))
+    assert.ok(!seen.some((x) => x.url.includes('/env/e6') || x.url.includes('/env/e3')))
+
+    // Someone saved another value in the meantime. It stays.
+    await setVariables(vault, env, [{ key: 'DB_URL', value: 'mine' }], { newId })
+    assert.deepEqual(await copyFromHost(vault, newId, app(), before, o), [])
+    assert.equal((await readVariables(vault, env.id)).find((x) => x.key === 'DB_URL')!.value, 'mine')
+
+    // Production runs on another server, so the keys of Vercel get an environment of their own.
+    await vault.patch<Environment>(env.id, { hostId: shop, name: 'api' })
+    assert.equal(check().env, undefined)
+    for (const x of vault.data.secrets) await deleteRecord(vault, x.id)
+    assert.equal((await copyFromHost(vault, newId, app(), check(), o)).length, 3)
+    assert.deepEqual([check().env!.name, variables(vault.data, env.id).length], ['Vercel production', 0])
+  } finally {
+    await s.stop()
+  }
+
+  const nf = (values: unknown) => readValues('netlify', 't', 's1', ['A_KEY', 'B_KEY', 'C_KEY'], { fetch: fake({ 'https://api.netlify.com/api/v1/sites/s1/env': values }) })
+  assert.deepEqual([...await nf([
+    { key: 'A_KEY', values: [{ context: 'all', value: 'every' }, { context: 'production', value: 'live' }] }, { key: 'B_KEY', is_secret: true, values: [{ context: 'all', value: '****' }] },
+    { key: 'C_KEY', values: [{ context: 'dev', value: 'dev' }] }, { key: 'D_KEY', values: [{ context: 'all', value: 'not asked' }] },
+  ])], [['A_KEY', 'live']])
 })
 
 test('Sentry: open errors by project, from the region the data is in', async () => {
