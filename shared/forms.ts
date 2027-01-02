@@ -9,7 +9,7 @@ import type { Vault } from './vault.ts'
 
 const LABEL: Record<string, string> = {
   appIds: 'apps', autoRenew: 'renewal', cost: 'price', description: 'what it does', dashboardUrl: 'dashboard', deploy: 'how to deploy', dnsProvider: 'DNS', due: 'due date', envFile: '.env file', environmentId: 'what it points to', expiresOn: 'expiry date', hostId: 'where it runs',
-  localPath: 'folder', copies: 'folders on your computers', phones: 'Android and iPhone', renewsOn: 'renewal date', repos: 'repositories', serviceId: 'service', setup: 'how to set it up', url: 'address', account: 'login',
+  purpose: 'what it is for', path: 'place in the project', localPath: 'folder', copies: 'folders on your computers', phones: 'Android and iPhone', renewsOn: 'renewal date', repos: 'repositories', serviceId: 'service', setup: 'how to set it up', url: 'address', account: 'login',
 }
 /** The same things were changed somewhere else. Saving again with these in `accept` keeps what the person typed. */
 export class Conflict extends Error {
@@ -59,6 +59,8 @@ export async function saveChanges(vault: Vault, id: string, before: Entity, afte
     const { fields, clash } = changedFields(before as unknown as Fields, after as unknown as Fields, now as unknown as Fields, o.accept)
     const secret = o.value && o.value.after !== o.value.before ? o.value.after : undefined
     const seen = o.value?.before
+    // The date goes with the value. The form empties it when somebody types a new one.
+    if (secret !== undefined && after.kind === 'secret') fields.expiresOn = after.expiresOn
     if (secret !== undefined && seen !== undefined && !o.accept?.includes('value')) {
       const saved = (await vault.readSecrets([id])).get(id) ?? ''
       if (saved !== seen && saved !== secret) clash.push('value')

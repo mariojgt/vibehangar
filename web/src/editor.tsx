@@ -13,6 +13,7 @@ import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
 import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
 import { ProviderInput } from './picker.tsx'
+import { replaceKey } from './replace.tsx'
 import { act, getVault, go, toast, useData } from './store.ts'
 import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle, useBusy } from './ui.tsx'
 
@@ -44,7 +45,9 @@ export const edit = (id: string): void => {
   const r = getVault().get<Entity>(id)
   if (r?.kind === 'connection' || r?.kind === 'live') return go('accounts')
   if (r?.kind === 'computer') return go('tools')
-  if (r && r.kind !== 'secret' && r.kind !== 'file' && r.kind !== 'settings') set({ id, draft: structuredClone(r) as Editable })
+  if (r?.kind === 'secret') return replaceKey(id)
+  if (r?.kind === 'file') return go(`apps/${getVault().get<App>(r.appId)?.slug}/files`)
+  if (r && r.kind !== 'settings') set({ id, draft: structuredClone(r) as Editable })
 }
 
 const KIND: Record<Editable['kind'], string> = { app: 'app', environment: 'environment', service: 'service', domain: 'domain', task: 'task' }

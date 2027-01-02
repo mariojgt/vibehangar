@@ -2,7 +2,7 @@ import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
 import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
 import { actuals, appLive, hostKeys, usageShares } from './live.ts'
-import type { App, Cost, Data, Domain, Leak, Rec, Secret, Service } from './model.ts'
+import type { App, Cost, Data, Domain, Environment, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
 import { looksSensitive } from './providers.ts'
@@ -205,6 +205,18 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       out.push({ level: days <= 14 ? 'critical' : 'warning', title: `${dom.name} expires ${days ? `in ${days} ${days === 1 ? 'day' : 'days'}` : 'today'}`, detail: `Auto-renew is off${dom.registrar ? ` at ${dom.registrar}` : ''}.`, recordId: dom.id, appId: dom.appIds[0] })
   }
 
+  for (const k of endings(d)) {
+    const days = daysUntil(k.date, now)
+    if (days === null || days > 30) continue
+    const live = !k.envs.length || k.envs.some((e) => e.type === 'production')
+    const where = k.envs.map((e) => e.name).join(', ')
+    out.push({
+      level: live ? (days <= 7 ? 'critical' : 'warning') : days < 0 ? 'info' : 'warning',
+      title: `${k.name} of ${k.app.name} ${days < 0 ? 'no longer works' : days ? `stops working in ${days} ${days === 1 ? 'day' : 'days'}` : 'stops working today'}`,
+      detail: `${where ? `Used in ${where}. ` : ''}Its last day ${days < 0 ? 'was' : 'is'} ${k.date}.`, recordId: k.id, appId: k.app.id,
+    })
+  }
+
   for (const s of d.services) {
     if (s.cost?.amount && !s.appIds.some((id) => app.has(id)))
       out.push({ level: 'warning', title: `Paying for ${s.name} with no app using it`, detail: 'Link it to an app, or cancel it.', recordId: s.id })
@@ -368,10 +380,40 @@ export function yearAhead(d: Data, now = Date.now()): { months: MonthPlan[]; und
   return { months, undated }
 }
 
+export interface Ending {
+  id: string
+  name: string
+  app: Rec<App>
+  /** YYYY-MM-DD, the last day it works. */
+  date: string
+  /** The environments it is saved for. None for a file. */
+  envs: Rec<Environment>[]
+}
+/** Keys, certificates and profiles with an end. One that several environments of an app share is one thing to do. */
+export function endings(d: Data): Ending[] {
+  const app = new Map(d.apps.filter((a) => a.status !== 'archived').map((a) => [a.id, a]))
+  const env = new Map(d.environments.map((e) => [e.id, e]))
+  const out = new Map<string, Ending>()
+  for (const s of d.secrets) {
+    const a = app.get(s.appId)
+    const e = env.get(s.environmentId)
+    if (!s.expiresOn || !a || !e) continue
+    const id = `${a.id}/${s.key}/${s.expiresOn}`
+    const same = out.get(id)
+    if (same) same.envs.push(e)
+    else out.set(id, { id: s.id, name: s.key, app: a, date: s.expiresOn, envs: [e] })
+  }
+  for (const f of d.files) {
+    const a = app.get(f.appId)
+    if (f.expiresOn && a) out.set(f.id, { id: f.id, name: f.name, app: a, date: f.expiresOn, envs: [] })
+  }
+  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date))
+}
+
 export interface DateEvent {
   /** YYYY-MM-DD */
   date: string
-  type: 'payment' | 'domain' | 'task' | 'access'
+  type: 'payment' | 'domain' | 'key' | 'task' | 'access'
   title: string
   id?: string
   cost?: Cost | null
@@ -398,6 +440,7 @@ export function datesBetween(d: Data, from: string, to: string, tokens: { name: 
         if ((n - monthIndex(start)) % every === 0) event(isoDay(Math.floor(n / 12), n % 12, Number(start.slice(8))))
   }
   for (const x of d.domains) if (x.expiresOn) add({ date: x.expiresOn.slice(0, 10), type: 'domain', title: x.name, id: x.id, cost: x.cost, urgent: !x.autoRenew })
+  for (const k of endings(d)) add({ date: k.date, type: 'key', title: `${k.name} of ${k.app.name}`, id: k.id })
   for (const t of d.tasks) if (t.due && !t.done) add({ date: t.due.slice(0, 10), type: 'task', title: t.title, id: t.id })
   for (const t of tokens) if (t.expiresAt) add({ date: dayOf(t.expiresAt), type: 'access', title: t.name })
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))

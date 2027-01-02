@@ -167,6 +167,8 @@ export interface Secret {
   order: number
   fp?: string
   changedAt: number
+  /** The last day it works. Read from the value when that says so, otherwise typed. */
+  expiresOn?: string
 }
 /** Signing keys, service accounts, certificates. Content is an encrypted blob. */
 export interface FileEntry {
@@ -179,6 +181,8 @@ export interface FileEntry {
   /** Where the file belongs in the project, relative to the app folder. */
   path?: string
   notes?: string
+  /** The last day it works. */
+  expiresOn?: string
 }
 export interface Task {
   kind: 'task'

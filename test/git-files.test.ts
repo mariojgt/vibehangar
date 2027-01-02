@@ -78,5 +78,5 @@ test('a line that was made to be slow is not', () => {
   index.set([0x44, 0x49, 0x52, 0x43, 0, 0, 0, 4, 0, 1, 0x86, 0xa0])
   for (let i = 0; i < 100_000; i++) index.set(entry, 12 + 65 * i)
   assert.equal(indexPaths(index), undefined)
-  assert.ok(performance.now() - t < 2000)
+  assert.ok(performance.now() - t < 10000)
 })

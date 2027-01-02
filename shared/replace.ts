@@ -83,7 +83,7 @@ export function elsewhere(d: Data, places: KeyPlace[]): Elsewhere[] {
  * Saves the new value in all these places, or in none. The old one stays under earlier versions.
  * Returns other variables of the same apps that have the old value inside them, such as the address of a database.
  */
-export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: string): Promise<KeyPlace[]> {
+export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: string, expiresOn?: string): Promise<KeyPlace[]> {
   if (!value) throw new Error('Paste the new value first.')
   const ids = places.map((s) => s.id)
   await vault.sync()
@@ -99,7 +99,7 @@ export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: s
   const now = Date.now()
   await vault.commit(mine.map((s) => {
     const { id, rev: _r, updatedAt: _u, hasSecret: _h, ...put } = s
-    return { id, put: { ...put, changedAt: now }, secret: value }
+    return { id, put: { ...put, changedAt: now, expiresOn }, secret: value }
   }))
   const inside = near.filter((s) => !ids.includes(s.id) && [...old].some((v) => values.get(s.id)!.includes(v)))
   return inside.flatMap((s) => placesOf(vault.data, s.id).slice(0, 1))

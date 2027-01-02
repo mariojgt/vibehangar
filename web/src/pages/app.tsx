@@ -4,24 +4,26 @@ import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../../../shared/editors.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
-import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
+import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type FileEntry, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
-import { appMonthly, costReport, lastWorked, money, since } from '../../../shared/report.ts'
+import { appMonthly, costReport, daysUntil, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
 import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
+import { showDay } from '../log.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
 import { HostCards } from '../host-keys.tsx'
 import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
-import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
+import { Breaks, Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LastDay, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
+import { plural } from '../../../shared/text.ts'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
 import { ReleasesTab } from './releases.tsx'
@@ -367,7 +369,7 @@ function VariablesTab({ app, d }: TabProps) {
                     <li key={s.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 border-b border-line py-1.5 pr-3 pl-5 last:border-0 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]">
                       <div className="flex min-w-0 items-center gap-2.5">
                         {svc ? <span title={svc.name}><ProviderIcon id={svc.provider} size={22} /></span> : <span className="size-[22px]" />}
-                        <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}</div>
+                        <div className="min-w-0"><p className="font-mono text-[0.88rem] [overflow-wrap:anywhere] md:truncate" title={s.key}><Breaks>{s.key}</Breaks></p>{s.note && <p className="truncate text-[0.84rem] text-ink3" title={s.note}>{s.note}</p>}<Ending on={s.expiresOn} /></div>
                       </div>
                       <div className="col-span-2 row-start-2 min-w-0 pl-8 md:col-span-1 md:row-start-auto md:pl-0">
                         {value !== undefined ? <code className="block max-h-32 overflow-y-auto font-mono text-[0.86rem] break-all whitespace-pre-wrap">{value || <span className="text-ink3">Empty</span>}</code> : <span className="font-mono tracking-[0.1em] text-ink3 select-none" aria-label="Hidden">{s.hasSecret ? '••••••••••••' : ''}</span>}
@@ -389,6 +391,12 @@ function VariablesTab({ app, d }: TabProps) {
       <PasteDialog open={pasting} env={env} onClose={() => setPasting(false)} />
     </div>
   )
+}
+/** Only when it is close. The form always says it. */
+function Ending({ on }: { on?: string }) {
+  const days = daysUntil(on)
+  if (days === null || days > 60) return null
+  return <Tag tone={days < 8 ? 'bad' : days <= 30 ? 'warn' : 'plain'}>{days < 0 ? 'No longer works' : days ? `Works for ${plural(days, 'more day')}` : 'Last day today'}</Tag>
 }
 function CopySecret({ name, onCopy }: { name: string; onCopy: () => void }) {
   return <IconButton icon={Copy} size={15} label={`Copy value of ${name}`} onClick={onCopy} />
@@ -422,6 +430,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   const [value, setValue] = useState<string | null>(cur?.hasSecret ? null : '')
   const [serviceId, setServiceId] = useState(cur?.serviceId ?? '')
   const [note, setNote] = useState(cur?.note ?? '')
+  const [end, setEnd] = useState(cur?.expiresOn ?? '')
   const [error, setError] = useState<string | null>(null)
   const [opened, setOpened] = useState<string | undefined>(cur?.hasSecret ? undefined : '')
   const [accept, setAccept] = useState<string[]>([])
@@ -437,7 +446,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
     const t = setTimeout(hide, 2 * 60000)
     return () => clearTimeout(t)
   }, [looking])
-  const typed = () => key !== (cur?.key ?? '') || note !== (cur?.note ?? '') || serviceId !== (cur?.serviceId ?? '') || (value !== null && value !== (opened ?? ''))
+  const typed = () => end !== (cur?.expiresOn ?? '') || key !== (cur?.key ?? '') || note !== (cur?.note ?? '') || serviceId !== (cur?.serviceId ?? '') || (value !== null && value !== (opened ?? ''))
 
   const save = async () => {
     if (!VARIABLE_NAME.test(key)) return setError('Use letters, numbers and underscores for the name.')
@@ -450,9 +459,10 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
         const there = variables(v.data, env.id).find((s) => s.key === key)
         if (there && (await v.readSecrets([there.id])).get(there.id) !== value) throw new Error(`${env.name} already has ${key}.`)
         await setVariables(v, env, [{ key, value: value ?? '', note: note || undefined }], { newId })
-        if (serviceId) await v.patch<Secret>(variables(v.data, env.id).find((s) => s.key === key)!.id, { serviceId })
+        const made = variables(v.data, env.id).find((s) => s.key === key)!
+        if (serviceId || (end && !made.expiresOn)) await v.patch<Secret>(made.id, { serviceId: serviceId || made.serviceId, expiresOn: made.expiresOn ?? (end || undefined) })
       } else {
-        await saveChanges(v, cur.id, cur, { ...cur, key, serviceId: serviceId || undefined, note: note || undefined }, { value: value === null ? undefined : { before: opened, after: value }, accept }).catch((e: unknown) => {
+        await saveChanges(v, cur.id, cur, { ...cur, key, serviceId: serviceId || undefined, note: note || undefined, expiresOn: end || undefined }, { value: value === null ? undefined : { before: opened, after: value }, accept }).catch((e: unknown) => {
           if (!(e instanceof Conflict)) throw e
           clash = e
         })
@@ -471,7 +481,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
       <div className="space-y-4">
         <Field label="Name"><Input value={key} onChange={(e) => setKey(e.target.value.trim())} autoFocus={!cur} className="font-mono text-[0.9rem]" placeholder="STRIPE_SECRET_KEY" /></Field>
         <Field label="Value">
-          <Textarea value={value ?? ''} onChange={(e) => setValue(opened === undefined && !e.target.value ? null : e.target.value)} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
+          <Textarea value={value ?? ''} onChange={(e) => (setValue(opened === undefined && !e.target.value ? null : e.target.value), end === cur?.expiresOn && setEnd(''))} rows={3} className="font-mono text-[0.88rem] break-all" placeholder={value === null ? 'Hidden. Type here to replace it.' : undefined} />
         </Field>
         <div className="-mt-2 flex flex-wrap gap-1">
         {cur?.hasSecret && (value === null || looking) && <Button small look="quiet" icon={looking ? EyeOff : Eye} onClick={looking ? hide : show}>{looking ? 'Hide value' : 'Show value'}</Button>}
@@ -479,6 +489,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
         </div>
         <Field label="Belongs to" hint={guess ? `Will be linked to ${guess.name}.` : undefined}><Select value={serviceId} onChange={(e) => setServiceId(e.target.value)}><option value="">{guess ? `${guess.name} (from the name)` : 'No service'}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Restricted key, read only" /></Field>
+        <LastDay value={end} onChange={setEnd} from={value ?? ''} />
         {cur && <History id={cur.id} onRestored={onClose} />}
         {error && <p role="alert" className="text-danger">{error}</p>}
       </div>
@@ -538,6 +549,7 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).t
 function FilesTab({ app, d }: TabProps) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<Rec<FileEntry> | null>(null)
   const list = d.files.filter((f) => f.appId === app.id)
   const upload = async (files: File[]) => {
     setBusy(true)
@@ -558,7 +570,8 @@ function FilesTab({ app, d }: TabProps) {
           {list.length ? (
             <ul>{list.map((f) => (
               <li key={f.id} className="flex items-center gap-3 border-b border-line py-2.5 pr-3 pl-5 last:border-0">
-                <div className="min-w-0 flex-1"><p className="truncate font-medium">{f.name}</p><p className="truncate text-[0.88rem] text-ink2">{[f.purpose, size(f.size), f.path].filter(Boolean).join(', ')}</p></div>
+                <div className="min-w-0 flex-1"><p className="truncate font-medium">{f.name}</p><p className="truncate text-[0.88rem] text-ink2">{[f.purpose, size(f.size), f.path, f.expiresOn && `works until ${showDay(f.expiresOn, { day: 'numeric', month: 'short', year: 'numeric' })}`].filter(Boolean).join(', ')}</p><Ending on={f.expiresOn} /></div>
+                <IconButton icon={Pencil} label={`Edit ${f.name}`} onClick={() => setEditing(f)} />
                 <IconButton icon={Download} label={`Download ${f.name}`} onClick={() => void act(async (v) => download(f.name, await v.downloadFile(f.id)))} />
                 <ConfirmButton label="Delete" small question={`${f.name} moves to the trash under Activity.`} onConfirm={() => void act((v) => deleteRecord(v, f.id), 'Moved to trash')} />
               </li>
@@ -566,7 +579,37 @@ function FilesTab({ app, d }: TabProps) {
           ) : <Empty title="Keep signing keys here, not in a cloud drive">Drop an Android keystore, an Apple .p8 key, a certificate or a service account file. It is encrypted in this browser before it is stored.</Empty>}
         </Card>
       </div>
+      {editing && <FileDialog key={editing.id} file={editing} onClose={() => setEditing(null)} />}
     </div>
+  )
+}
+function FileDialog({ file, onClose }: { file: Rec<FileEntry>; onClose: () => void }) {
+  const [draft, setDraft] = useState(file)
+  const [accept, setAccept] = useState<string[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, run] = useBusy()
+  const patch = (x: Partial<FileEntry>) => setDraft((f) => ({ ...f, ...x }))
+  const save = async () => {
+    setError(null)
+    try {
+      await saveChanges(getVault(), file.id, file, draft, { accept })
+      toast('Saved')
+      onClose()
+    } catch (e) {
+      if (e instanceof Conflict) setAccept([...accept, ...e.fields])
+      setError(message(e))
+    }
+  }
+  return (
+    <Dialog kind="modal" open typed={() => (['purpose', 'path', 'notes', 'expiresOn'] as const).some((k) => (draft[k] ?? '') !== (file[k] ?? ''))} onClose={onClose} title={file.name} footer={<><span className="flex-1" /><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" busy={busy} onClick={() => void run(save)}>Save</Button></>}>
+      <div className="space-y-4">
+        <Field label="What it is for"><Input value={draft.purpose ?? ''} onChange={(e) => patch({ purpose: e.target.value || undefined })} placeholder="Play Store upload key" /></Field>
+        <Field label="Place in the project" hint="Relative to the app's folder. Your AI tools and the command line write it there."><Input value={draft.path ?? ''} onChange={(e) => patch({ path: e.target.value.trim() || undefined })} className="font-mono text-[0.9rem]" placeholder="android/app/upload.jks" /></Field>
+        <LastDay value={draft.expiresOn ?? ''} onChange={(x) => patch({ expiresOn: x || undefined })} />
+        <Field label="Notes" hint="No passwords here. Save those as a variable."><Textarea rows={3} value={draft.notes ?? ''} onChange={(e) => patch({ notes: e.target.value || undefined })} /></Field>
+        {error && <p role="alert" className="text-danger">{error}</p>}
+      </div>
+    </Dialog>
   )
 }
 

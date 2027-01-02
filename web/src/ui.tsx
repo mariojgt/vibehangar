@@ -1,7 +1,8 @@
 import { Check, Copy, Eye, EyeOff, Loader2, X, type LucideIcon } from 'lucide-react'
 import {
-  createContext, Fragment, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
+import { endOfValue } from '../../shared/ends.ts'
 import { safeUrl } from '../../shared/model.ts'
 import { openDialogs, toast, useToasts, type Open } from './store.ts'
 
@@ -67,6 +68,15 @@ export function Field({ label, hint, error, children, className }: { label: stri
 const control = 'w-full rounded-lg bg-surface px-3 text-ink shadow-card transition-shadow placeholder:text-ink3/80 hover:shadow-card-hover focus:outline-2 focus:outline-offset-0 focus:outline-accent-ink dark:bg-sunken'
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input id={useContext(LabelId)} autoComplete="off" spellCheck={false} className={cx(control, 'h-10', className)} {...p} />
+}
+/** The last day a key or a file works. What the value says about itself counts. */
+export function LastDay({ value, onChange, from = '', className }: { value: string; onChange: (day: string) => void; from?: string; className?: string }) {
+  const known = useMemo(() => endOfValue(from), [from])
+  return (
+    <Field label="Last day it works" className={className} hint={known ? 'Read from the value.' : 'If it has an end. You are told in time.'}>
+      <Input type="date" value={known ?? value} disabled={!!known} onChange={(e) => onChange(e.target.value)} className="max-w-56" />
+    </Field>
+  )
 }
 export function Textarea({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea id={useContext(LabelId)} spellCheck={false} className={cx(control, 'py-2.5 leading-relaxed', className)} {...p} />

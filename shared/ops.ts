@@ -1,5 +1,6 @@
 import type { Revision } from './api.ts'
 import { formatDotenv, holdsValue, wasCut, type EnvPair } from './dotenv.ts'
+import { endOfValue } from './ends.ts'
 import type { App, Data, Entity, Environment, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables } from './lookup.ts'
 import { slugify } from './model.ts'
@@ -79,8 +80,11 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
 
   for (const p of pairs) {
     const cur = existing.get(p.key)
+    // Saved before this was looked at.
+    const end = cur && !cur.expiresOn && values.get(cur.id) === p.value ? endOfValue(p.value) : undefined
     if (cur && values.get(cur.id) === p.value && (p.note ? p.note === cur.note : !cur.note || !holdsValue(cur.note))) {
       res.unchanged.push(p.key)
+      if (end) changes.push({ id: cur.id, put: { ...cur, expiresOn: end } })
       continue
     }
     if (cur?.hasSecret && values.get(cur.id) !== p.value && !wasCut(values.get(cur.id)!, p.value) && opts.keep?.(p, cur)) {
@@ -94,7 +98,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
       id: cur?.id,
       put: {
         kind: 'secret', appId: env.appId, environmentId: env.id, key: p.key, serviceId, note: p.note ?? (cur?.note && !holdsValue(cur.note) ? cur.note : undefined),
-        order: cur?.order ?? order++, fp: cur?.fp, changedAt: valueChanged ? Date.now() : cur.changedAt,
+        order: cur?.order ?? order++, fp: cur?.fp, changedAt: valueChanged ? Date.now() : cur.changedAt, expiresOn: valueChanged ? undefined : cur.expiresOn ?? end,
       },
       ...(valueChanged ? { secret: p.value } : {}),
     })
