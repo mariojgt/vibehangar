@@ -283,3 +283,16 @@ export function findProvider(name: string): Provider | undefined {
 export const looksSensitive = (key: string): boolean =>
   !/PUBLISHABLE|PUBLIC|ANON|SITE_KEY/i.test(key) &&
   /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|API_?KEY|ACCESS_?KEY|CREDENTIAL|_KEY$|^KEY$|DSN|DATABASE_URL|WEBHOOK|SERVICE_ACCOUNT/i.test(key)
+
+const GENERAL = new Set(['mcp', 'server', 'servers', 'com', 'www', 'api', 'app', 'dev', 'io', 'ai', 'docs', 'web', 'local', 'localhost', 'the', 'official', 'modelcontextprotocol'])
+/** The service behind an MCP server, by its name and the package or host it runs from. */
+export function providerOfServer(s: { name: string; runs?: string }): Provider | undefined {
+  for (const text of [s.name, s.runs ?? '']) {
+    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !GENERAL.has(w))
+    for (let n = words.length; n > 0; n--) for (let i = 0; i + n <= words.length; i++) {
+      const p = PROVIDER.get(words.slice(i, i + n).join('-'))
+      if (p) return p
+    }
+  }
+  return undefined
+}

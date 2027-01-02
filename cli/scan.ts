@@ -11,6 +11,7 @@ import { appNeeds, type AppNeeds } from '../shared/needs.ts'
 import type { Change, Vault } from '../shared/vault.ts'
 import { computerName, expand, folderOf, readEnd, readSmallFile } from './files.ts'
 import { checkTools, type ToolCheck } from './machine.ts'
+import { findAi } from './ai.ts'
 import { findNeeds, json, ls, packageManager, read, SKIP, texts } from './needs.ts'
 
 export interface ScanEnv {
@@ -195,7 +196,7 @@ export function scanProject(dir: string): Scan {
     used.add(e.name)
   }
 
-  const needs = findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files })
+  const needs: Needs = { ...findNeeds(dir, { seen, paths, example, pairs: envs.flatMap((e) => e.pairs), files }), ai: findAi(dir) }
   const providers = new Set<string>()
   for (const k of [...envs.flatMap((e) => e.pairs.map((p) => p.key)), ...example.keys(), ...needs.keys.map((x) => x.key)]) {
     const p = providerForKey(k)
