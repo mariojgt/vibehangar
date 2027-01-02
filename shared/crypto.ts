@@ -9,7 +9,8 @@ export type Bytes = Uint8Array<ArrayBuffer>
 const LABEL = 'app-tracker/v1'
 
 const te = new TextEncoder()
-const td = new TextDecoder()
+/** Gives back what went in, also a mark at the start that says which bytes come first. */
+const td = new TextDecoder('utf-8', { ignoreBOM: true })
 
 export const utf8 = (s: string): Bytes => te.encode(s) as Bytes
 export const fromUtf8 = (b: Uint8Array): string => td.decode(b)
@@ -77,12 +78,19 @@ export class Box {
       throw new Error('Could not decrypt: wrong key, or the data was changed.')
     }
   }
-  async seal(plain: string, context: string): Promise<string> {
-    return `v1.${toB64(await this.sealBytes(utf8(plain), context))}`
+  seal(plain: string, context: string): Promise<string> {
+    return this.sealRaw(utf8(plain), context)
   }
   async open(box: string, context: string): Promise<string> {
+    return fromUtf8(await this.openRaw(box, context))
+  }
+  /** The same for what may be no text at all. */
+  async sealRaw(plain: Bytes, context: string): Promise<string> {
+    return `v1.${toB64(await this.sealBytes(plain, context))}`
+  }
+  async openRaw(box: string, context: string): Promise<Bytes> {
     if (!box.startsWith('v1.')) throw new Error('Unknown ciphertext version.')
-    return fromUtf8(await this.openBytes(fromB64(box.slice(3)), context))
+    return this.openBytes(fromB64(box.slice(3)), context)
   }
 }
 

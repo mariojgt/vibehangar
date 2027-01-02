@@ -1,6 +1,6 @@
 import { ApiError } from './api.ts'
 import { fromPassword, getStatus } from './auth.ts'
-import { Box, fingerprint, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type WrappedKeys } from './crypto.ts'
+import { Box, fingerprint, fromUtf8, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type Bytes, type WrappedKeys } from './crypto.ts'
 import { SETTINGS_ID, type Settings } from './model.ts'
 import type { Vault } from './vault.ts'
 
@@ -31,14 +31,15 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   let done = 0
   const step = (n: number) => progress((done += n) / Math.max(1, total + fileIds.length * 20))
 
+  const same = (a: Bytes, b: Bytes) => a.length === b.length && a.every((x, i) => x === b[i])
   /** Opens what was just closed, because a mistake here could not be undone later. */
-  const again = async (box: Box, plain: string, context: string) => {
-    const sealed = await box.seal(plain, context)
-    if ((await box.open(sealed, context)) !== plain) throw new Error('This device made a mistake while encrypting. Nothing was changed.')
+  const again = async (box: Box, plain: Bytes, context: string) => {
+    const sealed = await box.sealRaw(plain, context)
+    if (!same(await box.openRaw(sealed, context), plain)) throw new Error('This device made a mistake while encrypting. Nothing was changed.')
     return sealed
   }
   /** Something damaged, which the old keys do not open either, moves along as it is. */
-  const opened = (box: Box, sealed: string, context: string) => box.open(sealed, context).catch(() => null)
+  const opened = (box: Box, sealed: string, context: string) => box.openRaw(sealed, context).catch(() => null)
   const oldName = await keyName(old.meta)
   const named = (x: Settings): Settings => ({ ...x, keysBefore: [...(x.keysBefore ?? []), oldName].slice(-10) })
   /** Writes the name into settings that look as they should. The rest is done after the change, because nothing odd in them may stop it. */
@@ -54,19 +55,23 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     let lock = `secret/${r.id}`
     let secret = r.secret === null ? null : await opened(from.secret, r.secret, lock)
     if (r.secret !== null && secret === null) secret = await opened(from.secret, r.secret, (lock = `connection/${r.id}`))
-    let meta = await opened(from.meta, r.meta, `meta/${r.id}`)
+    const bytes = await opened(from.meta, r.meta, `meta/${r.id}`)
+    let meta = bytes && fromUtf8(bytes)
+    // A token can save what is no text. It moves along too, or one such item would keep the vault from ever getting new keys.
+    const isText = !!bytes && same(utf8(meta!), bytes)
+    if (!isText) meta = null
     // The fingerprint that tells equal values apart is made with the secret key too.
     const fp = meta && /"fp":"[\w-]{16}"/.exec(meta)
-    if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
+    if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, fromUtf8(secret))}"`)
     // Those of earlier values cannot be made again without the values, and the old ones fit nothing any more.
-    if (meta) meta = meta.replace(/,"was":\[[^\]]*\]/, '')
+    if (meta) meta = meta.replace(/,"was":\[(?:"[\w-]*",?)*\]/, '')
     // So that devices which saw the vault with the old keys know that this is no copy from before the change.
     if (meta && current && r.id === SETTINGS_ID) meta = withName(meta)
     const sealed = secret === null ? r.secret : await again(to.secret, secret, lock)
     // The value looks different from now on. What did not belong together before must not do so afterwards.
     const print = meta && /"sealed":\["([\w-]{16})"/.exec(meta)
     if (print && r.secret && sealed && print[1] === (await printOf(r.secret))) meta = meta!.replace(print[0], `"sealed":["${await printOf(sealed)}"`)
-    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), sealed]
+    return [r.id, r.rev, bytes ? await again(to.meta, meta === null ? bytes : utf8(meta), `meta/${r.id}`) : r.meta, sealed]
   }
 
   let finishing = false

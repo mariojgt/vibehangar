@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { ApiError, type Revision } from '../shared/api.ts'
 import { createToken, createVault, passwordProof, unlock, unlockWithRecovery } from '../shared/auth.ts'
 import { makeBackup } from '../shared/backup.ts'
-import { Box, randomBytes, toB64, type Bytes } from '../shared/crypto.ts'
+import { Box, randomBytes, toB64, utf8, type Bytes } from '../shared/crypto.ts'
+import type { Rec, Secret } from '../shared/model.ts'
 import { changeLocks } from '../shared/rekey.ts'
 import { Vault } from '../shared/vault.ts'
 import { startServer } from './helpers.ts'
@@ -219,6 +220,64 @@ test('a page that closes right after the change, and one that saves during it', 
     await third.lookBack(memory)
     assert.deepEqual([third.otherKeys, third.isOlder, third.data.settings.currency], [false, false, 'EUR'])
   } finally {
+    await s.stop()
+  }
+})
+
+test('no odd item keeps a vault from getting new keys, and none comes out different', async () => {
+  const s = await startServer()
+  try {
+    const { vault: v } = await createVault(s.url, 'test-code', 'pw')
+    const marked = await v.create(key('CERT'), '\uFEFFa value with a mark at the start')
+    const plain = await v.create(key('PLAIN'), 'made up value 123')
+    assert.equal((await v.readSecrets([marked])).get(marked), '\uFEFFa value with a mark at the start')
+    // What a stolen token could leave behind to stop the one thing that helps against stolen tokens.
+    const a = await Vault.fromToken(s.url, await createToken(v, 'AI', { write: true, secrets: 'none' }, null))
+    const box = new Box(a.keys.meta)
+    const put = (id: string, baseRev: number, meta: string) => a.api.json('POST', '/batch', { ops: [{ op: 'put', id, baseRev, meta }] })
+    const noText = new Uint8Array([...utf8('{"kind":"note","x":"'), ...new Uint8Array(300).fill(0xff), ...utf8('"}')])
+    await put('notext0000000001', 0, await box.sealRaw(noText, 'meta/notext0000000001'))
+    await put('nojson0000000001', 0, await box.seal('{"kind":"secret","was":["', 'meta/nojson0000000001'))
+    const { id: _, rev, updatedAt: __, hasSecret: ___, ...rest } = a.get<Rec<Secret>>(plain)!
+    await put(plain, rev, await box.seal(JSON.stringify({ ...rest, was: [']', 'x'], sealedAt: Date.now() + 5 }), `meta/${plain}`))
+    for (const gone of [false, true]) {
+      await v.sync()
+      if (gone) await v.commit([{ remove: 'notext0000000001', rev: 1 }])
+      await changeLocks(v, 'pw')
+      const again = await unlock(s.url, 'pw')
+      const values = await again.readSecrets([marked, plain])
+      assert.deepEqual([values.get(marked), values.get(plain)], ['\uFEFFa value with a mark at the start', 'made up value 123'])
+      assert.deepEqual(again.data.secrets.map((x) => x.key).sort(), ['CERT', 'PLAIN'])
+      assert.ok(again.unreadable.has('nojson0000000001'), 'what nobody could read before is as it was')
+    }
+  } finally {
+    await s.stop()
+  }
+})
+
+test('a file that is uploaded just before the change of the keys is still there afterwards', async () => {
+  const s = await startServer()
+  const real = globalThis.fetch
+  try {
+    const { vault: v } = await createVault(s.url, 'test-code', 'pw')
+    await v.create(key('FIRST'), 'made up value 1')
+    // The server has it, and the answer takes until the change of the keys is on its way.
+    let answer = () => {}
+    const late = new Promise<void>((r) => (answer = r))
+    let arrived = () => {}
+    const there = new Promise<void>((r) => (arrived = r))
+    globalThis.fetch = (async (url: string, o?: RequestInit) => {
+      const r = await real(url, o)
+      if (o?.method === 'PUT' && /\/files\//.test(String(url)) && !String(url).includes('rekey')) arrived(), await late
+      return r
+    }) as typeof fetch
+    const upload = v.uploadFile({ appId: 'a', name: 'upload.jks' }, file)
+    await there
+    await changeLocks(v, 'pw', answer)
+    assert.deepEqual(await v.downloadFile(await upload), file)
+    assert.deepEqual(await (await unlock(s.url, 'pw')).downloadFile(await upload), file)
+  } finally {
+    globalThis.fetch = real
     await s.stop()
   }
 })
