@@ -1,8 +1,8 @@
 import { deadKeys } from './alive.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { holdsValue } from './dotenv.ts'
-import { keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
-import { actionsSecrets, actuals, appLive, hostKeys, usageShares } from './live.ts'
+import { IN_REPO, keysIn, LEAK_ORDER, LEAK_TEXT, leaksOf, PUBLIC_RISK, sayLeak } from './leaks.ts'
+import { actionsSecrets, actuals, appLive, hostKeys, isPublic, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Environment, Leak, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
@@ -309,7 +309,9 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
       const mine = leaks.filter((x) => x.where === where)
       if (!mine.length) continue
       const { risk, fix } = LEAK_TEXT[where]
-      out.push({ level: where === 'next' ? 'warning' : 'critical', title: `${a.name}: ${LEAK_ISSUE[where](new Set(mine.flatMap((x) => x.what)).size, mine)}`, detail: `${list(mine.map(sayLeak))}. ${risk} ${fix}`, appId: a.id, link: `apps/${a.slug}/variables` })
+      const open = IN_REPO.includes(where) && isPublic(d, a)
+      // Nothing is more urgent than a key that everybody can read.
+      out[open ? 'unshift' : 'push']({ level: where === 'next' ? 'warning' : 'critical', title: `${a.name}: ${LEAK_ISSUE[where](new Set(mine.flatMap((x) => x.what)).size, mine)}${open ? ', and everybody can read it' : ''}`, detail: `${list(mine.map(sayLeak))}. ${open ? PUBLIC_RISK : risk} ${fix}`, appId: a.id, link: `apps/${a.slug}/variables` })
     }
   }
 
