@@ -1,10 +1,7 @@
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, extname, join, relative, sep } from 'node:path'
 import type { EnvPair } from '../shared/dotenv.ts'
 import type { Needs, Phones } from '../shared/model.ts'
 import { looksSensitive, providerForKey } from '../shared/providers.ts'
-import { readAtMost, within } from './files.ts'
+import { dirname, exists, extname, home, isFolder, join, list, realPath, relative, sep, stat, textOf, within, type Entry } from './disk.ts'
 
 export const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'Pods', 'venv', '__pycache__', 'coverage', 'out'])
 export const TESTS = /^(tests?|__tests__|e2e|specs?|fixtures|examples?|docs?|storage|backups?|archived?|artifacts)$/i
@@ -24,27 +21,27 @@ export function inside<T>(folders: string[], read: () => T): T {
 }
 const isInside = (path: string, folders = fence): boolean => {
   if (!folders) return true
-  const to = realpathSync(path)
+  const to = realPath(path)
   return folders.some((f) => to === f || within(f, to))
 }
 
-export const ls = (dir: string): Dirent[] => {
+export const ls = (dir: string): Entry[] => {
   try {
     if (!isInside(dir)) return []
-    return readdirSync(dir, { withFileTypes: true })
+    return list(dir)
   } catch {
     return []
   }
 }
 export const read = (path: string, max = 2_000_000): string | undefined => {
   try {
-    return isInside(path) ? readAtMost(path, max)?.toString('utf8') : undefined
+    return isInside(path) ? textOf(path, max) : undefined
   } catch {
     return undefined
   }
 }
 /** A folder with a repository of its own is a project of its own, also when it lies inside another one. A submodule has a file there, and belongs to the project. */
-export const ownRepo = (dir: string): boolean => !!lstatSync(join(dir, '.git'), { throwIfNoEntry: false })?.isDirectory()
+export const ownRepo = (dir: string): boolean => isFolder(join(dir, '.git'))
 export const json = (path: string): Record<string, unknown> => {
   try {
     const j: unknown = JSON.parse(read(path) ?? '{}')
@@ -145,8 +142,8 @@ function usesIn(dir: string, see?: (file: string, text: string) => void): Map<st
         if (!code && !(see && (TEXT.has(extname(e.name)) || TEXT_NAMES.test(e.name)))) continue
         if (code && left-- <= 0) continue
         const path = join(at, e.name)
-        const { size } = statSync(path)
-        if (size > 400_000 || (!code && (more -= size) < 0)) continue
+        const size = stat(path)?.size
+        if (size === undefined || size > 400_000 || (!code && (more -= size) < 0)) continue
         const text = read(path)
         if (text) see?.(relative(dir, path).split(sep).join('/'), text)
         if (!code) continue
@@ -191,7 +188,7 @@ const first = (re: RegExp, text?: string) => re.exec(text ?? '')?.[1]?.trim()
 
 export const packageManager = (dir: string, pkg: Record<string, unknown>): string => {
   const named = first(/^(npm|pnpm|yarn|bun)@/, String(pkg.packageManager ?? ''))
-  return named ?? (existsSync(join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb')) ? 'bun' : existsSync(join(dir, 'yarn.lock')) ? 'yarn' : 'npm')
+  return named ?? (exists(join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : exists(join(dir, 'bun.lock')) || exists(join(dir, 'bun.lockb')) ? 'bun' : exists(join(dir, 'yarn.lock')) ? 'yarn' : 'npm')
 }
 
 /** Android and iPhone apps: native projects, Expo, Flutter, Capacitor, Tauri and web apps packed with Bubblewrap. */
@@ -213,7 +210,7 @@ function findPhones(dir: string, paths: string[]): Phones {
   const expoAndroid = first(/["']?\bpackage["']?\s*:\s*["']([\w.]+)["']/, expo)
   if (gradle || twa || expoAndroid) {
     // The signing settings usually sit in a properties file next to the build. Only the path of the key is taken from it.
-    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]*key[\w./-]*\.properties)["']/gi)].flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(homedir(), m[1]!)]).map((x) => read(x)).find(Boolean)
+    const props = gradle && [...gradle.text.matchAll(/["']([\w./-]*key[\w./-]*\.properties)["']/gi)].flatMap((m) => [join(dir, dirname(gradle.path), m[1]!), join(dir, dirname(gradle.path), '..', m[1]!), join(home(), m[1]!)]).map((x) => read(x)).find(Boolean)
     out.android = {
       id: expoAndroid ?? first(/applicationId\s*=?\s*["']([\w.]+)["']/, gradle?.text) ?? first(/"packageId"\s*:\s*"([\w.]+)"/, twa?.text) ?? appId,
       version: version ?? first(/versionName\s*=?\s*["']([\w.-]+)["']/, gradle?.text) ?? first(/"appVersionName"\s*:\s*"([\w.-]+)"/, twa?.text),

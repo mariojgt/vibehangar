@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { checkFolderForTools, checkReadForTools, envFileOf, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
+import { checkFolderForTools, checkReadForTools, envFileOf, inFolder, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
+import { readAtMost } from '../cli/disk.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 
 const HOME = process.env.HOME

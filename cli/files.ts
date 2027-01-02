@@ -1,6 +1,7 @@
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
+import { readAtMost, within } from './disk.ts'
 import { git } from './git.ts'
 
 export const expand = (p: string): string => {
@@ -18,11 +19,6 @@ export const folderOf = (a: { localPath?: string; copies?: { computer: string; p
 }
 
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
-export const within = (folder: string, path: string) => {
-  const r = relative(folder, path)
-  return !!r && r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r)
-}
-
 /** Where a path really leads once every link in it is followed, also when the file is not there yet. */
 export function real(path: string): string {
   if (existsSync(path)) return realpathSync(path)
@@ -178,36 +174,6 @@ export function readText(path: string): string | undefined {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw e
-  }
-}
-
-/** The content of a normal file, or nothing when it is larger than `max` bytes. */
-export function readAtMost(path: string, max: number): Buffer<ArrayBuffer> | undefined {
-  const file = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
-  try {
-    const s = fstatSync(file)
-    if (!s.isFile()) throw new Error(`${path} is not a file.`)
-    return s.size > max ? undefined : (readFileSync(file) as Buffer<ArrayBuffer>)
-  } finally {
-    closeSync(file)
-  }
-}
-
-/** The last part of a file that may be long, or nothing when there is no such file. */
-export function readEnd(path: string, max: number): string | undefined {
-  let file: number
-  try {
-    file = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
-  } catch {
-    return undefined
-  }
-  try {
-    const s = fstatSync(file)
-    if (!s.isFile()) return undefined
-    const part = Buffer.alloc(Math.min(max, s.size))
-    return part.toString('utf8', 0, readSync(file, part, 0, part.length, s.size - part.length))
-  } finally {
-    closeSync(file)
   }
 }
 
