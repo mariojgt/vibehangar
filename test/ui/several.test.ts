@@ -30,7 +30,7 @@ test('a service that does not answer web pages: the page saves the token, and th
     await open(p, '/accounts')
     await p.getByRole('button', { name: /^Cloudflare/ }).click()
     const link = new URL((await p.getByRole('link', { name: 'Create the token on Cloudflare' }).getAttribute('href'))!)
-    assert.deepEqual((JSON.parse(link.searchParams.get('permissionGroupKeys')!) as { type: string }[]).map((x) => x.type), ['read', 'read', 'read', 'read'])
+    assert.deepEqual((JSON.parse(link.searchParams.get('permissionGroupKeys')!) as { key: string; type: string }[]).map((x) => `${x.key} ${x.type}`), ['account_settings read', 'page read', 'workers_scripts read', 'zone read', 'billing read', 'account_analytics read', 'd1 read'])
     await p.getByLabel('Token', { exact: true }).fill('a-made-up-token')
     await p.getByRole('button', { name: 'Save and connect' }).click()
     const card = p.getByRole('region', { name: 'Cloudflare', exact: true }).first()

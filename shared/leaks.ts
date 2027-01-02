@@ -5,7 +5,7 @@ import { looksSensitive, providerForKey } from './providers.ts'
 import { plain } from './text.ts'
 
 /** Names that a build tool copies into the page or the app, where everybody who opens it can read the value. */
-const IN_BROWSER = /^(NEXT_PUBLIC|NUXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|GATSBY|VUE_APP|NG_APP|MIX|STORYBOOK|PLASMO_PUBLIC|PUBLIC)_/
+export const IN_BROWSER = /^(NEXT_PUBLIC|NUXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|GATSBY|VUE_APP|NG_APP|MIX|STORYBOOK|PLASMO_PUBLIC|PUBLIC)_/
 export const inBrowser = (key: string): boolean => IN_BROWSER.test(key.toUpperCase())
 /** Services whose keys are in every page and app that uses them, and keys that are made for that. */
 const FOR_ALL = /PUBLISHABLE|PUBLIC|ANON|SITE_?KEY|CLIENT_ID|SENTRY\w*DSN|FIREBASE|GOOGLE_MAPS|MAPBOX|POSTHOG(?!.*PERSONAL)|(PUSHER|REVERB)_APP_KEY|SEARCH_(ONLY_)?(API_)?KEY|(MIXPANEL|AMPLITUDE|SEGMENT|LOGROCKET|CLARITY)\w*(TOKEN|KEY)|MEASUREMENT|TURNSTILE_SITE|ONESIGNAL_APP_ID|REVENUECAT|REVENUE_CAT|SUPERWALL|WALLET_?CONNECT|REOWN|ALCHEMY|INFURA/

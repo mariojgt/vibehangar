@@ -128,7 +128,7 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | GitLab | Pipelines, merge requests, issues of projects on gitlab.com | | Read only |
 | Vercel | Releases, addresses, domains, names of variables | Each project, on paid teams | Vercel has no read-only tokens |
 | Netlify | Releases, addresses, plan, names of variables | Netlify does not share them | Netlify has no read-only tokens |
-| Cloudflare * | Workers, Pages releases, domains, names of Pages variables | | Read only |
+| Cloudflare * | Workers and Pages with their releases, failed builds, requests, databases, domains, names of variables | Your plans | Read only |
 | Supabase * | Databases, plan, which free ones were paused | | Can be limited to reading |
 | Render * | Services, releases, names of variables, what is suspended | | Can be limited to reading |
 | Fly.io * | Apps, releases, machines and regions, addresses, names of secrets | | Read only, for one organization |

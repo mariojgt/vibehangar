@@ -82,6 +82,7 @@ const project = shape<LiveProject>({
   tags: list(text), visits, search, income,
   id: [text, undefined], name: [text, NAMELESS], url: text, adminUrl: text, repo: text, description: text, stack: text, private: yesNo, fork: yesNo, updatedAt: number, paused: yesNo, part: yesNo, domains: list(text),
   deploy: run, check: run, keys: list(shape<LiveKey>({ name: [text, undefined], at: [list(oneOf(['production', 'preview', 'local'])), []], hidden: yesNo })), secrets: list(text), pulls: number, issues: number, alerts: shape<NonNullable<LiveProject['alerts']>>({ critical: [number, 0], high: [number, 0], medium: [number, 0], low: [number, 0] }),
+  traffic: shape<NonNullable<LiveProject['traffic']>>({ requests: [number, 0], failed: [number, 0], days: [number, 0] }),
   errors: shape<NonNullable<LiveProject['errors']>>({ open: [number, 0], events: [number, 0], users: [number, 0] }),
 })
 

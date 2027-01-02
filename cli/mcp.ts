@@ -275,6 +275,7 @@ export function createMcpServer(open: Open, version: string, o: { readAccounts?:
   const accountOf = (r: LiveRow) => (r.connection.name === CONNECTOR_NAME[r.provider] ? undefined : r.connection.name)
   const project = (r: LiveRow) => clean({
     from: CONNECTOR_NAME[r.provider], account: accountOf(r), project: r.name, paused: r.paused, url: r.url, openPullRequests: r.pulls, openIssues: r.issues, securityAlerts: r.alerts, openErrors: r.errors?.open,
+    requests: r.traffic && { total: r.traffic.requests, failed: r.traffic.failed, days: r.traffic.days },
     variables: r.keys && Object.fromEntries(r.keys.map((k) => [k.name, k.at.join(', ')])),
     release: r.deploy && clean({ state: r.deploy.state, at: when(r.deploy.at), title: r.deploy.title, branch: r.deploy.branch, link: r.deploy.url }),
     build: r.check && clean({ state: r.check.state, at: when(r.check.at), title: r.check.title, branch: r.check.branch }),
