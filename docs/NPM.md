@@ -1,10 +1,22 @@
-# Vibehangar on npm
+# New versions, and Vibehangar on npm
 
 The program for people's computers is also an npm package, [`vibehangar`](https://www.npmjs.com/package/vibehangar). It has the same `cli.mjs` that the server hands out, a short description and the licenses. The web app and the server are not in it. Use [Docker or Cloudflare](HOSTING.md) for those.
 
 ## A new version
 
-There is nothing to do. When a change reaches the `main` branch and all tests pass, GitHub builds the package and publishes it if its version is newer than the one on npm. The version is the one in `package.json`.
+Raise the number in `package.json` as part of your change:
+
+```sh
+npm version patch --no-git-tag-version
+```
+
+GitHub does the rest. When the change reaches the `main` branch and all tests pass, it
+
+1. publishes the package on npm,
+2. makes the Docker image `ghcr.io/mariojgt/vibehangar` with that number, and as `latest`,
+3. makes a [release](https://github.com/mariojgt/vibehangar/releases) with a list of what changed.
+
+Without a new number only the Docker image `latest` changes. A number that is out never changes again. The live site is not part of this. It is published with `npm run deploy` in `cloudflare/`, see [Cloudflare](CLOUDFLARE.md).
 
 ```mermaid
 flowchart LR
@@ -12,6 +24,9 @@ flowchart LR
   tests --> build["Build the package<br/>may not publish"]
   build --> publish["Publish<br/>runs no code but npm"]
   publish --> npm["npm"]
+  tests --> image["Docker image"]
+  npm --> release["Release on GitHub"]
+  image --> release
 ```
 
 No password or token for npm is kept anywhere. npm trusts the file `ci.yml` of this repository, when it runs in the environment `npm`, which only the `main` branch may use. The steps that install packages and build cannot publish.

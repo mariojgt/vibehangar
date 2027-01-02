@@ -2,7 +2,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
 
 # Every step from somebody else is pinned to one exact version, so a changed tag cannot slip other code in.
@@ -57,6 +56,7 @@ jobs:
     needs: [test, cloudflare]
     if: github.repository == 'mariojgt/vibehangar' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs: { version: '${{ steps.version.outputs.version }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -65,6 +65,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build:npm
       - run: npm pack ./dist/npm
+      - id: version
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: npm-package, path: 'vibehangar-*.tgz', if-no-files-found: error, retention-days: 7 }
 
@@ -107,6 +109,13 @@ jobs:
         run: |
           sed -nE 's/^FROM ([^ ]+@sha256:[0-9a-f]{64}) AS ([a-z]+)$/\2=\1/p' .github/images/Dockerfile | tee -a "$GITHUB_OUTPUT"
           grep -q '^buildkit=' "$GITHUB_OUTPUT" && grep -q '^sbom=' "$GITHUB_OUTPUT"
+      # An image with a number never changes again. What is merged without a new number only goes to "latest".
+      - id: version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$([ -z "$tag" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with: { driver-opts: 'image=${{ steps.images.outputs.buildkit }}' }
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -120,7 +129,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
+            type=raw,value=${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.new }}
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -139,3 +148,30 @@ jobs:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  # A page for every new version, with what changed since the one before. It comes last, so that everything it names is there.
+  release:
+    needs: [package, npm, image]
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - name: Make the release, unless there is one for this version
+        run: |
+          releases=$(gh release list --limit 100 --json tagName -q '.[].tagName')
+          if grep -qxF "v$VERSION" <<< "$releases"; then
+            echo "::notice::There is a release $VERSION already. Raise the version in package.json for a new one, see docs/NPM.md."
+            exit 0
+          fi
+          {
+            echo "- On your computer: \`npx vibehangar@$VERSION login\`"
+            echo "- On your own server: \`docker pull ghcr.io/$GH_REPO:$VERSION\`"
+          } > notes.md
+          before=$(head -n 1 <<< "$releases")
+          # Without one before it, GitHub would list every change since the beginning.
+          more=(); [ -z "$before" ] || more=(--generate-notes --notes-start-tag "$before")
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Vibehangar $VERSION" --notes-file notes.md "${more[@]}"
