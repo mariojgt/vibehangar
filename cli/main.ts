@@ -25,6 +25,7 @@ import { runBackup, setUpBackup } from './backup.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
 import { plural } from '../shared/text.ts'
+import { calendarFile, datesAhead, sayDate } from '../shared/calendar.ts'
 
 const VERSION = pkg.version
 const HELP = `Vibehangar ${VERSION}
@@ -46,6 +47,8 @@ const HELP = `Vibehangar ${VERSION}
   find <words>                    Where something is: a key, login, file, domain or app
   where [app]                     Where each app is: folder on every computer, code, address, host.
                                   --path prints only the folder, e.g. cd "$(vibehangar where shop --path)"
+  dates [-o dates.ics]            What renews, expires or is due in the next 12 months. With -o, also
+                                  as a file for your own calendar. Options: --overwrite
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
   backup                          Save an encrypted backup, and remove the ones that are too old
   backup login <url> [folder]     Set that up, with a token from the web app (Settings)
@@ -222,6 +225,17 @@ async function main(argv: string[]): Promise<void> {
         say()
       }
       return
+    }
+
+    case 'dates': {
+      const { data } = await connect()
+      const events = datesAhead(data)
+      for (const e of events) say(`${e.date}  ${sayDate(e)}`)
+      if (!events.length) return say('Nothing in the next 12 months.')
+      if (!o.output) return
+      const file = expand(o.output)
+      writeSecretFile(file, calendarFile(events), { overwrite: o.overwrite })
+      return say(`\nSaved ${file}. Open it with your calendar.`)
     }
 
     case 'sync': {

@@ -1,18 +1,17 @@
-import { ChevronLeft, ChevronRight, CreditCard, Globe, Plug, SquareCheck, type LucideIcon } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, CreditCard, Globe, Plug, SquareCheck, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { TokenInfo } from '../../shared/api.ts'
+import { calendarFile, datesAhead, sayDate } from '../../shared/calendar.ts'
 import type { Data } from '../../shared/model.ts'
 import { convert, datesBetween, dayOf, money, type DateEvent } from '../../shared/report.ts'
 import { edit } from './editor.tsx'
 import { addDays, showDay } from './log.tsx'
 import { go } from './store.ts'
-import { Button, Card, cx, IconButton } from './ui.tsx'
+import { plural } from '../../shared/text.ts'
+import { Button, Card, cx, Dialog, download, IconButton } from './ui.tsx'
 
-export const DATE_TYPE: Record<DateEvent['type'], { icon: LucideIcon; tone: string; say: (e: DateEvent) => string }> = {
-  payment: { icon: CreditCard, tone: 'text-series', say: (e) => `${e.title}${e.cost?.amount ? ` charges ${money(e.cost.amount, e.cost.currency)}` : ' renews'}` },
-  domain: { icon: Globe, tone: 'text-series2', say: (e) => `${e.title} ${e.urgent ? 'expires' : 'renews'}` },
-  task: { icon: SquareCheck, tone: 'text-ink2', say: (e) => `${e.title} is due` },
-  access: { icon: Plug, tone: 'text-ink2', say: (e) => `Token ${e.title} stops working` },
+export const DATE_TYPE: Record<DateEvent['type'], { icon: LucideIcon; tone: string }> = {
+  payment: { icon: CreditCard, tone: 'text-series' }, domain: { icon: Globe, tone: 'text-series2' }, task: { icon: SquareCheck, tone: 'text-ink2' }, access: { icon: Plug, tone: 'text-ink2' },
 }
 export const openDate = (e: DateEvent) => (e.id ? edit(e.id) : go('connect'))
 
@@ -29,10 +28,10 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
   const due = events.reduce((n, e) => n + (e.cost ? (convert(e.cost.amount, e.cost.currency, d.settings) ?? 0) : 0), 0)
   const move = (n: number) => (setFull(null), setMonth(addDays(n < 0 ? addDays(first, -1) : last, n < 0 ? 0 : 1).slice(0, 7)))
   const chip = (e: DateEvent, i: number) => {
-    const { icon: Icon, tone, say } = DATE_TYPE[e.type]
+    const { icon: Icon, tone } = DATE_TYPE[e.type]
     return (
-      <button key={i} type="button" onClick={() => openDate(e)} title={say(e)} className={cx('flex min-h-6 w-full items-start gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[0.84rem] leading-[1.3] font-medium transition-colors', e.urgent ? 'bg-warn-soft text-warn' : 'bg-ink/6 hover:bg-ink/10')}>
-        <Icon size={13} className={cx('mt-[2px] shrink-0', e.urgent ? '' : tone)} /><span aria-hidden className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{e.title}{e.cost?.amount ? <span className="font-normal"> {money(e.cost.amount, e.cost.currency)}</span> : null}</span><span className="sr-only">{say(e)}</span>
+      <button key={i} type="button" onClick={() => openDate(e)} title={sayDate(e)} className={cx('flex min-h-6 w-full items-start gap-1.5 rounded-md px-1.5 py-0.5 text-left text-[0.84rem] leading-[1.3] font-medium transition-colors', e.urgent ? 'bg-warn-soft text-warn' : 'bg-ink/6 hover:bg-ink/10')}>
+        <Icon size={13} className={cx('mt-[2px] shrink-0', e.urgent ? '' : tone)} /><span aria-hidden className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{e.title}{e.cost?.amount ? <span className="font-normal"> {money(e.cost.amount, e.cost.currency)}</span> : null}</span><span className="sr-only">{sayDate(e)}</span>
       </button>
     )
   }
@@ -57,6 +56,27 @@ export function Calendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
         {([['payment', 'Payments'], ['domain', 'Domains'], ['task', 'Tasks'], ['access', 'AI tokens']] as const).map(([t, text]) => { const { icon: Icon, tone } = DATE_TYPE[t]; return <span key={t} className="flex items-center gap-1.5"><Icon size={14} className={tone} />{text}</span> })}
         <span className="ml-auto tabular-nums">{events.length ? <>{due > 0 && <strong className="font-semibold text-ink">{money(Math.round(due * 100) / 100, d.settings.currency)}</strong>}{due > 0 && ' on these dates'}</> : 'Nothing this month'}</span>
       </div>
+      <InYourCalendar d={d} tokens={tokens} />
     </Card>
+  )
+}
+
+/** So that a domain does not run out while nobody has this page open. */
+function InYourCalendar({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
+  const [open, setOpen] = useState(false)
+  const events = datesAhead(d, tokens)
+  if (!events.length) return null
+  const save = () => (download('vibehangar.ics', calendarFile(events), 'text/calendar'), setOpen(false))
+  return (
+    <>
+      <Button look="quiet" small icon={CalendarPlus} className="mt-2 -ml-2" onClick={() => setOpen(true)}>Get reminders in your own calendar</Button>
+      <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title="Your own calendar">
+        <div className="space-y-4">
+          <p>This gives you a file with {plural(events.length, 'date')} of the next 12 months: domains, yearly payments, tasks and tokens that end. Open it with Google Calendar, Apple Calendar or Outlook, and they remind you.</p>
+          <p className="text-ink2">It holds names, dates and prices, and no keys. Whoever runs your calendar can read them. When something changes here, download it again. Most calendars then replace the entries instead of adding them twice.</p>
+          <div className="flex justify-end gap-2"><Button look="quiet" onClick={() => setOpen(false)}>Cancel</Button><Button look="primary" icon={CalendarPlus} onClick={save}>Download the file</Button></div>
+        </div>
+      </Dialog>
+    </>
   )
 }

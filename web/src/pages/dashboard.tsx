@@ -1,10 +1,11 @@
 import { Check as CheckIcon, CircleAlert, Info, Minus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
+import { sayDate } from '../../../shared/calendar.ts'
 import type { TokenInfo } from '../../../shared/api.ts'
 import { miniGraph } from '../../../shared/graph.ts'
 import { APP_STATUSES, type AppStatus, type Data } from '../../../shared/model.ts'
 import { backupIssue, checklist, CHECKS, costReport, datesBetween, dayOf, findIssues, money, type Check, type Issue } from '../../../shared/report.ts'
-import { Calendar, DATE_TYPE, openDate } from '../calendar.tsx'
+import { Calendar, openDate } from '../calendar.tsx'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
@@ -143,7 +144,7 @@ function NextTile({ d, tokens }: { d: Data; tokens: TokenInfo[] }) {
   const next = events[0]
   const days = next ? Math.round((Date.parse(next.date) - Date.parse(today)) / 86400000) : 0
   return (
-    <Tile title="Next date" value={next ? (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days`) : 'None'} text={next ? `${showDay(next.date)}: ${DATE_TYPE[next.type].say(next)}` : 'Add renewal dates to services and domains'} onClick={() => (next ? openDate(next) : go('services'))}>
+    <Tile title="Next date" value={next ? (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days`) : 'None'} text={next ? `${showDay(next.date)}: ${sayDate(next)}` : 'Add renewal dates to services and domains'} onClick={() => (next ? openDate(next) : go('services'))}>
       <span aria-hidden className="grid w-full grid-cols-[repeat(21,minmax(0,1fr))] gap-[3px]">{Array.from({ length: 21 }, (_, i) => addDays(today, i)).map((day) => {
         const e = events.filter((x) => x.date === day)
         return <span key={day} title={e.length ? `${showDay(day)}: ${e.map((x) => x.title).join(', ')}` : showDay(day)} className={cx('h-5 rounded-[3px]', e.some((x) => x.urgent) ? 'bg-warn' : e.length ? 'bg-accent' : 'bg-track')} />
