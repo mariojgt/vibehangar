@@ -79,6 +79,9 @@ export function elsewhere(d: Data, places: KeyPlace[]): Elsewhere[] {
   return out
 }
 
+/** Changes with the value, and only then. */
+export const version = (s: Secret): string => `${s.fp ?? ''}/${s.changedAt}`
+
 /**
  * Saves the new value in all these places, or in none. The old one stays under earlier versions.
  * Returns other variables of the same apps that have the old value inside them, such as the address of a database.
@@ -90,7 +93,7 @@ export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: s
   const d = vault.data
   const mine = d.secrets.filter((s) => ids.includes(s.id))
   if (mine.length !== ids.length) throw new Error('One of these variables was removed in the meantime. Open this window again.')
-  const moved = mine.find((s) => s.fp !== places.find((p) => p.id === s.id)!.fp)
+  const moved = mine.find((s) => version(s) !== version(places.find((p) => p.id === s.id)!))
   if (moved) throw new Error(`${moved.key} got another value in the meantime. Open this window again.`)
   const near = [...new Set(mine.map((s) => s.appId))].flatMap((id) => variablesOf(d, id)).filter((s) => s.hasSecret)
   const values = await vault.readSecrets([...new Set([...near.map((s) => s.id), ...mine.filter((s) => s.hasSecret).map((s) => s.id)])])
@@ -98,8 +101,8 @@ export async function replaceValue(vault: Vault, places: Rec<Secret>[], value: s
   if (mine.every((s) => values.get(s.id) === value)) throw new Error('This is the value that is saved already.')
   const now = Date.now()
   await vault.commit(mine.map((s) => {
-    const { id, rev: _r, updatedAt: _u, hasSecret: _h, ...put } = s
-    return { id, put: { ...put, changedAt: now, expiresOn }, secret: value }
+    const { id, rev, updatedAt: _u, hasSecret: _h, ...put } = s
+    return { id, rev, put: { ...put, changedAt: now, expiresOn }, secret: value }
   }))
   const inside = near.filter((s) => !ids.includes(s.id) && [...old].some((v) => values.get(s.id)!.includes(v)))
   return inside.flatMap((s) => placesOf(vault.data, s.id).slice(0, 1))
