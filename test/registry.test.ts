@@ -87,6 +87,7 @@ test('when the emails of a day run out, nobody can tell from the answers who has
   const sent = mails.length - before
   assert.ok(sent >= 45 && sent < 60, String(sent))
   // Somebody new hears it, and why.
-  for (let i = 0; i < 40; i++) await post('/code', { email: `new${i}@example.com`, fresh: true }, `192.0.2.${i}`)
-  assert.equal((await post('/code', { email: 'late@example.com', fresh: true }, '192.0.2.99')).status, 429)
+  // The end comes a few emails earlier for some visitors than for others, so it takes many of them to be sure of it.
+  for (let i = 0; i < 200; i++) await post('/code', { email: `new${i}@example.com`, fresh: true }, `192.0.2.${i}`)
+  assert.equal((await post('/code', { email: 'late@example.com', fresh: true }, '192.0.2.250')).status, 429)
 })

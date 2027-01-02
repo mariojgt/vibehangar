@@ -1,6 +1,7 @@
 import { ApiError } from './api.ts'
 import { fromPassword, getStatus } from './auth.ts'
-import { Box, fingerprint, hex, newRecoveryKey, newVaultKeys, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type WrappedKeys } from './crypto.ts'
+import { Box, fingerprint, hex, keyName, newRecoveryKey, newVaultKeys, printOf, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, utf8, wrapKeys, type WrappedKeys } from './crypto.ts'
+import { SETTINGS_ID } from './model.ts'
 import type { Vault } from './vault.ts'
 
 interface Row {
@@ -48,7 +49,11 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     if (fp) meta = meta!.replace(fp[0], `"fp":"${secret === null ? '' : await fingerprint(next.secret, secret)}"`)
     // Those of earlier values cannot be made again without the values, and the old ones fit nothing any more.
     if (meta) meta = meta.replace(/,"was":\[[^\]]*\]/, '')
-    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), secret === null ? r.secret : await again(to.secret, secret, lock)]
+    const sealed = secret === null ? r.secret : await again(to.secret, secret, lock)
+    // The value looks different from now on. What did not belong together before must not do so afterwards.
+    const print = meta && /"sealed":\["([\w-]{16})"/.exec(meta)
+    if (print && r.secret && sealed && print[1] === (await printOf(r.secret))) meta = meta!.replace(print[0], `"sealed":["${await printOf(sealed)}"`)
+    return [r.id, r.rev, meta === null ? r.meta : await again(to.meta, meta, `meta/${r.id}`), sealed]
   }
 
   let finishing = false
@@ -81,6 +86,9 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
     })
     // Done. Whatever happens from here on, the owner must get to see the new recovery key.
     await vault.useKeys(next).catch(() => {})
+    // So that devices which saw the vault with the old keys know that this is no copy from before the change.
+    const before = { ...vault.data.settings, keysBefore: [...(vault.data.settings.keysBefore ?? []), await keyName(old.meta)].slice(-10) }
+    await vault.commit([{ id: SETTINGS_ID, put: before }]).catch(() => {})
     return recoveryKey
   } catch (e) {
     await api.json('POST', '/rekey/cancel').catch(() => {})
