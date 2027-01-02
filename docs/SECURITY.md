@@ -110,7 +110,9 @@ It does not find everything. Files larger than 400 KB, tests and packages are no
 
 ## Several vaults on one server
 
-People sign in with a username and their master password. A username is no secret: others can find out that it is taken and try passwords for it. After five wrong ones they have to wait, easy passwords are refused from the start, and a code from your phone stops even the right password. The sign-in needs no email address, so nobody can reset a password by email either.
+People sign in with a username and their master password. A username is no secret: others can find out that it is taken and try passwords for it. After five wrong ones from one network address, each further one has to wait longer, up to 15 minutes. Somebody with many addresses gets more tries, so what really counts is the password: easy ones are refused when you choose yours, and one that you use nowhere else cannot come from a list of stolen passwords. With **Code from your phone** even the right password is not enough on a new device. The sign-in needs no email address, so nobody can reset a password by email either.
+
+There is no server key, such as the `APP_KEY` of Laravel, and it would protect less than what is here. Whoever has such a key can read everything, and it lies on the same server as the data. Here each vault has its own two random keys. They are made in the browser, and the server only gets them wrapped with something that it never sees: the master password, the recovery key, a passkey or a token.
 
 A server on Cloudflare can ask for an email address instead. It then also stores the email address of each account, in readable form, next to the made-up name of its vault. Resend receives the address and the code to deliver it. Codes are stored hashed, and so are the counters that limit them. The address proves nothing about the password: the vault still opens only with the master password or the recovery key. See [Cloudflare](CLOUDFLARE.md#accounts-with-an-email-address).
 
