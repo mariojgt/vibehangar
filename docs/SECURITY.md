@@ -56,9 +56,9 @@ flowchart TD
 - A browser that gave a code is not asked again for 30 days. It makes up a long random value that stands for the code from then on. That value opens nothing without the password, and the server only stores its hash. A new password, new encryption keys and **Lock all other devices** take it back from every other browser.
 - Each code works once. Wrong codes are counted for the whole vault and not per address, so somebody with many addresses gets no extra tries. After four, each further one has to wait longer, up to 15 minutes, until a code is right. Browsers that gave a code before, passkeys and the recovery key keep working meanwhile.
 - The answer is the same when the password is wrong, when the code is wrong and when it came too soon. When the password was right and only the code was wrong, the log says so, and you are told at the next sign-in, because then somebody knows your password.
-- Turning it on or off needs the password.
+- Turning it on or off needs the password. Turning it on ends every other sign-in, so that nobody who got in with the password alone can stay.
 - The recovery key opens the vault without a code, for when the phone is gone, and turns this off when you choose the new password. Keep that key somewhere else than the password.
-- A passkey needs no code, because it already is something you have.
+- A passkey needs no code, because it already is something you have. Passkeys that were added before you turned this on keep working, so look at the list and remove any you do not know.
 - It protects the sign-in and not the data itself: the server has to know the secret to check a code, so it does not help against somebody who has the database or a backup. Against that only a strong master password helps.
 - Backups do not contain it. After restoring one, turn it on again.
 
@@ -144,7 +144,7 @@ node scripts/check-site.ts https://vibehangar.com ../vibehangar-live/cloudflare/
 - A project from somebody else with links to your other files: a scan does not follow links that lead out of the project or its repository. It names the `.env` links it left out
 - An agent that was talked into writing where it should not: it can only write `.env` files and key files such as `.jks` or `.p8`, which no program runs. It cannot touch hidden folders such as `.ssh`, start files such as `.zshrc`, or folders in a project that programs start from, such as `.git` and `node_modules`. It never replaces a key file, and replaces a `.env` file only inside the app's folder, and not when that has a key you have not saved. A token that may change items can also change which folder an app has, so give that right only to tools you trust with your projects
 - A stolen write token planting code on your computer: saved file names cannot lead out of the project, and `vibehangar run` leaves out variables that make programs load other code
-- Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
+- Password guessing over the network, which is slowed down after 5 failures from one address, and after 200 from all the networks of one IPv6 customer together. The owner is told about wrong passwords at the next sign-in
 - Somebody who is signed in without you knowing: the Security page lists every browser that is signed in and can sign it out, and the log says which kind of browser signed in or tried to. A page that you leave, close or load again signs itself out and forgets your keys, also when the browser keeps it for the Back button
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again
 - Text from a repository, a service or an AI tool running as code in the page: the browser is told to refuse all markup and scripts that are not part of the app, and to talk only to your server, the services you can connect and the registries of domains

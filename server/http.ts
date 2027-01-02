@@ -89,21 +89,30 @@ export function caller(ip: string, parts = 4): string {
   return sha(all.slice(0, parts).map((x) => parseInt(x, 16) || 0).join(':'))
 }
 
-/** Slows down guessing: after five wrong tries from one address, each further one has to wait longer, up to 15 minutes. Kept in the database, so a restart does not start it over. */
+/**
+ * Slows down guessing: after five wrong tries from one address, each further one has to wait longer, up to 15 minutes.
+ * Kept in the database, so a restart does not start it over. One customer of some providers has 65,000 networks that
+ * count as an address each. So the larger part counts as well, after many more tries, because others may share it.
+ */
 export function brake(db: Db) {
   const HOUR = 3600000
+  const FREE = 5
+  const FREE_TOGETHER = 200
+  const parts = (ip: string): [who: string, free: number][] => [[caller(ip), FREE], ...(ip.includes(':') && !ip.includes('.') ? [[`${caller(ip, 3)}/48`, FREE_TOGETHER] as [string, number]] : [])]
   return {
     guard(ip: string): void {
-      const f = db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', caller(ip))
-      if (!f || f.until <= Date.now()) return
-      const s = Math.ceil((f.until - Date.now()) / 1000)
+      const until = Math.max(...parts(ip).map(([who]) => db.get<{ until: number }>('SELECT until FROM attempts WHERE who = ?', who)?.until ?? 0))
+      if (until <= Date.now()) return
+      const s = Math.ceil((until - Date.now()) / 1000)
       throw new HttpError(429, `Too many attempts. Try again in ${s > 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? '1 second' : `${s} seconds`}.`)
     },
     failed(ip: string): void {
       const now = Date.now()
       db.run('DELETE FROM attempts WHERE at < ?', now - HOUR)
-      const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', caller(ip))?.count ?? 0) + 1
-      db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', caller(ip), count, count < 5 ? 0 : now + Math.min(900, 2 ** (count - 5)) * 1000, now)
+      for (const [who, free] of parts(ip)) {
+        const count = (db.get<{ count: number }>('SELECT count FROM attempts WHERE who = ?', who)?.count ?? 0) + 1
+        db.run('INSERT OR REPLACE INTO attempts (who, count, until, at) VALUES (?, ?, ?, ?)', who, count, count < free ? 0 : now + Math.min(900, 2 ** (count - free)) * 1000, now)
+      }
     },
     passed: (ip: string): void => void db.run('DELETE FROM attempts WHERE who = ? OR at < ?', caller(ip), Date.now() - HOUR),
   }

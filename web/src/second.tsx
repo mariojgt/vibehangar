@@ -1,10 +1,11 @@
 import { Smartphone } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { SecondStep } from '../../shared/api.ts'
+import type { PasskeyInfo, SecondStep } from '../../shared/api.ts'
 import { turnOffSecond, turnOnSecond } from '../../shared/auth.ts'
 import { qrPath } from '../../shared/qr.ts'
 import { codeLink, newCodeSecret, newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
+import { useLoad } from './log.tsx'
 import { accountHere, BASE, getVault, knownHere, message, toast } from './store.ts'
 import { ago, Button, Card, CodeInput, CopyButton, Dialog, Field, PasswordInput, useBusy } from './ui.tsx'
 
@@ -24,6 +25,7 @@ export function SecondStepCard({ state, reload }: { state?: SecondStep; reload: 
 }
 
 function On({ onClose }: { onClose: () => void }) {
+  const [passkeys] = useLoad(() => getVault().api.json<PasskeyInfo[]>('GET', '/passkeys'))
   const [secret] = useState(newCodeSecret)
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
@@ -59,6 +61,7 @@ function On({ onClose }: { onClose: () => void }) {
         <Field label="The code it shows now"><CodeInput value={code} onChange={setCode} /></Field>
         <Field label="Master password" hint="So nobody can do this on a computer you left open." error={error}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
         <p className="rounded-xl bg-ink/5 p-3.5 text-[0.94rem]">If you lose your phone, your recovery key opens the vault without a code. Make sure you still have it.</p>
+        <p className="text-ink2">Every other browser gets signed out.{!!passkeys?.length && ` A passkey opens the vault without a code. You have ${plural(passkeys.length, 'passkey')}: check the list under Passkeys, and remove what is not yours.`}</p>
         <div className="flex justify-end gap-2"><Button look="quiet" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" look="primary" busy={busy}>Turn on</Button></div>
       </form>
     </Dialog>

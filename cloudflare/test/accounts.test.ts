@@ -176,14 +176,21 @@ test('the emails of a day are not used up by new accounts, or by someone who kee
     for (let i = 0; i < 3; i++) await s.send(`nobody${i}@example.com`)
     for (const who of ['ana', 'ben', 'ana', 'ben', 'ana']) await s.wait(), await s.send(`${who}@example.com`)
     await s.wait()
-    await assert.rejects(s.send('ana@example.com'), fails(429, /No more emails/))
+    // Whoever signs in does not hear that there are none left, because only an address with an account uses them up.
+    const none = async (who: string) => {
+      const before = s.mail.mails.length
+      assert.ok(await s.send(`${who}@example.com`))
+      await new Promise((r) => setTimeout(r, 100))
+      assert.equal(s.mail.mails.length, before, who)
+    }
+    await none('ana')
     // Some are left for people who did not ask yet today.
     await s.sql(`UPDATE mails SET who = 'x' WHERE who IN ('${sha('cleo@example.com')}', '${sha('dan@example.com')}')`)
     await s.sql(`DELETE FROM mails WHERE who NOT LIKE '*%' AND (SELECT COUNT(*) FROM mails m WHERE m.who = mails.who) > 10`)
     await s.send('cleo@example.com')
-    for (const who of ['dan', 'new-here']) await assert.rejects(s.send(`${who}@example.com`), fails(429, /No more emails/))
+    for (const who of ['dan', 'new-here']) await none(who)
     await s.sql('UPDATE mails SET at = at - 7200000')
-    await assert.rejects(s.send('dan@example.com'), fails(429, /No more emails/))
+    await none('dan')
     // Nothing is kept for longer than a day.
     await s.sql('UPDATE mails SET at = at - 86400000')
     await s.send('ana@example.com')

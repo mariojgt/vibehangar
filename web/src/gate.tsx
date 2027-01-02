@@ -199,6 +199,7 @@ function Account({ signups, invite: initial = '', start }: FrontProps) {
           <Field label="Code" error={error}><Input value={code} onChange={(e) => setCode(e.target.value)} autoFocus required inputMode="numeric" autoComplete="one-time-code" maxLength={9} placeholder="000000" className="font-mono text-[1.35rem] tracking-[0.3em]" /></Field>
           <Button type="submit" look="primary" busy={busy} className="w-full">Continue</Button>
         </form>
+        {!fresh && <p className="text-[0.95rem] text-ink2">No email after a few minutes? Look in the spam folder. There is also a limit to how many emails go out each day. The address of your vault, if you saved it, opens it without one.</p>}
         <button type="button" className={LINK} onClick={() => void send().then(() => (setCode(''), setError(null), toast('We sent a new code')), (e: unknown) => setError(message(e)))}>Send a new code</button>
         <button type="button" className={LINK} onClick={back}>Use another email</button>
       </Frame>

@@ -173,15 +173,17 @@ export function createRegistry(db: Db, o: RegistryOptions) {
     // The end is not at the same number for everybody. Otherwise someone could see whether the code for another address
     // used up the last one. It stays the same for one visitor, and asking again counts, so that trying often says no more.
     const less = parseInt(sha(`${salt} ${visitor} ${Math.floor(now / DAY)}`).slice(0, 8), 16) % Math.ceil(room / 10)
-    if (sent(everyone).n >= room - less) {
+    const used = sent(everyone).n >= room - less
+    if (used && fresh) {
       db.run('INSERT INTO mails (who, at) VALUES (?, ?)', visitor, now)
-      throw new HttpError(429, 'No more emails can be sent today. If you saved the address of your vault, open it there. Otherwise try again tomorrow.')
+      throw new HttpError(429, 'No more emails can be sent today. Try again tomorrow.')
     }
     for (const by of [pair, address, visitor]) db.run('INSERT INTO mails (who, at) VALUES (?, ?)', by, now)
 
     // The page that asked keeps this, and has to show it together with the code. So nobody else can use up the tries or replace the code.
     const ticket = randomBytes(16).toString('base64url')
-    if (!fresh && !db.get('SELECT 1 FROM accounts WHERE email = ?', email)) return { ok: true, ticket }
+    // Only an address with an account uses up an email. So whoever signs in does not hear that there are none left, and the page says for everybody what to do when no email comes.
+    if (!fresh && (used || !db.get('SELECT 1 FROM accounts WHERE email = ?', email))) return { ok: true, ticket }
     const who = sha(`${email} ${ticket}`)
     db.run('INSERT INTO mails (who, at) VALUES (?, ?)', everyone, now)
     const code = String(randomInt(1000000)).padStart(6, '0')
