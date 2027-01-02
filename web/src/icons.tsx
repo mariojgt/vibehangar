@@ -22,6 +22,10 @@ import {
   siSnowflake, siSparkpost, siSurrealdb, siThemoviedatabase, siThirdweb, siTodoist, siTrello, siVonage, siWalletconnect, siWebflow, siWeightsandbiases, siWise,
   siZdotai, siZoom,
   siFathom,
+  siAntdesign, siCakephp, siCelery, siCraftcms, siCrewai, siDart, siDotnet, siDrupal, siEmberdotjs, siGamemaker, siGnubash, siGooglechrome, siGradio, siHeroui,
+  siHtml5, siJavascript, siKeystone, siKtor, siLanggraph, siLeptos, siMantine, siNativescript, siObsidian, siPlaycanvas, siPydantic, siPytorch, siQuarkus,
+  siQuasar, siRaycast, siRedwoodjs, siRocket, siScala, siSolana, siSolidity, siStatamic, siTensorflow, siTerraform, siUnrealengine, siVuetify, siWagtail,
+  siWails, siYew, siYii, siZig,
 } from 'simple-icons'
 import type { CSSProperties } from 'react'
 import { PROVIDER } from '../../shared/providers.ts'
@@ -73,6 +77,14 @@ const FRAMEWORK: Record<string, { path: string; hex: string }> = {
   MCP: siModelcontextprotocol, Tailwind: siTailwindcss, 'shadcn/ui': siShadcnui, MUI: siMui, 'Chakra UI': siChakraui, Bootstrap: siBootstrap, TypeScript: siTypescript,
   Python: siPython, PHP: siPhp, Ruby: siRuby, Go: siGo, Rust: siRust, Elixir: siElixir, Java: siOpenjdk, 'C/C++': siCplusplus, Deno: siDeno, Bun: siBun,
   Turborepo: siTurborepo, Nx: siNx, Vite: siVite, Docker: siDocker,
+  SolidStart: siSolid, Ember: siEmberdotjs, RedwoodJS: siRedwoodjs, Starlight: siAstro, Leptos: siLeptos, Yew: siYew, NativeScript: siNativescript,
+  Wails: siWails, 'Browser extension': siGooglechrome, 'Raycast extension': siRaycast, 'Obsidian plugin': siObsidian, 'Figma plugin': siFigma,
+  'WordPress plugin': siWordpress, 'WordPress theme': siWordpress, 'Discord bot': siDiscord, 'Telegram bot': siTelegram, Rocket: siRocket, Ktor: siKtor,
+  Quarkus: siQuarkus, Celery: siCelery, CakePHP: siCakephp, Yii: siYii, Statamic: siStatamic, 'Craft CMS': siCraftcms, Drupal: siDrupal, Wagtail: siWagtail,
+  Keystone: siKeystone, 'React Three Fiber': siThreedotjs, PlayCanvas: siPlaycanvas, Unreal: siUnrealengine, GameMaker: siGamemaker, LangGraph: siLanggraph,
+  CrewAI: siCrewai, 'Pydantic AI': siPydantic, 'Claude Agent SDK': siClaude, PyTorch: siPytorch, TensorFlow: siTensorflow, Gradio: siGradio,
+  'Ant Design': siAntdesign, Mantine: siMantine, HeroUI: siHeroui, Vuetify: siVuetify, Quasar: siQuasar, '.NET': siDotnet, Dart: siDart, Scala: siScala,
+  Zig: siZig, Solana: siSolana, Solidity: siSolidity, Terraform: siTerraform, JavaScript: siJavascript, HTML: siHtml5, Shell: siGnubash,
 }
 
 /** Well-known colors of services whose logo is not in the icon set. */

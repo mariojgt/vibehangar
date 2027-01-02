@@ -53,3 +53,15 @@ test('the home folder is not a project itself, and folders without projects are 
     process.env.HOME = before
   }
 })
+
+test('what a project is made with is also found one folder down, and not in its tests', (t) => {
+  const root = tree(t, {
+    'shop/server/go.mod': 'module shop', 'shop/site/astro.config.mjs': '', 'shop/site/package.json': '{"dependencies":{"astro":"5"}}', 'shop/examples/Gemfile': '', 'shop/a/b/c/Cargo.toml': '',
+    'form/form.php': '<?php\n/**\n * Plugin Name: Form\n */', 'form/inc/a.php': '', 'look/style.css': '/*\nTheme Name: Look\n*/', 'look/index.php': '<?php', 'plain/index.php': '<?php echo "Plugin Name";',
+  })
+  const stack = (name: string) => scanProject(join(root, name)).stack
+  assert.deepEqual(stack('shop'), ['Astro', 'Go'])
+  assert.deepEqual(stack('form'), ['WordPress plugin'])
+  assert.deepEqual(stack('look'), ['WordPress theme'])
+  assert.deepEqual(stack('plain'), ['PHP'])
+})

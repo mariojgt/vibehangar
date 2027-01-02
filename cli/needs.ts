@@ -7,7 +7,7 @@ import { looksSensitive, providerForKey } from '../shared/providers.ts'
 import { readAtMost, within } from './files.ts'
 
 export const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'Pods', 'venv', '__pycache__', 'coverage', 'out'])
-const TESTS = /^(tests?|__tests__|e2e|specs?|fixtures|examples?|docs?|storage|backups?|archived?|artifacts)$/i
+export const TESTS = /^(tests?|__tests__|e2e|specs?|fixtures|examples?|docs?|storage|backups?|archived?|artifacts)$/i
 const CODE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.vue', '.svelte', '.astro', '.php', '.py', '.rs', '.go', '.rb', '.prisma'])
 const MAX_FILES = 12000
 
