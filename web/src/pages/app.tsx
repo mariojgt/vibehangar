@@ -1,7 +1,8 @@
-import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, ShieldAlert, Trash2, WandSparkles } from 'lucide-react'
+import { Check, ChevronDown, ClipboardPaste, Code, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, ShieldAlert, Trash2, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
+import { EDITORS, openLink, type Editor } from '../../../shared/editors.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
@@ -18,7 +19,7 @@ import { Stack, appColor, AppIcon, brandVar, ProviderIcon } from '../icons.tsx'
 import { AppState } from '../live.tsx'
 import { Markdown } from '../markdown.tsx'
 import { AppLeaks } from '../leaks.tsx'
-import { act, getVault, go, message, toast, useData } from '../store.ts'
+import { act, editor, getVault, go, message, toast, useData } from '../store.ts'
 import { Button, Card, ConfirmButton, copy, CopyButton, cx, Dialog, download, Empty, Ext, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, Textarea, useBusy, useShown } from '../ui.tsx'
 import { DomainRows, ServiceRows, StatusTag } from './lists.tsx'
 import { NeedsTab } from './needs.tsx'
@@ -96,10 +97,32 @@ function Whereabouts({ app }: { app: Rec<App> }) {
   const worked = lastWorked(app)
   if (!path && !worked) return null
   return (
-    <p className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[0.94rem] text-ink2">
+    <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[0.94rem] text-ink2">
       {path && <button type="button" title="Copy the folder" onClick={() => void copy(path, 'Folder copied')} className="group flex min-h-8 min-w-0 items-center gap-2 text-left hover:text-ink"><FolderOpen size={16} className="shrink-0" /><span className="font-mono text-[0.9em] [overflow-wrap:anywhere]">{path}</span>{copy1 && <span>on {copy1.computer}</span>}</button>}
+      {path && <OpenFolder path={path} computer={copy1?.computer} />}
       {worked && <span className="flex items-center gap-2" title={new Date(worked).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' })}><GitCommitHorizontal size={16} className="shrink-0" />Last commit {since(worked)}</span>}
-    </p>
+    </div>
+  )
+}
+
+/** Opens the folder in a program on this computer. It asks which one the first time. */
+function OpenFolder({ path, computer }: { path: string; computer?: string }) {
+  const [open, setOpen] = useState(false)
+  const links = (Object.keys(EDITORS) as Editor[]).flatMap((id) => openLink(id, path) ? [{ id, href: openLink(id, path)! }] : [])
+  const mine = links.find((x) => x.id === editor.get())
+  if (!links.length) return null
+  return (
+    // A phone has none of these folders.
+    <span className="flex items-center max-sm:hidden">
+      {mine && <a href={mine.href} className="flex min-h-8 items-center gap-2 hover:text-ink"><Code size={16} className="shrink-0" />Open in {EDITORS[mine.id]}</a>}
+      {mine ? <IconButton icon={ChevronDown} label="Open with another program" onClick={() => setOpen(true)} /> : <button type="button" onClick={() => setOpen(true)} className="flex min-h-8 items-center gap-2 hover:text-ink"><Code size={16} className="shrink-0" />Open in…</button>}
+      <Dialog kind="modal" open={open} onClose={() => setOpen(false)} title="Open the folder in">
+        <ul className="-mx-2">{links.map((x) => (
+          <li key={x.id}><a href={x.href} onClick={() => (editor.set(x.id), setOpen(false))} className="flex min-h-11 items-center justify-between rounded-lg px-2 font-medium text-ink hover:bg-ink/5">{EDITORS[x.id]}{x.id === mine?.id && <Check size={16} aria-label="Used last" />}</a></li>
+        ))}</ul>
+        <p className="mt-3 text-[0.92rem] text-ink2">This works on {computer ? `${computer}, the computer with this folder` : 'the computer with this folder'}, when the program is installed there. The next time one click is enough.</p>
+      </Dialog>
+    </span>
   )
 }
 const round = (n: number) => Math.round(n * 100) / 100
