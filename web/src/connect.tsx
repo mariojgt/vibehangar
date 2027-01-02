@@ -14,7 +14,13 @@ const GITHUB = (org: string) => `https://github.com/settings/personal-access-tok
 })}`
 /** Opens the form with these four filled in. They can only read. */
 const CLOUDFLARE = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(['account_settings', 'page', 'workers_scripts', 'zone'].map((key) => ({ key, type: 'read' }))), accountId: '*', zoneId: 'all', name: 'Vibehangar' })}`
-const POLICY = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'ce:GetCostAndUsage', Resource: '*' }] }, null, 2)
+const POLICY = JSON.stringify({
+  Version: '2012-10-17',
+  Statement: [{
+    Effect: 'Allow', Resource: '*',
+    Action: ['ce:GetCostAndUsage', ...['ListApps', 'GetApp', 'ListEnvironments', 'ListAliases', 'ListDeploymentsForApp', 'ListDomainAssociationsForApp', 'ListEnvironmentVariables'].map((x) => `amplifygen3:${x}`), ...['ListApps', 'ListBranches', 'ListJobs', 'ListDomainAssociations'].map((x) => `amplify:${x}`)],
+  }],
+}, null, 2)
 
 const GOOGLE_APIS = `https://console.cloud.google.com/flows/enableapi?${new URLSearchParams({ apiid: 'analyticsdata.googleapis.com,analyticsadmin.googleapis.com,searchconsole.googleapis.com' })}`
 
@@ -66,9 +72,9 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     note: 'This token can only read.', scope: '', scopeHint: '',
   },
   aws: {
-    gives: 'What each AWS service really charged in the last 12 months', link: () => 'https://console.aws.amazon.com/iam/home#/users/create', open: 'Create a user in AWS',
-    steps: ['Create a user without access to the console, with only the policy below.', 'Open the user, choose "Create access key", and paste both parts here.', 'If you never used Cost Explorer, open it once in the billing console. AWS needs about a day to prepare it.'],
-    note: 'AWS charges you $0.01 each time the costs are read. By itself Vibehangar does that once a day at most, and only while it is open.', scope: '', scopeHint: '',
+    gives: 'Your apps on AWS Amplify, the new one and Amplify Hosting, with their releases, addresses and the names of their variables. And what each AWS service really charged in the last 12 months', link: () => 'https://console.aws.amazon.com/iam/home#/users/create', open: 'Create a user in AWS',
+    steps: ['Create a user without access to the console, with only the policy below. It can read and change nothing.', 'Open the user, choose "Create access key", and paste both parts here.', 'If you never used Cost Explorer, open it once in the billing console. AWS needs about a day to prepare it. Without costs, leave out the line ce:GetCostAndUsage.'],
+    note: 'AWS charges you $0.01 each time the costs are read, so Vibehangar does that once a day at most, and only while it is open. Everything else is free. AWS sends the values of variables along with their names. Vibehangar drops them at once.', scope: '', scopeHint: '',
   },
   'google-analytics': {
     gives: 'How many people use each app, from Google Analytics, and how often it is shown and clicked in Google Search, from Search Console', link: () => 'https://console.cloud.google.com/iam-admin/serviceaccounts/create', open: 'Create a service account',
@@ -129,8 +135,9 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
     setError(null)
     try {
       if (program) return await save()
-      const first = await readAccount(provider, secret, { scope: part })
       const d = getVault().data
+      const known = aws && existing && d.live.find((l) => l.connectionId === id)
+      const first = await readAccount(provider, secret, { scope: part, ...(known && { before: { ...known, costsAt: 0 } }) })
       const saved = connectedAs(d, provider, first.account, id)
       const was = existing && !aws ? d.live.find((l) => l.connectionId === id && l.at)?.account : undefined
       if (saved || (was && first.account && was !== first.account)) setOther({ first, saved, was })
@@ -150,8 +157,8 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
         const saved = v.data.connections.find((x) => x.id === at)
         if (!saved && !old) return addConnection(v, newId, { id: at, provider, name, scope: part, secret, first })
         await replaceToken(v, at, secret, part)
-        // AWS bills each look, and the check above was one.
-        if (!aws && !program) await refresh(getVault(), at)
+        // AWS bills each look at the costs, and the check above was one.
+        if (!program) await refresh(getVault(), at, aws ? { first } : {})
       }, old ? 'Token replaced' : program ? `Saved. Your computer reads ${CONNECTOR_NAME[provider]} next.` : `${CONNECTOR_NAME[provider]} connected`)
       if (ok) onClose()
     } catch (e) {

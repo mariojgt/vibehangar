@@ -19,14 +19,19 @@ export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...
  * Our server could pass the questions on, but then it would see the tokens.
  */
 export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly'])
+/** Where AWS has the new Amplify, and where the one from before, which is now called Amplify Hosting. Each place only knows its own apps. */
+const AMPLIFY = ['us-east-1', 'us-east-2', 'us-west-2', 'ap-south-1', 'ap-southeast-2', 'ap-northeast-1', 'eu-west-1', 'eu-west-2', 'eu-north-1'].map((region) => ({ region, service: 'amplifygen3', host: `https://amplifygen3.${region}.api.aws` }))
+const AMPLIFY_HOSTING = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'ca-central-1', 'sa-east-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3', 'ap-east-1', 'me-south-1']
+  .map((region) => ({ region, service: 'amplify', host: `https://amplify.${region}.amazonaws.com` }))
 /** The only hosts the web app may contact besides its own server. */
-export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
+export const CONNECTOR_HOSTS = [...AMPLIFY.map((x) => x.host), ...AMPLIFY_HOSTING.map((x) => x.host),
+  'https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
   'https://oauth2.googleapis.com', 'https://analyticsadmin.googleapis.com', 'https://analyticsdata.googleapis.com', 'https://searchconsole.googleapis.com',
   'https://api.stripe.com',
   // Only this one page. The rest of that host collects what people do on websites.
   'https://www.clarity.ms/export-data/api/v1/project-live-insights']
 
-export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'domains' | 'alerts' | 'money'>
+export type LiveResult = Pick<Live, 'account' | 'plan' | 'notes' | 'projects' | 'events' | 'costs' | 'costsAt' | 'domains' | 'alerts' | 'money'>
 interface Ctx {
   name: string
   fetch: typeof fetch
@@ -91,7 +96,7 @@ export const monthStart = (now: number, back = 0): string => {
 }
 
 /** What a host sets by itself, and what only its own tools use. */
-export const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^(NODE_ENV|FLY_PROCESS_GROUP|PRIMARY_REGION)$/
+export const HOST_OWN = /^(VERCEL|NETLIFY|AMPLIFY|NX|TURBO)(_|$)|^(NODE_ENV|FLY_PROCESS_GROUP|PRIMARY_REGION|_LIVE_UPDATES|_CUSTOM_IMAGE|_BUILD_TIMEOUT|USER_BRANCH|USER_DISABLE_TESTS)$/
 /** Asks for the variables of each project that is an app. Some hosts send the values along. They are dropped here, before anything is kept. */
 async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: (id: string) => Promise<LiveKey[] | undefined>): Promise<void> {
   const list = projects.filter((p) => c.mine?.(p) ?? true).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 40)
@@ -449,27 +454,174 @@ function awsKeys(secret: string): AwsKeys | null {
   }
 }
 
-/** One request, which AWS bills at $0.01: a year of monthly costs by service. */
+/** AWS bills each look at the costs, so they are read once a day. Everything else there is free to ask. */
+const COSTS_EVERY = 24 * 3600000
+const CE_HELP = 'The user needs the permission ce:GetCostAndUsage, and Cost Explorer has to be switched on once in the AWS billing console.'
+
 async function aws(c: Ctx, secret: string): Promise<LiveResult> {
   const keys = awsKeys(secret)
   if (!keys) throw new Refused(0, 'The saved AWS access key is damaged. Save it again.')
   const out = empty(c.scope || 'AWS account')
+  const read = c.before?.costsAt ?? c.before?.at ?? 0
+  let costs: Refused | undefined
+  if (c.now - read < COSTS_EVERY - 60000) {
+    out.costs = c.before!.costs
+    out.costsAt = read
+    out.notes.push(...c.before!.notes.filter((x) => x.startsWith('Costs')))
+  } else {
+    out.costsAt = c.now
+    try {
+      await awsCosts(c, keys, out)
+    } catch (e) {
+      // A user that may only see Amplify is fine too.
+      if (!(e instanceof Refused) || e.status !== 403) throw e
+      costs = e
+      out.costs = c.before?.costs ?? []
+      out.notes.push(`Costs could not be read. ${CE_HELP}`)
+    }
+  }
+  const told = await amplify(c, keys, out)
+  // Only the look at the costs says for sure that a key is dead, and that one may have been skipped.
+  if (told === 'unknown' && out.costsAt !== c.now) throw new Refused(401, 'AWS did not accept this access key. It may have been deleted or switched off.')
+  const seen = told === 'read'
+  if (!seen && costs) throw new Refused(403, `AWS did not allow this. ${CE_HELP}`)
+  if (!seen && out.costs.some((m) => m.items.some((x) => /amplify/i.test(x.name)))) out.notes.push('Your apps on AWS Amplify could not be read. Give the user in AWS the policy that the form for a new AWS account shows.')
+  return out
+}
+
+/** One request, which AWS bills at $0.01: a year of monthly costs by service. */
+async function awsCosts(c: Ctx, keys: AwsKeys, out: LiveResult): Promise<void> {
   const ledger = new Ledger('USD')
   const url = 'https://ce.us-east-1.amazonaws.com/'
   const start = monthStart(c.now, 11)
   const body = JSON.stringify({ TimePeriod: { Start: start, End: day(c.now) }, Granularity: 'MONTHLY', Metrics: ['UnblendedCost'], GroupBy: [{ Type: 'DIMENSION', Key: 'SERVICE' }] })
   const headers = await signAws({ method: 'POST', url, body, headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSInsightsIndexService.GetCostAndUsage' } }, keys, 'us-east-1', 'ce', c.now)
-  let r: { NextPageToken?: string; ResultsByTime: { TimePeriod: { Start: string }; Groups: { Keys: string[]; Metrics: { UnblendedCost: { Amount: string } } }[] }[] }
-  try {
-    r = await json(c, url, { method: 'POST', headers, body })
-  } catch (e) {
-    if (e instanceof Refused && e.status === 403) throw new Refused(403, 'AWS did not allow this. The user needs the permission ce:GetCostAndUsage, and Cost Explorer has to be switched on once in the AWS billing console.')
-    throw e
-  }
+  const r = await json<{ NextPageToken?: string; ResultsByTime: { TimePeriod: { Start: string }; Groups: { Keys: string[]; Metrics: { UnblendedCost: { Amount: string } } }[] }[] }>(c, url, { method: 'POST', headers, body })
   for (const m of r.ResultsByTime) for (const g of m.Groups) ledger.add(m.TimePeriod.Start.slice(0, 7), (g.Keys[0] ?? 'Other').replace(/^(Amazon|AWS) /, ''), Number(g.Metrics.UnblendedCost.Amount))
-  if (r.NextPageToken) out.notes.push('AWS had more services than fit in one answer, so the smallest ones are missing.')
+  if (r.NextPageToken) out.notes.push('Costs: AWS had more services than fit in one answer, so the smallest ones are missing.')
   out.costs = ledger.result(c.before?.costs, start, c.now)
-  return out
+}
+
+/** Amazon writes times as seconds, and sometimes as text. */
+type AwsTime = number | string | null
+const awsTime = (t?: AwsTime): number | undefined => time(typeof t === 'number' ? Math.round(t * 1000) : t)
+interface AhApp { appId: string; name: string; repository?: string; updateTime?: AwsTime; defaultDomain?: string; environmentVariables?: Record<string, unknown> | null; productionBranch?: { branchName?: string } | null }
+interface AhBranch { branchName: string; stage?: string; framework?: string; updateTime?: AwsTime; environmentVariables?: Record<string, unknown> | null; backend?: { stackArn?: string } | null }
+interface AhJob { commitMessage?: string; startTime?: AwsTime; endTime?: AwsTime; status?: string }
+interface AhDomain { domainName: string; domainStatus?: string; subDomains?: { subDomainSetting?: { prefix?: string; branchName?: string } }[] }
+const ahState = (s?: string): RunState => (s === 'SUCCEED' ? 'ok' : s === 'FAILED' ? 'failed' : s?.startsWith('CANCEL') ? 'stopped' : 'running')
+
+interface AmApp { AppName: string; UpdatedAt?: AwsTime; CreatedAt?: AwsTime; SourceConfig?: { GitHubSource?: { RepositoryUrl?: string }; GitLabSource?: { RepositoryUrl?: string } } | null }
+interface AmEnvironment { EnvironmentName: string; Type?: string }
+interface AmDeployment { EnvironmentName: string; Status?: string; CreatedAt?: AwsTime; EndedAt?: AwsTime; DomainName?: string; Description?: string; SourceConfig?: { GitSource?: { GitRef?: string; CommitMessage?: string } } | null }
+const AM_STATE: Record<string, RunState> = { SUCCEEDED: 'ok', FAILED: 'failed', QUEUED: 'running', IN_PROGRESS: 'running' }
+
+/** The apps of both kinds of Amplify, from every region. The values of variables come along, and are dropped right here. Says whether the key may read them, is known but may not, or is not known anywhere. */
+async function amplify(c: Ctx, keys: AwsKeys, out: LiveResult): Promise<'read' | 'known' | 'unknown'> {
+  type Place = (typeof AMPLIFY)[number]
+  const get = async <T>(at: Place, path: string): Promise<T> => json<T>(c, at.host + path, { headers: await signAws({ method: 'GET', url: at.host + path, headers: {}, body: '' }, keys, at.region, at.service, c.now) })
+  const all = async <T>(at: Place, path: string, key: string, size = 50): Promise<T[]> => {
+    const list: T[] = []
+    let after = ''
+    for (let i = 0; i < 10; i++) {
+      const r = await get<Record<string, unknown>>(at, `${path}?maxResults=${size}${after && `&nextToken=${encodeURIComponent(after)}`}`)
+      list.push(...((r[key] as T[] | undefined) ?? []))
+      after = String(r.nextToken ?? r.NextToken ?? '')
+      if (!after) break
+    }
+    return list
+  }
+  let told: 'read' | 'known' | 'unknown' = 'unknown'
+  const found: { at: Place; app: AhApp | AmApp; updated: number }[] = []
+  await sixAtATime([...AMPLIFY, ...AMPLIFY_HOSTING], async (at) => {
+    try {
+      const apps = at.service === 'amplify' ? await all<AhApp>(at, '/apps', 'apps', 100) : await all<AmApp>(at, '/apps', 'Apps')
+      told = 'read'
+      for (const app of apps) found.push({ at, app, updated: awsTime('appId' in app ? app.updateTime : (app.UpdatedAt ?? app.CreatedAt)) ?? 0 })
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      // Not allowed, or a region that this account has not switched on.
+      if (e.status === 401) return
+      if (told === 'unknown') told = 'known'
+      if ([400, 403, 404].includes(e.status)) return
+      // Out of reach for a moment. What is there did not go away.
+      const own = `${at.service}/${at.region}/`
+      const was = c.before?.projects.filter((p) => p.id.startsWith(own)) ?? []
+      out.projects.push(...was)
+      out.events.push(...(c.before?.events.filter((x) => x.projectId?.startsWith(own)) ?? []))
+      if (was.length) out.notes.push(`AWS Amplify in ${at.region} did not answer, so its apps are shown as they were.`)
+    }
+  })
+
+  const names = new Map<string, LiveKey[]>()
+  const mine: LiveProject[] = []
+  await sixAtATime(found.sort((a, b) => b.updated - a.updated), async ({ at, app, updated }) => {
+    const console = `https://${at.region}.console.aws.amazon.com/amplify/`
+    const late = mine.length >= 40
+    const ask = <T>(fn: () => Promise<T>): Promise<T | undefined> => (late ? Promise.resolve(undefined) : optional(out, 'Some details of your apps on AWS Amplify could not be read.', fn))
+    if ('appId' in app) {
+      const id = `${at.service}/${at.region}/${app.appId}`
+      const p: LiveProject = { id, name: app.name, description: 'AWS Amplify Hosting', adminUrl: `${console}apps/${encodeURIComponent(app.appId)}/overview`, repo: app.repository && repoUrl(app.repository), updatedAt: updated || undefined }
+      mine.push(p)
+      const path = `/apps/${encodeURIComponent(app.appId)}`
+      const branches = (await ask(() => all<AhBranch>(at, `${path}/branches`, 'branches'))) ?? []
+      const live = branches.find((b) => b.branchName === app.productionBranch?.branchName) ?? branches.find((b) => b.stage === 'PRODUCTION') ?? (branches.length === 1 ? branches[0] : undefined)
+      const own = ((await ask(() => all<AhDomain>(at, `${path}/domains`, 'domainAssociations'))) ?? []).filter((x) => x.domainStatus === 'AVAILABLE')
+        .flatMap((x) => (x.subDomains ?? []).filter((s) => !live || s.subDomainSetting?.branchName === live.branchName).map((s) => [s.subDomainSetting?.prefix, x.domainName].filter(Boolean).join('.')))
+      const main = live?.branchName ?? app.productionBranch?.branchName
+      const url = own.toSorted((a, b) => a.length - b.length)[0] ?? (main && app.defaultDomain ? `${main.replaceAll('/', '-')}.${app.defaultDomain}` : undefined)
+      Object.assign(p, { url: url && `https://${url}`, domains: own.length ? own : undefined, stack: live?.framework || undefined })
+      const others = branches.filter((b) => b !== live).sort((a, b) => (awsTime(b.updateTime) ?? 0) - (awsTime(a.updateTime) ?? 0)).slice(0, 2)
+      for (const b of live ? [live, ...others] : others) {
+        const jobs = (await ask(() => get<{ jobSummaries?: AhJob[] }>(at, `${path}/branches/${encodeURIComponent(b.branchName)}/jobs?maxResults=${b === live ? 8 : 3}`)))?.jobSummaries ?? []
+        const runs = jobs.map((j): LiveRun => ({ state: ahState(j.status), at: awsTime(j.endTime) ?? awsTime(j.startTime) ?? c.now, title: cut(j.commitMessage), branch: b.branchName, url: p.adminUrl }))
+        if (b === live) p.deploy = runs[0]
+        for (const r of runs) out.events.push({ ...r, type: 'deploy', projectId: id, title: r.title ?? app.name, preview: b !== live || undefined })
+      }
+      // With a backend from Amplify Gen 2 the secrets are somewhere else, and half a list would call keys missing that are there.
+      if (live && !branches.some((b) => b.backend?.stackArn)) names.set(id, [
+        ...Object.keys(app.environmentVariables ?? {}).map((name): LiveKey => ({ name, at: ['production', 'preview'] })),
+        ...branches.flatMap((b) => Object.keys(b.environmentVariables ?? {}).map((name): LiveKey => ({ name, at: [b === live ? 'production' : 'preview'] }))),
+      ])
+      return
+    }
+    const id = `${at.service}/${at.region}/${app.AppName}`
+    const from = app.SourceConfig?.GitHubSource?.RepositoryUrl ?? app.SourceConfig?.GitLabSource?.RepositoryUrl
+    const p: LiveProject = { id, name: app.AppName, description: 'AWS Amplify', adminUrl: console, repo: from && repoUrl(from), updatedAt: updated || undefined }
+    mine.push(p)
+    const path = `/apps/${encodeURIComponent(app.AppName)}`
+    const envs = (await ask(() => all<AmEnvironment>(at, `${path}/environments`, 'Environments'))) ?? []
+    const live = envs.find((e) => e.Type === 'PRODUCTION')
+    const [runs, domains, aliases, more] = await Promise.all([
+      ask(() => get<{ Deployments?: AmDeployment[] }>(at, `${path}/deployments?maxResults=12`)),
+      ask(() => all<{ DomainName: string; DomainStatus?: string; Routing?: { alias?: unknown } }>(at, `${path}/domains`, 'DomainAssociations')),
+      live && ask(() => all<{ Url?: string }>(at, `${path}/environments/${encodeURIComponent(live.EnvironmentName)}/aliases`, 'Aliases')),
+      ask(() => get<{ Backend?: { DatabaseUsage?: { MonthlyBackendCapacityUnitHours?: number } | null } | null }>(at, path)),
+    ])
+    const own = (domains ?? []).filter((x) => x.DomainStatus === 'ACTIVE' && x.Routing?.alias).map((x) => x.DomainName)
+    const list = (runs?.Deployments ?? []).map((x) => ({ x, at: awsTime(x.EndedAt) ?? awsTime(x.CreatedAt) ?? c.now })).sort((a, b) => b.at - a.at)
+    const newest = list.find(({ x }) => x.EnvironmentName === live?.EnvironmentName)
+    const url = [...own, ...(aliases ?? []).flatMap((x) => (x.Url ? [x.Url.replace(/^https?:\/\//, '').replace(/\/$/, '')] : []))].toSorted((a, b) => Number(own.includes(b)) - Number(own.includes(a)) || a.length - b.length)[0] ?? newest?.x.DomainName
+    const hours = more?.Backend?.DatabaseUsage?.MonthlyBackendCapacityUnitHours
+    Object.assign(p, {
+      url: url && `https://${url}`, domains: own.length ? own : undefined,
+      description: more?.Backend ? `AWS Amplify with a database${hours === undefined ? '' : `, which used ${Math.round(hours * 10) / 10} hours this month`}` : p.description,
+    })
+    for (const { x, at: when } of list) {
+      const run: LiveRun = { state: AM_STATE[x.Status ?? ''] ?? 'stopped', at: when, title: cut(x.SourceConfig?.GitSource?.CommitMessage) ?? cut(x.Description), branch: x.SourceConfig?.GitSource?.GitRef, url: console }
+      if (x === newest?.x) p.deploy = run
+      out.events.push({ ...run, type: 'deploy', projectId: id, title: run.title ?? app.AppName, preview: x.EnvironmentName !== live?.EnvironmentName || undefined })
+    }
+    if (live && !late) {
+      const lists = await ask(() => Promise.all([live, ...envs.filter((e) => e.Type === 'PREVIEW').slice(0, 1)].map(async (e) =>
+        (await all<{ Key: string; Type?: string }>(at, `${path}/environments/${encodeURIComponent(e.EnvironmentName)}/environment-variables`, 'EnvironmentVariables')).map((k): LiveKey => ({ name: k.Key, at: [e === live ? 'production' : 'preview'], hidden: k.Type === 'SENSITIVE' || undefined })))))
+      if (lists) names.set(id, lists.flat())
+    }
+  })
+  if (found.length > 40) out.notes.push('You have many apps on AWS Amplify. Releases and variables are read for the 40 that changed last.')
+  out.projects.push(...mine)
+  await readKeys(c, out, mine, (id) => Promise.resolve(names.get(id)))
+  return told
 }
 
 // ------------------------------------------------------------------ Cloudflare

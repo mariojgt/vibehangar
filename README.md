@@ -136,14 +136,14 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | Google Analytics | People, visits and pages in 28 days, and clicks and places in Google Search from Search Console | | Key file of a service account that may only look |
 | Microsoft Clarity | Visits in the last 3 days, and how many had script errors or angry clicks | | One token for each project, read only |
 | Stripe | What each app earns: subscriptions, payments, refunds, fees, payouts, disputes to answer, webhooks that were turned off | What Stripe keeps | A key that may only read. Keys that can move money are refused |
-| AWS | | Each service, last 12 months | One permission: `ce:GetCostAndUsage` |
+| AWS | Apps on the new AWS Amplify and on Amplify Hosting, in every region: releases, addresses, names of variables, hours of the database | Each service, last 12 months | A user that may only read. The form shows its policy |
 | Sentry | Open errors, how often and for how many people | | Read only |
 
 \* These do not answer web pages, so the Vibehangar program on your computer asks them. That happens by itself when an AI tool uses it, at most every 6 hours, or when you run `node ~/.vibehangar/cli.mjs sync`. Set the program up under **Connect AI** first.
 
 You can connect several accounts of the same service, such as your own GitHub and the one of a client. Give each a name, and every project says which account it is in. If you paste a token of an account that is connected already, it asks before doing anything. Below that, **Your other logins** lists the accounts that are only written down, by service, with the apps in each. That helps when you have three free accounts at one place.
 
-Projects are matched to your apps by repository, the id of a script in the code such as `G-…`, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. AWS is asked once a day, because Amazon charges $0.01 for each look at your costs.
+Projects are matched to your apps by repository, the id of a script in the code such as `G-…`, address or name, and new ones become apps with one click. Data is read again every 6 hours while the web app is open, or with `cli.mjs sync`. The costs of AWS are read once a day, because Amazon charges $0.01 for each look.
 
 ## Connect your AI tools
 

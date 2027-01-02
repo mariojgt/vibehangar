@@ -42,11 +42,13 @@ export const obj = (v: unknown): Record<string, unknown> => {
 }
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
+// A form may only go to a program on this computer, which is how `login` gets its token.
+// Trusted types: the browser refuses to turn any text into code or markup, and nothing in the app may ask for an exception.
+const policy = (hosts: string[]) =>
+  `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; require-trusted-types-for 'script'; trusted-types 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src ${["'self'", ...hosts].join(' ')}; manifest-src 'self'; base-uri 'none'; form-action http://127.0.0.1:*; frame-ancestors 'none'`
+
 export const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy':
-    // A form may only go to a program on this computer, which is how `login` gets its token.
-    // Trusted types: the browser refuses to turn any text into code or markup, and nothing in the app may ask for an exception.
-    `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; require-trusted-types-for 'script'; trusted-types 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${[...CONNECTOR_HOSTS, ...REGISTRY_HOSTS].join(' ')}; manifest-src 'self'; base-uri 'none'; form-action http://127.0.0.1:*; frame-ancestors 'none'`,
+  'Content-Security-Policy': policy([...CONNECTOR_HOSTS, ...REGISTRY_HOSTS]),
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
@@ -54,6 +56,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
 }
+
+/** For files that are no page, such as a script or a picture. Only a page asks the services, so these name none, and that keeps them short enough for Cloudflare. */
+export const FILE_HEADERS: Record<string, string> = { ...SECURITY_HEADERS, 'Content-Security-Policy': policy([]) }
 
 /** Makes browsers refuse to open this address without encryption for a year, whatever a link or a stranger's Wi-Fi says. */
 export const HSTS = { 'Strict-Transport-Security': 'max-age=31536000' }

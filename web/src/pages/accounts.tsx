@@ -70,7 +70,7 @@ function AccountCard({ c, d, onToken }: { c: Rec<Connection>; d: Data; onToken: 
           <div><p className="mb-2 text-[0.92rem] text-ink2">{CONNECTOR_NAME[c.provider]} does not answer web pages, so your computer asks it. That happens by itself when an AI tool uses Vibehangar, or right now with this command, which also gets the newest program. <a href="#/connect" className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">Set up the program</a> first if you have not yet.</p><CodeBlock wrap code={`${getProgram()} && ${CLI} sync ${c.provider} --now`} /></div>
         )}
         {l?.notes.map((n) => <p key={n} className="text-[0.92rem] text-ink2">{n}</p>)}
-        {c.provider === 'aws' && <p className="text-[0.92rem] text-ink2">AWS charges $0.01 each time you refresh.</p>}
+        {c.provider === 'aws' && <p className="text-[0.92rem] text-ink2">AWS charges $0.01 for each look at the costs, so they are read once a day.</p>}
         {apps.length > 0 && <AppsHere apps={apps} />}
         {service && <p className="text-[0.92rem] text-ink2">Paid through <button type="button" onClick={() => edit(service.id)} className="font-medium text-ink underline decoration-ink/25 underline-offset-3 hover:decoration-accent">{service.name}</button></p>}
       </div>

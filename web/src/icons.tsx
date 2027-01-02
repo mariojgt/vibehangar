@@ -113,7 +113,7 @@ const FRAMEWORK: Record<string, { path: string; hex: string }> = {
 
 /** Well-known colors of services whose logo is not in the icon set. */
 const COLORS: Record<string, string> = {
-  aws: '#ff9900', openai: '#0d0d0d', azure: '#0078d4', slack: '#4a154b', linkedin: '#0a66c2', twilio: '#f22f46', sendgrid: '#1a82e2', heroku: '#430098', postmark: '#ffde00', xai: '#111111',
+  aws: '#ff9900', 'aws-amplify': '#c7254e', openai: '#0d0d0d', azure: '#0078d4', slack: '#4a154b', linkedin: '#0a66c2', twilio: '#f22f46', sendgrid: '#1a82e2', heroku: '#430098', postmark: '#ffde00', xai: '#111111',
   groq: '#f55036', amplitude: '#1e61f0', segment: '#52bd95', launchdarkly: '#405bff', onesignal: '#e54b4d', plaid: '#111111', weaviate: '#61bd73', cohere: '#39594d',
   lovable: '#ff5c7a', bolt: '#1488fc', base44: '#ff631f', rork: '#111111', emergent: '#0f766e', bubble: '#0c0c0d', softr: '#5d5fef', canva: '#00a3b4',
   runware: '#6d28d9', deepinfra: '#1e4fd8', novita: '#0b9d58', siliconflow: '#7c3aed', 'black-forest-labs': '#14532d', luma: '#1f2937', ideogram: '#b45309',

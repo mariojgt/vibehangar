@@ -391,6 +391,8 @@ export interface Live {
   projects: LiveProject[]
   events: LiveEvent[]
   costs: LiveCost[]
+  /** When the costs were last asked for, where each look costs money. */
+  costsAt?: number
   domains: { name: string; expiresOn?: string; autoRenew?: boolean; registrar?: string }[]
   alerts: LiveAlert[]
   money?: LiveMoney
