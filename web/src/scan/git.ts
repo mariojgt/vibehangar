@@ -8,6 +8,9 @@ import { bytesOf, dirname, exists, join, textOf } from './disk.ts'
 
 // ---- which files are in the repository
 
+/** No system has longer paths. With a limit, no made-up index can fill the memory. */
+const LONGEST = 4096
+
 /** The names in git's index. Nothing when it is written in a way this does not know. */
 export function indexPaths(b: Uint8Array<ArrayBuffer>): Set<string> | undefined {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
@@ -35,7 +38,7 @@ export function indexPaths(b: Uint8Array<ArrayBuffer>): Set<string> | undefined 
       keep = before.length - drop
     }
     const end = b.indexOf(0, at)
-    if (end < 0 || keep < 0) return undefined
+    if (end < 0 || keep < 0 || keep + end - at > LONGEST) return undefined
     const name = new Uint8Array(keep + end - at)
     name.set(before.subarray(0, keep))
     name.set(b.subarray(at, end), keep)
@@ -58,7 +61,11 @@ interface Rule {
 export function ignoreRules(text: string): Rule[] {
   const out: Rule[] = []
   for (let line of text.split(/\r?\n/)) {
-    line = line.replace(/(?<!\\) +$/, '')
+    if (line.length > LONGEST) continue
+    // Spaces at the end do not count, unless there is a \ before the last one.
+    let end = line.length
+    while (line[end - 1] === ' ' && line[end - 2] !== '\\') end--
+    line = line.slice(0, end)
     if (!line || line.startsWith('#')) continue
     const not = line.startsWith('!')
     if (not) line = line.slice(1)
