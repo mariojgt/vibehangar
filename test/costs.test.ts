@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { appCents, balance, billed, chargedMonth, costs, groupCosts, share, waste, type CostsBy } from '../shared/costs.ts'
 import { toData, type Rec } from '../shared/model.ts'
-import { costReport, forgotten, yearAhead } from '../shared/report.ts'
+import { portfolioGraph } from '../shared/graph.ts'
+import { costReport, forgotten, money, yearAhead } from '../shared/report.ts'
 
 const rec = (o: object) => ({ rev: 1, updatedAt: 0, hasSecret: false, ...o }) as unknown as Rec
 const service = (id: string, o: object) => rec({ id, kind: 'service', name: id, provider: id, category: 'other', appIds: [], ...o })
@@ -45,6 +46,7 @@ test('every way to put the costs together adds up to the same total', () => {
     for (const g of groupCosts(d, c, 'app')) if (g.key) assert.equal(appCents(d, g.key, per), g.cents)
     assert.deepEqual([c.once.map((x) => x.name), c.unknown.map((x) => x.name)], [['once'], ['pounds']])
   }
+  for (const n of portfolioGraph(d).nodes) if (n.type === 'app') assert.deepEqual(n.badges, appCents(d, n.id) ? [`${money(appCents(d, n.id) / 100, 'USD')}/mo`] : [], 'the map says the same')
   assert.deepEqual(groupCosts(d, costs(d), 'login').map((g) => g.name.toLowerCase()), ['me@home.dev', ''], 'one login, however it is written, and the rest at the end')
   assert.equal(costs(d).rows.find((x) => x.id === 'd1')!.cost.amount, 14)
   assert.equal(costs(d, 'year').rows.find((x) => x.id === 'd1')!.cents, 1400, 'a yearly price is exact when looking at a year')

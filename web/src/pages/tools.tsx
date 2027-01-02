@@ -6,8 +6,8 @@ import { since } from '../../../shared/report.ts'
 import { plural } from '../../../shared/text.ts'
 import { placeName, TOOL, toolList, type Place, type Tool, type ToolKind, writtenOut } from '../../../shared/tools.ts'
 import { AiIcon, AppIcon, ProviderIcon } from '../icons.tsx'
-import { act, useData } from '../store.ts'
-import { Card, CodeBlock, ConfirmButton, cx, Empty, Input, Page, Segmented } from '../ui.tsx'
+import { act, go, useData } from '../store.ts'
+import { Button, Card, CodeBlock, ConfirmButton, cx, Empty, Input, Page, Segmented } from '../ui.tsx'
 
 const ICON = { skill: WandSparkles, agent: Bot, command: SquareTerminal, server: FileText }
 const SCAN = 'node ~/.vibehangar/cli.mjs computer --save'
@@ -67,7 +67,7 @@ export function ToolsPage() {
           <ShieldAlert size={22} className="mt-0.5 shrink-0 text-danger" />
           <div className="min-w-0">
             <p className="font-medium">{open.length === 1 ? 'A key is written out in a settings file' : `${open.length} keys are written out in settings files`}</p>
-            <ul className="my-1.5 space-y-0.5">{open.slice(0, 12).map((x, i) => <li key={i} className="[overflow-wrap:anywhere]"><code className="font-mono text-[0.9em]">{x.what}</code> in <code className="font-mono text-[0.9em]">{x.file}</code>, {x.app ? x.app.name : x.computer!.name}</li>)}</ul>
+            <ul className="my-1.5 space-y-0.5">{open.slice(0, 12).map((x) => <li key={`${x.what} ${x.file} ${(x.app ?? x.computer)!.name}`} className="[overflow-wrap:anywhere]"><code className="font-mono text-[0.9em]">{x.what}</code> in <code className="font-mono text-[0.9em]">{x.file}</code>, {x.app ? x.app.name : x.computer!.name}</li>)}</ul>
             {open.length > 12 && <p>And {open.length - 12} more.</p>}
             <p className="text-ink2">Every program on that computer can read them, and a file in a project may have been committed. Save the key here, make a new one where you can, and let the settings read it from a variable.</p>
           </div>
@@ -88,7 +88,7 @@ export function ToolsPage() {
             ))}</ul> : <Empty title="Nothing matches">Try another word, or show all kinds.</Empty>}
           </Card>
         </>
-      ) : <Card><Empty title="No AI tools found yet">Scan a computer, or a project that has AI settings, and they show up here.</Empty></Card>}
+      ) : <Card><Empty bay title="No AI tools found yet" action={<Button look="primary" onClick={() => go('connect/cli')}>Get the command</Button>}>Scan a computer, or a project that has AI settings, and they show up here.</Empty></Card>}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         {d.computers.map((c) => <ComputerCard key={c.id} c={c} />)}
         <Card title={d.computers.length ? 'Add or refresh a computer' : 'Scan a computer'}>{scan}</Card>

@@ -116,7 +116,7 @@ export function Toggle({ checked, onChange, label, labelHidden }: { checked: boo
   )
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number; icon?: ReactNode }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number; icon?: ReactNode; /** The icon says it, and the name is there for the pointer and to be read out. */ short?: boolean }[]; onChange: (v: T) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-ink/6 p-0.5">
       {options.map((o) => (
@@ -124,10 +124,11 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
+          title={o.short ? o.label : undefined}
           onClick={() => onChange(o.value)}
           className={cx('h-8 rounded-lg px-3 text-[0.9rem] font-medium whitespace-nowrap transition-[background-color,color,box-shadow]', value === o.value ? 'bg-surface text-ink shadow-card' : 'text-ink2 hover:text-ink')}
         >
-          {o.icon && <span className="mr-1.5 inline-flex align-[-0.15em]">{o.icon}</span>}{o.label}
+          {o.icon && <span className={cx('inline-flex align-[-0.15em]', o.short ? 'mr-0.5' : 'mr-1.5')}>{o.icon}</span>}{o.short ? <span className="sr-only">{o.label}</span> : o.label}
           {o.count !== undefined && <>{' '}<span className="ml-0.5 font-normal text-ink2 tabular-nums">{o.count}</span></>}
         </button>
       ))}
@@ -185,13 +186,14 @@ export function Dialog({ kind, open, onClose, stay, typed, title, children, foot
       onClick={(e) => pressedBackdrop.current && e.target === ref.current && leave()}
     >
       {open && (
-        <div className={cx('flex flex-col', kind === 'sheet' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
-          <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
+        <div className={cx('flex flex-col', kind === 'sheet' || className === 'palette' ? 'h-full' : 'max-h-[calc(100dvh-24px)]')}>
+          {/* The search has its field where others have a title. */}
+          {className !== 'palette' && <header className="flex items-center justify-between gap-3 py-3.5 pr-3.5 pl-5">
             <h2 className="font-display text-[1.3rem] font-semibold tracking-[-0.01em]">{title}</h2>
             {!stay && <IconButton icon={X} label="Close" onClick={leave} />}
-          </header>
+          </header>}
           {/* The padding keeps a field that Tab goes to out from under the bar with the buttons. */}
-          <div className="dialog-body min-h-0 flex-1 scroll-pt-3 overflow-y-auto px-5 pt-1 pb-5 has-[.sticky]:scroll-pb-22">{children}</div>
+          <div className={cx('dialog-body min-h-0 flex-1', className === 'palette' ? 'flex flex-col' : 'scroll-pt-3 overflow-y-auto px-5 pt-1 pb-5 has-[.sticky]:scroll-pb-22')}>{children}</div>
           {footer && <footer className="flex items-center gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}
         </div>
       )}
@@ -293,9 +295,9 @@ export function CodeBlock({ code, label, wrap }: { code: string; label?: string;
   )
 }
 
-export function Card({ title, action, children, className, flush }: { title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
+export function Card({ id, title, action, children, className, flush }: { id?: string; title?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cx('min-w-0 rounded-2xl bg-surface shadow-card', className)}>
+    <section id={id} className={cx('min-w-0 rounded-2xl bg-surface shadow-card', className)}>
       {title && (
         <header className="flex min-h-13 items-center justify-between gap-3 pt-2 pr-3 pl-5">
           <h2 className="font-display text-[1.15rem] font-semibold tracking-[-0.005em]">{title}</h2>
@@ -306,9 +308,11 @@ export function Card({ title, action, children, className, flush }: { title?: st
     </section>
   )
 }
-export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+/** `bay` is for a whole page with nothing on it yet: a free place in the hangar. */
+export function Empty({ title, children, action, bay }: { title: string; children?: ReactNode; action?: ReactNode; bay?: boolean }) {
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
+      {bay && <svg aria-hidden width="112" height="76" viewBox="0 0 112 76" fill="none" strokeLinecap="round" className="mb-4"><path d="M20 66V44a36 36 0 0 1 72 0v22" className="stroke-ink/12" strokeWidth="9" /><path d="M38 66V44a18 18 0 0 1 36 0v22" className="stroke-ink/12" strokeWidth="9" /><path d="M4 73h104" className="stroke-accent" strokeWidth="4" strokeDasharray="12 9" /></svg>}
       <p className="font-display text-[1.25rem] font-semibold">{title}</p>
       {children && <p className="mt-1 max-w-[46ch] text-ink2">{children}</p>}
       {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}

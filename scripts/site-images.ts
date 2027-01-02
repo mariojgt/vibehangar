@@ -1,4 +1,4 @@
-/** Draws the pictures of the public site: the ones for shared links, and those of the app with its demo data. Run `npm run build` and then `node scripts/site-images.ts`. */
+/** Draws the pictures of the public site, the ones for shared links, and those of the README, all with the demo data. Run `npm run build` and then `node scripts/site-images.ts`. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -25,17 +25,32 @@ await browser.close()
 const ui = await startUi()
 try {
   const { url } = await demo(ui)
-  const p = await ui.page({ colorScheme: 'dark' })
-  await unlock(p, url)
-  const cdp = await p.context().newCDPSession(p)
-  for (const [name, height] of [['dashboard', 1000], ['keys', 900], ['needs', 900], ['connect', 900], ['tools', 900]] as const) {
-    await p.setViewportSize({ width: 1440, height })
-    await open(p, `/${name === 'dashboard' ? '' : name}`)
-    await p.evaluate(() => document.fonts.ready)
-    await p.waitForTimeout(400)
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: 82 })
-    writeFileSync(join(root, `site/site/${name}.webp`), Buffer.from(data, 'base64'))
+  const shots = async (scheme: 'light' | 'dark', scale: number, size: { width: number; height: number }, list: [file: string, path: string, height?: number][]) => {
+    const p = await ui.page({ colorScheme: scheme, deviceScaleFactor: scale, viewport: size })
+    await unlock(p, url)
+    const cdp = await p.context().newCDPSession(p)
+    for (const [file, path, height] of list) {
+      await p.setViewportSize({ ...size, height: height ?? size.height })
+      await open(p, path)
+      if (file === 'docs/costs.png') {
+        const list = p.getByRole('region', { name: 'What you pay for' })
+        // The first service is shared by most apps, so it shows best what a line is made of.
+        await list.getByRole('button', { expanded: false }).first().press('Enter')
+        await list.evaluate((el) => ((document.activeElement as HTMLElement).blur(), el.style.scrollMarginTop = '20px', el.scrollIntoView()))
+      }
+      await p.evaluate(() => document.fonts.ready)
+      await p.waitForTimeout(400)
+      const { data } = await cdp.send('Page.captureScreenshot', file.endsWith('.webp') ? { format: 'webp', quality: 82 } : { format: 'png' })
+      writeFileSync(join(root, file), Buffer.from(data, 'base64'))
+    }
+    await p.context().close()
   }
+  await shots('dark', 1, { width: 1440, height: 900 }, [['site/site/keys.webp', '/keys'], ['site/site/needs.webp', '/needs'], ['site/site/costs.webp', '/costs', 1000], ['site/site/connect.webp', '/connect'], ['site/site/tools.webp', '/tools']])
+  await shots('dark', 1.5, { width: 1360, height: 820 }, [['docs/dashboard.png', '/'], ['docs/connect.png', '/connect']])
+  await shots('light', 1.5, { width: 1360, height: 820 }, [
+    ['docs/app.png', '/apps/tidewatch'], ['docs/map.png', '/apps/tidewatch/map'], ['docs/variables.png', '/apps/tidewatch/variables'], ['docs/needs-app.png', '/apps/panela/needs'],
+    ...['needs', 'keys', 'releases', 'security', 'activity', 'costs'].map((x): [string, string] => [`docs/${x}.png`, `/${x}`]), ['docs/portfolio.png', '/map'],
+  ])
 } finally {
   await ui.stop()
 }

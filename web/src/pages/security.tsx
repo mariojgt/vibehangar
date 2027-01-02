@@ -24,10 +24,10 @@ const LEVEL: Record<AlertLevel, { name: string; look: string; number: string; Ic
 
 export function AlertRows({ list, compact }: { list: Alert[]; compact?: boolean }) {
   return (
-    <ul>{list.map((a, i) => {
+    <ul>{list.map((a) => {
       const { name, look, Icon } = LEVEL[a.level]
       return (
-        <li key={i} className="border-b border-line last:border-0">
+        <li key={`${a.row.key} ${a.url} ${a.package}`} className="border-b border-line last:border-0">
           <a href={safeUrl(a.url)} target="_blank" rel="noreferrer noopener" className={cx('group flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 transition-colors hover:bg-ink/4 md:grid', compact ? 'md:grid-cols-[6.2rem_minmax(0,1fr)]' : 'md:grid-cols-[6.2rem_minmax(0,5fr)_minmax(0,2fr)_minmax(0,2fr)_1rem]')}>
             <span className={cx('inline-flex h-7 w-fit items-center gap-1.5 rounded-lg px-2.5 text-[0.88rem] font-semibold', look)}><Icon size={15} aria-hidden />{name}</span>
             <span className="min-w-0 max-md:w-full"><span className="block truncate font-semibold">{a.package}</span><span className="line-clamp-2 text-[0.92rem] text-ink2">{a.title}</span></span>

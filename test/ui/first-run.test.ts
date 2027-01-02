@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createVault } from '../../shared/auth.ts'
 import { TERMS_VERSION } from '../../shared/legal.ts'
-import { open, startUi } from './browser.ts'
+import { open, startUi, unlock } from './browser.ts'
 
 test('first run, forgotten password, and moving to another server with a backup', async () => {
   const ui = await startUi()
@@ -117,6 +117,35 @@ test('an empty vault shows the way that works on this device first', async () =>
       await p.getByRole('heading', { name: 'Connect your first account' }).waitFor()
       await p.context().close()
     }
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    await ui.stop()
+  }
+})
+
+test('with one empty app nothing is said to be all right yet, and every page has a next step', async () => {
+  const ui = await startUi()
+  try {
+    const s = await ui.server()
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery', TERMS_VERSION)
+    await vault.create({ kind: 'app', name: 'First app', slug: 'first-app', status: 'building' })
+    const p = await ui.page()
+    await unlock(p, s.url, 'correct horse battery')
+    await p.getByRole('heading', { name: 'Nothing to check yet' }).waitFor()
+    for (const path of ['/costs', '/services', '/domains', '/tools', '/apps/first-app']) {
+      await open(p, path)
+      assert.ok((await p.getByRole('main').locator('button, a').count()) > 0, path)
+    }
+    await p.getByRole('heading', { name: 'Where everything is' }).waitFor()
+    // Filters are in the way of one app, but not when it is the archived one.
+    await open(p, '/apps')
+    assert.equal(await p.getByRole('group', { name: 'Status' }).isVisible(), false)
+    await vault.patch(vault.data.apps[0]!.id, { status: 'archived' })
+    await p.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Archived 1' }).click()
+    await p.getByRole('link', { name: /First app/ }).last().waitFor()
+    await open(p, '/apps/first-app')
+    await p.getByRole('button', { name: 'Add environment' }).click()
+    await p.getByRole('dialog').waitFor()
     assert.deepEqual(ui.problems, [])
   } finally {
     await ui.stop()

@@ -143,49 +143,108 @@ export function typos(a: string, b: string, max: number): number {
   return row[b.length]!
 }
 
-const parts = (s: string) => s.toLowerCase().split(/[^a-z0-9\u00c0-\uffff]+/).filter(Boolean)
+const ACCENT = /[\u0300-\u036f]/g
+/** Lower case and without accents, with every letter still in its place. */
+const fold = (s: string): string => (/^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : Array.from(s, (c) => c.normalize('NFD').replace(ACCENT, '').toLowerCase().padEnd(c.length, ' ').slice(0, c.length)).join(''))
+const squeeze = (s: string) => s.replace(/[^a-z0-9\u00c0-\uffff]+/g, '')
+const parts = (s: string) => s.split(/[^a-z0-9\u00c0-\uffff]+/).filter((w) => w.length > 2)
+/** What people say instead. */
+const SAME: Record<string, string> = { db: 'database', pw: 'key', pass: 'key', password: 'key', passwords: 'key', token: 'key', tokens: 'key', secret: 'key', credential: 'key', credentials: 'key', creds: 'key', email: 'mail', website: 'web', hosting: 'host', repos: 'repo', github: 'git' }
+/** Words that only name a kind of thing. Alone they are a question, next to others they decide nothing. */
+const KINDS = new Set('key keys variable variables secret secrets token tokens password passwords credential credentials creds api service services login logins account accounts file files domain domains task tasks tool tools env .env code repo repos server production prod staging local'.split(' '))
+
+interface Known { title: string; flat: string; more: string; titles: string[]; words: string[] }
+const known = new WeakMap<Found, Known>()
+const know = (f: Found): Known => {
+  let k = known.get(f)
+  if (!k) {
+    const title = fold(f.title)
+    const more = fold(f.more)
+    known.set(f, (k = { title, flat: squeeze(title), more, titles: parts(title), words: [...new Set(parts(more))] }))
+  }
+  return k
+}
 /** 0 when the word is not there, otherwise higher the better it fits. */
-function fit(word: string, title: string, more: string): number {
-  const at = title.indexOf(word)
-  if (at !== -1) return title === word ? 12 : at === 0 ? 9 : /[a-z0-9]/.test(title[at - 1]!) ? 5 : 8
+function fit(word: string, k: Known): number {
+  const at = k.title.indexOf(word)
+  if (at !== -1) return k.title === word ? 12 : at === 0 ? 9 : /[a-z0-9]/.test(k.title[at - 1]!) ? 5 : 8
   // "keys" finds a key, and "logins" a login.
   const one = word.length > 3 && word.endsWith('s') ? word.slice(0, -1) : word
-  return more.includes(word) || more.includes(one) || title.includes(one) ? 3 : 0
+  if (k.more.includes(word) || k.more.includes(one) || k.title.includes(one)) return 3
+  // "invoicefox" is Invoice Fox, and "stripe-secret" is STRIPE_SECRET_KEY.
+  const flat = squeeze(word)
+  if (flat.length > 3 && k.flat.includes(flat)) return 6
+  return SAME[word] && (k.title.includes(SAME[word]) || k.more.includes(SAME[word])) ? 2 : 0
 }
-function almost(word: string, title: string, more: string): number {
+function almost(word: string, k: Known): number {
   if (word.length < 4) return 0
   const max = word.length < 7 ? 1 : 2
-  const near = (s: string) => parts(s).some((p) => p.length > 2 && (typos(word, p, max) <= max || (p.length > word.length && typos(word, p.slice(0, word.length), 1) <= 1)))
-  return near(title) ? 4 : near(more) ? 1 : 0
+  const near = (list: string[]) => list.some((p) => typos(word, p, max) <= max || (p.length > word.length && typos(word, p.slice(0, word.length), 1) <= 1))
+  return near(k.titles) ? 4 : near(k.words) ? 1 : 0
 }
 
 const WEIGHT: Record<FoundKind, number> = { app: 7, service: 6, env: 5, domain: 4, key: 3, file: 3, repo: 2, account: 2, task: 1, tool: 2 }
 
-/** The best answers first. Small typing mistakes are forgiven, but only when nothing fits exactly. */
+/**
+ * The best answers first. What fits exactly goes before what fits with a small typing mistake, and when nothing has all
+ * of the words, what has the most of them is better than no answer.
+ */
 export function find(all: Found[], question: string, max = 50): Found[] {
-  const words = wordsOf(question)
+  const words = wordsOf(question).map(fold)
   if (!words.length) return all.slice(0, max)
-  const rank = (how: typeof fit) =>
-    all.flatMap((f) => {
-      let score = 0
-      const title = f.title.toLowerCase()
-      for (const w of words) {
-        const n = fit(w, title, f.more) || how(w, title, f.more)
-        if (!n) return []
-        score += n
-      }
-      return [{ f, score: score * 10 + WEIGHT[f.kind] }]
-    }).sort((a, b) => b.score - a.score || a.f.title.localeCompare(b.f.title)).map((x) => x.f)
-  const exact = rank(fit)
-  return (exact.length ? exact : rank(almost)).slice(0, max)
+  const sorted = (list: { f: Found; score: number }[]) => list.sort((a, b) => b.score - a.score || a.f.title.localeCompare(b.f.title)).slice(0, max).map((x) => x.f)
+  const scored = (f: Found, list: number[]) => ({ f, score: list.reduce((n, x) => n + x, 0) * 10 + WEIGHT[f.kind] })
+  const rows = all.map((f) => ({ f, k: know(f), fits: words.map((w) => fit(w, know(f))) }))
+  const exact = rows.filter((r) => r.fits.every(Boolean))
+  if (exact.length) return sorted(exact.map((r) => scored(r.f, r.fits)))
+  for (const r of rows) r.fits = r.fits.map((n, i) => n || almost(words[i]!, r.k))
+  const near = rows.filter((r) => r.fits.every(Boolean))
+  if (near.length) return sorted(near.map((r) => scored(r.f, r.fits)))
+  const names = words.map((w) => !KINDS.has(w))
+  const has = rows.map((r) => r.fits.filter((n, i) => n && names[i]).length)
+  const most = Math.max(0, ...has)
+  return most ? sorted(rows.filter((_, i) => has[i] === most).map((r) => scored(r.f, r.fits))) : []
+}
+
+const appLists = new WeakMap<Data, Found[]>()
+/** Apps by anything that belongs to them, also by the services and addresses they use. Without a question all of them, as they are. */
+export function findApps(d: Data, question: string): Rec<App>[] {
+  if (!question.trim()) return d.apps
+  let list = appLists.get(d)
+  if (!list) {
+    const more = new Map<string, string[]>()
+    const add = (ids: string[], ...words: (string | undefined)[]) => ids.forEach((id) => more.set(id, [...(more.get(id) ?? []), ...words.flatMap((w) => w ?? [])]))
+    for (const s of d.services) add(s.appIds, s.name, s.account, PROVIDER.get(s.provider)?.name)
+    for (const x of d.domains) add(x.appIds, x.name)
+    for (const e of d.environments) add([e.appId], e.url, e.name)
+    for (const a of d.apps) add([a.id], ...(a.repos ?? []).map((r) => r.url))
+    appLists.set(d, (list = findable(d).filter((f) => f.kind === 'app' && f.title === f.apps[0]!.name).map((f) => ({ ...f, more: `${f.more} ${(more.get(f.id) ?? []).join(' ').toLowerCase()}` }))))
+  }
+  return find(list, question, Infinity).map((f) => f.apps[0]!)
+}
+
+/** The text in pieces, where `hit` marks what was typed. Words that say nothing are not marked, and a mistake is not either. */
+export function marks(text: string, question: string): { text: string; hit: boolean }[] {
+  const low = fold(text)
+  const on = new Uint8Array(text.length)
+  if (question.trim()) for (const w of wordsOf(question).map(fold)) if (w.length > 1 || text.length === 1) for (let at = low.indexOf(w); at !== -1; at = low.indexOf(w, at + w.length)) on.fill(1, at, at + w.length)
+  const out: { text: string; hit: boolean }[] = []
+  for (let i = 0; i < text.length; i++) {
+    const hit = on[i] === 1
+    const last = out.at(-1)
+    if (last?.hit === hit) last.text += text[i]
+    else out.push({ text: text[i]!, hit })
+  }
+  return out
 }
 
 /** Services that exist but are not in the vault, for someone who searches for one they have not saved. */
 export function findNew(question: string, d: Data): Provider[] {
-  const q = wordsOf(question).join(' ')
+  const said = wordsOf(question)
+  const q = (said.length > 1 ? said.filter((w) => !KINDS.has(w)) : said).join(' ')
   if (q.length < 3) return []
   const has = new Set(d.services.map((s) => s.provider))
   const fits = (how: (name: string) => boolean) => PROVIDERS.filter((p) => !has.has(p.id) && how(p.name.toLowerCase())).slice(0, 3)
-  const exact = fits((n) => n.startsWith(q) || parts(n).some((w) => w.startsWith(q)))
+  const exact = fits((n) => n.startsWith(q) || n.split(/[^a-z0-9]+/).some((w) => w.startsWith(q)))
   return exact.length ? exact : q.length > 3 ? fits((n) => typos(q, n, 1) <= 1) : []
 }

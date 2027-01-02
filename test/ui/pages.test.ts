@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { after, before, describe, test } from 'node:test'
+import { PASSWORD } from '../../scripts/demo-data.ts'
+import { createVault } from '../../shared/auth.ts'
+import { TERMS_VERSION } from '../../shared/legal.ts'
 import { demo, open, startUi, unlock, type Ui } from './browser.ts'
 
-const PAGES = ['/', '/apps', '/scan', '/keys', '/needs', '/apps/tidewatch/map', '/apps/tidewatch/needs', '/apps/panela/needs', '/apps/margin-notes/needs', '/apps/tidewatch/releases', '/apps/tidewatch/activity', '/apps/tidewatch/visitors', '/apps/panela/visitors', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/tools', '/domains', '/costs', '/releases', '/security', '/accounts', '/connect', '/activity', '/settings', '/help']
+const PAGES = ['/', '/apps', '/scan', '/keys', '/needs', '/apps/tidewatch', '/apps/margin-notes', '/apps/tidewatch/map', '/apps/tidewatch/needs', '/apps/panela/needs', '/apps/margin-notes/needs', '/apps/tidewatch/releases', '/apps/tidewatch/activity', '/apps/tidewatch/visitors', '/apps/panela/visitors', '/apps/tidewatch/setup', '/apps/tidewatch/variables', '/apps/tidewatch/services', '/apps/tidewatch/domains', '/apps/panela/files', '/apps/tidewatch/tasks', '/map', '/services', '/tools', '/domains', '/costs', '/releases', '/security', '/accounts', '/connect', '/activity', '/settings', '/help']
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 
 let ui: Ui
@@ -25,8 +28,8 @@ describe('every page', { concurrency: 3 }, () => {
     test(`every page fits and is accessible: ${name}`, async () => {
       const p = await ui.page(options)
       const found: string[] = []
-      const check = async (page: string) => {
-        const r = await p.evaluate(async () => {
+      const check = async (page: string, at = p) => {
+        const r = await at.evaluate(async () => {
           const main = document.querySelector('main')!
           const { violations } = await (window as unknown as { axe: { run: (o: object) => Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary: string }[] }[] }> } }).axe.run({
             runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
@@ -79,9 +82,30 @@ describe('every page', { concurrency: 3 }, () => {
         await p.keyboard.press('Escape')
         await dialog.waitFor({ state: 'detached' })
       }
+      await open(p, '/apps')
+      await p.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'List' }).click()
+      await check('/apps as a list')
       await p.keyboard.press('ControlOrMeta+k')
+      await check('search before typing')
       await p.getByLabel(/^Find a key/).fill('cloud')
       await check('search')
+      // The first minutes: nothing in the vault, and then one app that has only a name.
+      const s = await ui.server()
+      const { vault } = await createVault(s.url, 'test-code', PASSWORD, TERMS_VERSION)
+      const q = await ui.page(options)
+      for (const step of ['empty', 'one app']) {
+        if (step === 'one app') await vault.create({ kind: 'app', name: 'First app', slug: 'first-app', status: 'idea' })
+        await q.goto(s.url)
+        await q.getByLabel('Master password').fill(PASSWORD)
+        await q.keyboard.press('Enter')
+        await q.getByRole('heading', { name: step === 'empty' ? 'Welcome' : 'Dashboard', exact: true }).waitFor()
+        await q.evaluate(axe)
+        for (const page of ['/', '/apps', '/keys', '/needs', '/map', '/services', '/domains', '/costs', '/tools', ...(step === 'empty' ? [] : ['/apps/first-app'])]) {
+          await open(q, page)
+          await check(`${step}: ${page}`, q)
+        }
+        await q.goto('about:blank')
+      }
       assert.deepEqual(found, [])
       assert.deepEqual(ui.problems, [])
     })

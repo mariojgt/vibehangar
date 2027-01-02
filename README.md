@@ -25,8 +25,8 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Knows what belongs together.** A website and its backend in two repositories are linked, with one click when a scan sees it.
 - **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
 - **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render, Fly.io or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
-- **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
-- **Shows it all on one dashboard.** A live map, money flowing from each service to each app, a calendar of payments and expiry dates, a timeline of every change, key read and release, and a checklist of what is still missing per app.
+- **Adds up costs.** Open any line to see what it is made of: a service into the apps that share it, an app into its services. In several currencies, next to what GitHub, Vercel and AWS really charged, with what you may save.
+- **Shows it all on one dashboard.** First whether everything is all right, with a lamp for releases, security, keys, domains, money and the backup. Then where everything is, what it costs, a live map, a calendar of payments and expiry dates, and what changed.
 - **Shows each app with its own icon.** A scan takes it from the project, for the web, phones and desktop apps. Or choose a picture, or take it from a website: `vibehangar icon my-app example.com`.
 - **Shows who visits.** Connect Google Analytics, Search Console and Microsoft Clarity, and see next to each app how many people use it, how often Google shows it, and in how many visits a script failed. It warns you when nobody is counted any more, such as after a release that lost the script.
 - **Shows what each app earns.** Connect Stripe with a key that may only read, and see subscriptions, payments, refunds and fees next to what the app costs. It warns you about a dispute that needs an answer, a payout that failed and a webhook that was turned off.
@@ -46,12 +46,12 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 
 | | |
 |---|---|
-| ![Dashboard with monthly cost, a live map and number tiles](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
+| ![Dashboard with a lamp for each area, what needs you now and where everything is](docs/dashboard.png) | ![Variables of one environment](docs/variables.png) |
 | ![What every app needs, and the keys still to get](docs/needs.png) | ![One phone app: Android and iPhone, keys, accounts and tools](docs/needs-app.png) |
 | ![Every .env file, key, signing file and login in one place](docs/keys.png) | ![How an AI tool reaches your vault, and the one command that connects it](docs/connect.png) |
 | ![Two weeks of releases, builds and errors, and the state of each app](docs/releases.png) | ![Vulnerable packages and keys to replace](docs/security.png) |
-| ![Money flow from each service to each app, calendar and log](docs/dashboard-flow.png) | ![Half a year of activity and the full log](docs/activity.png) |
-| ![All apps and the services they share](docs/portfolio.png) | ![Costs by app and service](docs/costs.png) |
+| ![One app: what needs you, where everything is, and what it costs in parts](docs/app.png) | ![Half a year of activity and the full log](docs/activity.png) |
+| ![All apps and the services they share](docs/portfolio.png) | ![What you pay for, with one service opened into the apps that share it](docs/costs.png) |
 
 ## Try it
 

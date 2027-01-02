@@ -73,7 +73,7 @@ export function EventList({ events, hideApp }: { events: Event[]; hideApp?: bool
   return [...days].map(([day, list]) => (
     <section key={day}>
       <h3 className="px-5 pt-3 pb-1 text-[0.9rem] font-medium text-ink2">{day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : showDay(day, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
-      <ul>{list.map((e, i) => {
+      <ul>{list.map((e) => {
         const url = safeUrl(e.url)
         const bad = e.state === 'failed'
         const body = (
@@ -85,7 +85,7 @@ export function EventList({ events, hideApp }: { events: Event[]; hideApp?: bool
           </>
         )
         const look = 'flex min-h-12 items-center gap-3 px-5 py-1.5'
-        return <li key={i}>{url ? <a href={url} target="_blank" rel="noreferrer noopener" className={cx(look, 'transition-colors hover:bg-ink/4')}>{body}</a> : <div className={look}>{body}</div>}</li>
+        return <li key={`${e.row.key} ${e.type} ${e.at} ${e.url ?? e.title}`}>{url ? <a href={url} target="_blank" rel="noreferrer noopener" className={cx(look, 'transition-colors hover:bg-ink/4')}>{body}</a> : <div className={look}>{body}</div>}</li>
       })}</ul>
     </section>
   ))

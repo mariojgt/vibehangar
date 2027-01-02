@@ -28,7 +28,7 @@ export const HELP: LegalDoc = {
       'To take it from a website, tell your AI “give my-app the icon of example.com”, or run `vibehangar icon my-app example.com`. `vibehangar icon --all` does every app that has none. The pictures are kept in your vault, encrypted like the rest.',
     ]],
     ['Find apps by what they are', [
-      'Vibehangar takes from the code whether something is a website, an Android or iPhone app, a program for computers, a backend, an extension, a game or a tool. Filter by it on the **Apps** page. Also the search knows it: try “android”.',
+      'Vibehangar takes from the code whether something is a website, an Android or iPhone app, a program for computers, a backend, an extension, a game or a tool. Filter by it on the **Apps** page, which also finds apps by a service they use. The search knows it too: try “android”.',
       'If it is wrong, click **Edit** on the app and choose under **What it is**. There you can also add your own **Categories**, such as Work or Side projects, and filter by those.',
     ]],
     ['Link apps that belong together', [
@@ -38,6 +38,10 @@ export const HELP: LegalDoc = {
     ['See what happened, and when', [
       '**Activity** is one line through time: what you changed, which keys your AI tools read, sign-ins, and the releases and errors of the accounts you connected. Filter it by who, by what, or by app.',
       'Each app has an **Activity** tab with only its own part. The names and values stay encrypted: the server knows that something changed and when, and your browser fills in what it was.',
+    ]],
+    ['See what you pay, and for what', [
+      'Open **Costs** and click a line. A service opens into the apps that share it, and an app into the services it uses. However you look at it, the parts add up to the same total. The **Overview** of each app has its own part, under **Money**.',
+      'A price counts once it is saved: open the service and click **Edit**. Yearly prices count as a twelfth each month. **Where you may save** lists what no app uses, or only apps that are paused or forgotten.',
     ]],
     ['See what an app earns', [
       'Open **Accounts** and connect **Stripe**. The form says which permissions the key needs, all of them only for reading. Vibehangar refuses keys that can move money, and it keeps totals, never names or cards of your customers.',
@@ -54,7 +58,7 @@ export const HELP: LegalDoc = {
       'To get them back, click **Copy as .env** or **Download**, or run `vibehangar env pull my-app production` in the folder of the project.',
     ]],
     ['Find a key, a file or a folder', [
-      'Press `⌘K` or `Ctrl K` and type what you remember, such as “stripe key”. It names the app, the environment and the login. `⌘↵` or `Ctrl ↵` copies the key, or opens the folder of an app. Typing mistakes are fine.',
+      'Press `⌘K` or `Ctrl K` and type what you remember, such as “stripe key”. It names the app, the environment and the login. `⌘↵` or `Ctrl ↵` copies the key, or opens the folder of an app. Typing mistakes are fine, and “token” or “password” finds keys too.',
       'The **Keys** page lists everything in one place. In a terminal, `vibehangar find stripe` gives the same answer.',
     ]],
     ['Keep several accounts of one service apart', [

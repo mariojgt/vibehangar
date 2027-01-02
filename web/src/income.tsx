@@ -123,5 +123,6 @@ export function Income({ d }: { d: Data }) {
 /** What an app leaves, in its header. Without income it says only what the app costs. */
 export function AppMoney({ d, id, slug, out, currency }: { d: Data; id: string; slug: string; out: number; currency: string }) {
   const x = balance(d)?.apps.find((a) => a.app.id === id)
-  return <a href={`#/apps/${slug}/services`} className="mr-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-ink/5"><Ledger size="small" currency={currency} income={x && { cents: x.in }} out={{ cents: out, title: x ? undefined : 'Costs each month' }} /></a>
+  // From any tab to the parts of it, which are lower down on a phone.
+  return <a href={`#/apps/${slug}/overview`} onClick={() => setTimeout(() => document.getElementById('money')?.scrollIntoView({ block: 'nearest' }), 60)} className="mr-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-ink/5"><Ledger size="small" currency={currency} income={x && { cents: x.in }} out={{ cents: out, title: x ? undefined : 'Costs each month' }} /></a>
 }
