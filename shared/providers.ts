@@ -524,11 +524,15 @@ export function providerOfServer(s: { name: string; runs?: string }): Provider |
 /** `amazon.com` of `console.aws.amazon.com`, and `shop.co.uk` of `www.shop.co.uk`. */
 const siteOf = (host: string): string => host.split('.').slice(/\.(com?|net|org|gov|ac)\.[a-z]{2}$/.test(host) ? -3 : -2).join('.')
 /**
- * Where a saved link leads, when that is not the service it is named after. People sign in there, and an AI tool or
- * somebody else may have written it, so it has to be seen. It can well be right, as with a server of your own.
+ * Where a saved link leads, when that is not surely the service it is named after. People sign in there, and an AI tool
+ * or somebody else may have written it, so it has to be seen. It can well be right, as with a server of your own. Many
+ * services give names under their own to anybody, so only the usual ones count.
  */
 export function otherHost(url: string | undefined, provider: string | undefined): string | undefined {
-  const at = parseUrl(safeUrl(url))?.hostname
+  const to = parseUrl(safeUrl(url))
   const own = parseUrl(PROVIDER.get(provider ?? '')?.dashboard)?.hostname
-  return !at || (own && (at === siteOf(own) || at.endsWith(`.${siteOf(own)}`))) ? undefined : at
+  if (!to) return undefined
+  const at = to.hostname
+  const site = own && siteOf(own)
+  return own && to.protocol === 'https:' && (at === own || at === site || at === `www.${site}` || (own !== site && own !== `www.${site}` && at.endsWith(`.${own}`))) ? undefined : at || undefined
 }

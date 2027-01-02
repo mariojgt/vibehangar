@@ -438,9 +438,9 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     // What is only in that file would be gone for good.
     const text = (overwrite || update) && existsSync(target) ? (checkWriteForTools(target, folderOf(a)), readFileSync(target, 'utf8')) : ''
     const tool = { folder: folderOf(a) }
-    const keep = async (next: Map<string, string>) => {
+    const keep = async (next: Map<string, string>, whole = false) => {
       checkWrite(target, { overwrite: true, tool })
-      const kept = await keepReplaced(v, a, e, target, text, next)
+      const kept = await keepReplaced(v, a, e, target, text, next, whole)
       if (kept && !kept.saved) throw new Error(`${target} has a value for ${kept.keys.join(', ')} that is not saved in Vibehangar, and this token may not save it. Nothing was changed.`)
       return kept && `The old file had a value for ${kept.keys.join(', ')} that was not saved anywhere, so it is now among the files of ${a.name}.`
     }
@@ -456,7 +456,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string): Mc
     if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${a.name} ${e.name} does not. Pass update instead of overwrite to keep ${lost.length === 1 ? 'it' : 'them'}, or save ${lost.length === 1 ? 'it' : 'them'} with import_env_file first.`)
     const saved = new Map((await readVariables(v, e.id)).map((x) => [x.key, x.value]))
     const other = there.filter((x) => saved.get(x.key) !== x.value).map((x) => x.key)
-    const keptOldFile = other.length ? await keep(saved) : undefined
+    const keptOldFile = text ? await keep(saved, true) : undefined
     writeSecretFile(target, await renderDotenv(v, a, e), { overwrite, tool })
     return clean({ wrote: target, keys, replacedOtherValues: other.length ? other : undefined, keptOldFile })
   })

@@ -121,6 +121,19 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   assert.ok(readFileSync(file, 'utf8').startsWith(`# Mine\nONLY_HERE=3\nexport STRIPE_SECRET_KEY=${STRIPE}2  # from the dashboard\n`))
   assert.equal(statSync(file).mode & 0o777, 0o600)
   assert.match((await run('env', 'update', 'shop', 'production', '-o', file)).out, /is up to date/)
+  // Also when a later line has the right one, or when it is commented out and the whole file is written again.
+  const now = readFileSync(file, 'utf8')
+  const pull = ['env', 'pull', 'shop', 'production', '-o', file, '--overwrite']
+  for (const [text, command, saved] of [
+    [`STRIPE_SECRET_KEY=only-in-here-1\n${now}`, ['env', 'update', 'shop', 'production', '-o', file], true],
+    [`${now.replace(/ONLY_HERE=3\n/, '')}# STRIPE_SECRET_KEY=only-in-here-2\n`, pull, true],
+    [`${now.replace(/ONLY_HERE=3\n/, '')}# The next one is for payments\n`, pull, false],
+  ] as const) {
+    writeFileSync(file, text)
+    const r = await run(...command)
+    assert.equal(r.code, 0, r.err)
+    assert.equal(/STRIPE_SECRET_KEY that was not saved anywhere/.test(r.out), saved, text.slice(-60))
+  }
   rmSync(file)
   assert.match((await run('env', 'update', 'shop', 'production', '-o', file)).out, /^Wrote/)
 

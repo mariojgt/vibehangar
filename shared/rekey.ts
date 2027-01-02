@@ -41,7 +41,7 @@ export async function changeLocks(vault: Vault, password: string, progress: (don
   /** Something damaged, which the old keys do not open either, moves along as it is. */
   const opened = (box: Box, sealed: string, context: string) => box.openRaw(sealed, context).catch(() => null)
   const oldName = await keyName(old.meta)
-  const named = (x: Settings): Settings => ({ ...x, keysBefore: [...(x.keysBefore ?? []), oldName].slice(-10) })
+  const named = (x: Settings): Settings => ({ ...x, keysBefore: [...(x.keysBefore ?? []), oldName].slice(-50) })
   /** Writes the name into settings that look as they should. The rest is done after the change, because nothing odd in them may stop it. */
   const withName = (meta: string): string => {
     try {

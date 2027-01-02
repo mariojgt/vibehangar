@@ -47,10 +47,11 @@ export function liveRows(d: Data): LiveRow[] {
   return out
 }
 
-/** Whether everybody can read the code of this app. Only GitHub says so, and with several repositories all of them must be public. */
+/** Whether everybody can read the code of this app. Only GitHub says so, and about each of its repositories. */
 export function isPublic(d: Data, app: Rec<App>): boolean {
-  const mine = liveRows(d).filter((r) => r.app?.id === app.id && r.provider === 'github')
-  return mine.length > 0 && mine.every((r) => !r.private)
+  // One that only has the same name may be something else.
+  const mine = liveRows(d).filter((r) => r.app?.id === app.id && r.provider === 'github' && (r.connection.projects[r.id] === app.id || app.repos?.some((x) => repoKey(x.url) === repoKey(r.repo))))
+  return mine.length > 0 && mine.every((r) => !r.private) && (app.repos ?? []).every((x) => mine.some((r) => repoKey(r.repo) === repoKey(x.url)))
 }
 
 const withRow = <T extends { projectId: string }>(d: Data, pick: (l: Live) => T[]): (T & { row: LiveRow })[] => {

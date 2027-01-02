@@ -3,7 +3,7 @@ import { writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ASKABLE, askedAt, askService, deadKeys, isDead, testKeys } from '../shared/alive.ts'
+import { ASKABLE, askedAt, askService, deadKeys, isDead, saysOwnServer, testKeys } from '../shared/alive.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { Box, newId } from '../shared/crypto.ts'
 import { variables } from '../shared/lookup.ts'
@@ -180,6 +180,14 @@ test('AWS is asked about both halves of a key, and never gets the second one', a
   }
 })
 
+test('a key for storage that is not from Amazon does not go to Amazon', () => {
+  for (const key of ['S3_ENDPOINT', 'AWS_ENDPOINT_URL', 'STORAGE_ENDPOINT', 'R2_ENDPOINT', 'MINIO_URL', 'AWS_S3_BASE', 'ENDPOINT_URL', 'DO_SPACES_HOST', 'WASABI_URL']) {
+    assert.ok(saysOwnServer('aws', key, 'https://storage.example.com') && saysOwnServer('aws', key, 'minio:9000'), key)
+    assert.ok(!saysOwnServer('aws', key, 'https://s3.eu-west-1.amazonaws.com') && !saysOwnServer('aws', key, ''), key)
+  }
+  assert.ok(!saysOwnServer('aws', 'AWS_REGION', 'eu-west-1') && !saysOwnServer('aws', 'SHOP_URL', 'https://shop.example.com') && !saysOwnServer('stripe', 'STRIPE_URL', 'https://example.com'))
+})
+
 test('a token for a GitHub of their own does not go to github.com', () => shop(async (v) => {
   const env = v.data.environments.find((e) => e.name === 'local')!
   const ask = async () => {
@@ -200,6 +208,7 @@ test('a token for a GitHub of their own does not go to github.com', () => shop(a
     ['GIT_REMOTE', 'git@git.example.com:shop/web.git'], ['GIT_REMOTE', 'ssh://git@git.example.com:2222/shop/web.git'], ['GIT_REMOTE', 'git@github.com:shop/web.git', true], ['GITHUB_REPO', 'https://github.com/shop/web', true],
     ['GITHUB_API_URL', 'https://github/api/v3'], ['GITHUB_API_URL', 'http://[fd00::5]/api/v3'], ['GITHUB_HOST', 'ghe'], ['GITHUB_API_BASE_PATH', 'https://git.example.com/api/v3'], ['GITHUB_PROFILE_URL', 'https://git.example.com/shop'],
     ['GITHUB_WEBHOOK_HOST', 'https://git.example.com'], ['GITHUBAPIURL', 'https://git.example.com/api/v3'], ['ENTERPRISE_URL', 'https://git.example.com'],
+    ['GITHUB_API', 'ghe:8443'], ['GITHUB_API_BASE', 'ghe/api/v3'], ['GITHUB_API_PATH', 'git.example.com/api/v3'], ['GITHUB_REPO', 'git.example.com/shop'], ['GITHUB_INSTANCE', 'ghe'], ['GITHUB_ENTERPRISE_VERSION', '3.11'],
     ['GITHUB_KEY_PATH', './keys/app.pem', true], ['GITHUB_REPO', 'shop/web.js', true], ['GITHUB_OWNER', 'shop', true], ['GITHUB_WEBHOOK_URL', 'https://shop.example.com/hook', true],
     ['GITHUB_CALLBACK_URL', 'https://shop.example.com/auth', true], ['GIT_AUTHOR_EMAIL', 'ana@example.com', true], ['DIGITAL_URL', 'https://example.com', true],
   ] as const) {
