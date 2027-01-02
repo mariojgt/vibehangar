@@ -28,8 +28,8 @@ export const TERMS: LegalDoc = {
       'You accept these terms when you create a vault. If you do that for a company, you need its permission. To use vibehangar.com you must be at least 16, and old enough to agree to a contract where you live.',
     ]],
     ['What is encrypted', [
-      'Your keys, variables, files, app names, domains, costs, notes and tasks are encrypted on your own device before they are saved. The database only holds the encrypted version (AES-256-GCM). Your master password and recovery key are never sent to us, so we cannot read your keys, and we cannot get them back for you.',
-      'Some details are not encrypted, because the server needs them: the name of the vault, the names of your AI tokens, which AI tool used them, your email address if you signed up with one, how many items there are and how big they are, the dates in the activity log, when you accepted these terms, and for a short time a scrambled form of the network address of a device that entered a wrong password.',
+      'Your keys, variables, files, app names, folders, domains, costs, notes and tasks are encrypted on your own device before they are saved. The database only holds the encrypted version (AES-256-GCM). Your master password and recovery key are never sent to us, so we cannot read your keys, and we cannot get them back for you.',
+      'Some details are not encrypted, because the server needs them: the name of the vault, the names of your AI tokens and passkeys, which AI tool used them, your email address if you signed up with one, how many items there are and how big they are, the dates in the activity log, when you accepted these terms, and for a short time a scrambled form of the network address of a device that entered a wrong password.',
     ]],
     ['What you are responsible for', [[
       '**Your password and recovery key.** If you lose both, nobody can open the vault.',
