@@ -21,9 +21,10 @@ interface Static {
   small?: Buffer
 }
 export type Statics = Map<string, Static>
+export const tagOf = (body: Buffer): string => `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"`
 const readStatic = (path: string): Static => {
   const body = readFileSync(path)
-  return { body, type: MIME[extname(path)] ?? 'application/octet-stream', tag: `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"` }
+  return { body, type: MIME[extname(path)] ?? 'application/octet-stream', tag: tagOf(body) }
 }
 export function loadStatic(dir?: string): Statics {
   const out: Statics = new Map()

@@ -108,7 +108,7 @@ VAULT=https://vibehangar.com/v/my-vault npm start
 
 Or with Docker: `docker run --rm -p 127.0.0.1:7420:7420 -e VAULT=https://vibehangar.com/v/my-vault ghcr.io/mariojgt/vibehangar`
 
-Open the link that it shows and sign in as always. `VAULT` is the address of your vault without the `#` and what follows it. The server then only gets encrypted data, and the code only changes when you update it. Commands on the **Connect AI** page take the program from your copy too. A passkey belongs to one address, so use your password here or add another passkey.
+Open the link that it shows and sign in as always. `VAULT` is the address of your vault without the `#` and what follows it. The server then only gets encrypted data, and the code only changes when you update it. Commands on the **Connect AI** page take the program from your copy too. A passkey belongs to one address, so use your password here or add another passkey. To open the page under a name of your own, such as `https://vault.example.com`, set `PUBLIC_URL` to it.
 
 ## Connect your accounts
 

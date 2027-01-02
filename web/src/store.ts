@@ -11,6 +11,9 @@ export const BASE = location.pathname.replace(/^\/+/, '/').replace(/\/[^/]*$/, '
 /** Set when this page comes from somebody's own copy of the code, and the vault is on another server. */
 const ELSEWHERE = document.querySelector<HTMLMetaElement>('meta[name="vibehangar-server"]')?.content
 export const isOwnCopy = !!ELSEWHERE
+/** What the browser keeps belongs to the server of the vault. Several can take turns behind the same address on this computer. */
+export const HERE = (ELSEWHERE ?? '') + BASE
+const ACCOUNT = `account${ELSEWHERE ? `:${ELSEWHERE}` : ''}`
 /** The address of this vault for other programs. */
 export const ADDRESS = (ELSEWHERE ?? location.origin) + BASE
 
@@ -21,14 +24,14 @@ export const FRONT = BASE.replace(/\/v\/[^/]+$/, '')
 export const account = {
   get(): { email: string; path: string } | null {
     try {
-      const a = JSON.parse(localStorage.getItem('account') ?? 'null') as { email: string; path: string } | null
+      const a = JSON.parse(localStorage.getItem(ACCOUNT) ?? 'null') as { email: string; path: string } | null
       return a && /^\/v\/[a-z0-9-]+\/$/.test(a.path) ? a : null
     } catch {
       return null
     }
   },
-  set: (email: string, path: string) => localStorage.setItem('account', JSON.stringify({ email, path })),
-  clear: () => localStorage.removeItem('account'),
+  set: (email: string, path: string) => localStorage.setItem(ACCOUNT, JSON.stringify({ email, path })),
+  clear: () => localStorage.removeItem(ACCOUNT),
 }
 /** The account this page belongs to. */
 export const accountHere = () => {
@@ -37,7 +40,7 @@ export const accountHere = () => {
 }
 
 /** What this browser made up when it gave a code from the phone. It stands for the code for a month, and opens nothing without the password. */
-const KNOWN = `known:${BASE}`
+const KNOWN = `known:${HERE}`
 export const knownHere = {
   get: (): string | undefined => localStorage.getItem(KNOWN) ?? undefined,
   set: (x: string) => localStorage.setItem(KNOWN, x),
@@ -45,7 +48,7 @@ export const knownHere = {
 }
 
 /** How new the vault was when this browser saw it last, so that an old copy is noticed. Encrypted with a key of the vault. */
-const SEEN = `seen:${BASE}`
+const SEEN = `seen:${HERE}`
 export const seen = {
   get: () => localStorage.getItem(SEEN),
   async save(v: Vault | null): Promise<void> {
@@ -169,8 +172,13 @@ export async function act(fn: (v: Vault) => Promise<unknown>, done?: string): Pr
   }
 }
 
-export const saveSettings = (fields: Partial<Settings>, done?: string): Promise<boolean> =>
-  act((v) => v.commit([{ id: SETTINGS_ID, put: { ...v.data.settings, ...fields } }]), done)
+let lastSave: Promise<unknown> = Promise.resolve()
+/** One after the other. Of two at the same time, both would start from the same copy, and the second would be refused. */
+export function saveSettings(fields: Partial<Settings>, done?: string): Promise<boolean> {
+  const mine = lastSave.then(() => act((v) => v.commit([{ id: SETTINGS_ID, put: { ...v.data.settings, ...fields } }]), done))
+  lastSave = mine
+  return mine
+}
 
 // ---- picking up changes made by AI tools, and locking when idle
 let lastActive = Date.now()
