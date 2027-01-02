@@ -35,7 +35,7 @@ export function DashboardPage() {
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4"><AppsTile d={d} /><KeysTile d={d} /><ChangesTile counts={counts ?? []} /><NextTile d={d} tokens={tokens} /></div>
       {d.connections.length ? <><Lanes d={d} />{wall.length > 0 && <div className={WALL}>{wall.map(({ app, x }) => <StateCard key={app.id} app={app} x={x} />)}</div>}</> : <ConnectPrompt />}
       <div className="grid gap-5 lg:grid-cols-[7fr_5fr]">
-        {r.lines.some((l) => l.monthly) ? <MoneyFlowChart d={d} /> : <Card title="Where the money goes"><p className="text-ink2">No costs saved yet. Open a service and add what you pay for it.</p></Card>}
+        {r.lines.some((l) => l.monthly! > 0) ? <MoneyFlowChart d={d} /> : <Card title="Where the money goes"><p className="text-ink2">No costs saved yet. Open a service and add what you pay for it.</p></Card>}
         <div className="flex min-w-0 flex-col gap-5">
           <Attention d={d} />
           <Card title="Open tasks" flush className="flex-1">{open.length ? <TaskRows list={open.slice(0, 4)} apps={new Map(d.apps.map((a) => [a.id, a.name]))} /> : <p className="px-5 pb-4 text-ink2">Nothing to do.</p>}</Card>

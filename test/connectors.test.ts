@@ -296,6 +296,21 @@ test("AWS: the signature matches Amazon's published example, and costs are read 
   assert.equal(monthStart(Date.parse('2027-01-31T23:00:00Z'), 1), '2026-12-01')
 })
 
+test('a month with more refunds than charges costs nothing', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const id = await addConnection(vault, newId, { provider: 'aws', secret: JSON.stringify({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 's3cr3t-part' }) })
+    const c = vault.get<Connection>(id)!
+    const group = (k: string, a: string) => ({ Keys: [k], Metrics: { UnblendedCost: { Amount: a } } })
+    const live = await refresh(vault, id, { now: NOW, fetch: fake({ 'https://ce.us-east-1.amazonaws.com/': { ResultsByTime: [{ TimePeriod: { Start: '2027-02-01' }, Groups: [group('Amazon Elastic Compute Cloud', '3.10'), group('Refund', '-90')] }] } }) })
+    assert.deepEqual([live.costs[0]!.total, c.updatePrice], [-86.9, true])
+    assert.deepEqual(vault.get<Service>(c.serviceId!)!.cost, { amount: 0, currency: 'USD', interval: 'usage' })
+  } finally {
+    await s.stop()
+  }
+})
+
 test('connecting, refreshing, importing and real costs, end to end', async () => {
   const s = await startServer()
   try {

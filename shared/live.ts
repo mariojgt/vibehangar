@@ -1,5 +1,5 @@
 import { CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
-import type { App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
+import type { App, Connection, Cost, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { LEVELS, slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { setVariables, uniqueSlug } from './ops.ts'
@@ -212,11 +212,13 @@ export function isDue(d: Data, c: Rec<Connection>, now = Date.now()): boolean {
   return now - l.at > refreshEvery(c.provider) && now - (l.failedAt ?? 0) > (c.provider === 'aws' ? 24 : 1) * HOUR
 }
 
+/** A month as a price. Refunds can be larger than what was used, and then the month cost nothing. */
+export const asPrice = (m: LiveCost): Cost => ({ amount: Math.max(0, m.total), currency: m.currency, interval: 'usage' })
 /** The change that makes a saved price equal to the last full month, when it is not already. */
 function priceChange(service: (Service & { id: string }) | undefined, costs: LiveCost[], now: number): Change[] {
   const last = costs.find((m) => m.month === monthOf(now, 1))
-  if (!service || !last || (service.cost?.interval === 'usage' && service.cost.amount === last.total && service.cost.currency === last.currency)) return []
-  return [{ id: service.id, put: { ...service, cost: { amount: last.total, currency: last.currency, interval: 'usage' } } }]
+  if (!service || !last || (service.cost?.interval === 'usage' && service.cost.amount === asPrice(last).amount && service.cost.currency === last.currency)) return []
+  return [{ id: service.id, put: { ...service, cost: asPrice(last) } }]
 }
 const bare = (l: Live): Live => ({
   kind: 'live', connectionId: l.connectionId, at: l.at, account: l.account, plan: l.plan, notes: l.notes, projects: l.projects, events: l.events, costs: l.costs, domains: l.domains, alerts: l.alerts,

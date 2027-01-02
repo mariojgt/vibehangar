@@ -1,6 +1,6 @@
 import { Check, Copy, Eye, EyeOff, Loader2, X, type LucideIcon } from 'lucide-react'
 import {
-  createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
+  Component, createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from 'react'
 import { endOfValue } from '../../shared/ends.ts'
 import { safeUrl, type Secret } from '../../shared/model.ts'
@@ -358,4 +358,26 @@ export function download(name: string, data: BlobPart | BlobPart[], type = 'appl
   const a = Object.assign(document.createElement('a'), { href: url, download: name })
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+/** Shows what went wrong in place of what broke. Around one page, the rest of the app stays usable. */
+export class Crash extends Component<{ children: ReactNode; page?: string }, { error: Error | null }> {
+  override state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  override componentDidUpdate(before: { page?: string }) {
+    if (this.state.error && before.page !== this.props.page) this.setState({ error: null })
+  }
+  override render() {
+    if (!this.state.error) return this.props.children
+    const inside = this.props.page !== undefined
+    return (
+      <div role="alert" className="mx-auto max-w-[460px] px-5 pt-[20vh]">
+        <h1 className="font-display text-[2.2rem] leading-[1.1] font-semibold tracking-[-0.025em]">This page stopped working</h1>
+        <p className="mt-2 mb-5 text-ink2">{inside ? 'Your data is safe, and the other pages still work.' : 'Your data is safe on the server. Reload and unlock again to continue.'} The browser reported: {this.state.error.message}</p>
+        <Button look="primary" onClick={() => (inside ? this.setState({ error: null }) : location.reload())}>{inside ? 'Try again' : 'Reload'}</Button>
+      </div>
+    )
+  }
 }

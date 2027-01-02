@@ -44,6 +44,15 @@ test('the money flow adds up on both sides', () => {
   assert.equal(f.to.at(-1)!.name, 'No app')
 })
 
+test('a credit does not break the money flow', () => {
+  // More was given back than app a costs, so a has no money going to it, and b has.
+  const d = toData([app('a'), app('b'), service('host', { cost: usd(20), appIds: ['a', 'b'] }), service('refund', { cost: usd(-90), appIds: ['a'] }), service('free', { cost: usd(0), appIds: ['a'] })])
+  const f = moneyFlow(d)
+  assert.deepEqual([f.total, f.from.map((x) => x.id), f.to.map((x) => [x.id, x.value])], [20, ['host'], [['a', 10], ['b', 10]]])
+  for (const l of f.links) assert.ok(f.from.some((x) => x.id === l.from) && f.to.some((x) => x.id === l.to))
+  assert.deepEqual(moneyFlow(toData([app('a'), service('refund', { cost: usd(-90), appIds: ['a'] })])), { total: 0, from: [], to: [], links: [] })
+})
+
 test('the checklist says what is written down, missing or wrong', () => {
   const now = Date.parse('2027-01-01')
   const env = (id: string, type: string, o = {}) => rec({ id, kind: 'environment', appId: 'a', name: type, type, ...o })

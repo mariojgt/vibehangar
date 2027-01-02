@@ -26,7 +26,7 @@ function stack<T extends { id: string; name: string; value: number }>(list: T[],
 
 /** Money from each payee to each app. Widths are to scale. */
 export function MoneyFlowChart({ d }: { d: Data }) {
-  const [over, setOver] = useState<{ from?: string; to?: string } | null>(null)
+  const [under, setOver] = useState<{ from?: string; to?: string } | null>(null)
   const { left, right, ribbons, height, total } = useMemo(() => {
     const f = moneyFlow(d)
     const l = stack(f.from, f.total)
@@ -41,6 +41,9 @@ export function MoneyFlowChart({ d }: { d: Data }) {
     for (const x of [...list].sort((a, b) => order.get(a.from)! - order.get(b.from)!)) ((x.y1 = at.get(x.to)!.next), (at.get(x.to)!.next += x.h))
     return { left: l.nodes, right: r.nodes, ribbons: list, height, total: f.total }
   }, [d])
+  // What the pointer is on can go away while it is there, when another device changes it.
+  const has = (id?: string) => !id || left.some((n) => n.id === id) || right.some((n) => n.id === id)
+  const over = under && has(under.from) && has(under.to) ? under : null
   const cur = d.settings.currency
   // Ribbons wear the color of the app, because every app has one and many brands are black.
   const tint = (id: string) => {

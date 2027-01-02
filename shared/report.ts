@@ -459,10 +459,9 @@ export interface MoneyFlow {
   to: { id: string; name: string; value: number }[]
   links: { from: string; to: string; value: number }[]
 }
-/** Who gets the money and which app it is for. Domains count as one payee, and the smallest services are put together. */
+/** Who gets the money and which app it is for. Domains count as one payee, and the smallest services are put together. A credit is not a payment, so it is left out. */
 export function moneyFlow(d: Data, max = 9): MoneyFlow {
-  const { lines, byApp, monthly } = costReport(d)
-  const paid = lines.filter((l) => l.monthly)
+  const paid = costReport(d).lines.filter((l) => l.monthly! > 0)
   const services = paid.filter((l) => l.type === 'service')
   const shown = new Set((services.length > max ? services.slice(0, max - 1) : services).map((l) => l.id))
   const from = new Map<string, MoneyFlow['from'][number]>()
@@ -480,10 +479,13 @@ export function moneyFlow(d: Data, max = 9): MoneyFlow {
       links.set(`${id}>${app}`, link)
     }
   }
+  const to = new Map<string, number>()
+  for (const l of links.values()) to.set(l.to, (to.get(l.to) ?? 0) + l.value)
+  const names = new Map(d.apps.map((a) => [a.id, a.name]))
   return {
-    total: monthly,
+    total: paid.reduce((n, l) => n + l.monthly!, 0),
     from: [...from.values()].sort((a, b) => Number(a.id === 'rest') - Number(b.id === 'rest') || b.value - a.value),
-    to: byApp.map((a) => ({ id: a.id ?? 'none', name: a.name, value: a.monthly })).sort((a, b) => Number(a.id === 'none') - Number(b.id === 'none') || b.value - a.value),
+    to: [...to].map(([id, value]) => ({ id, name: names.get(id) ?? 'No app', value })).sort((a, b) => Number(a.id === 'none') - Number(b.id === 'none') || b.value - a.value),
     links: [...links.values()],
   }
 }

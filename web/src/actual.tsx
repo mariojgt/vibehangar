@@ -1,4 +1,4 @@
-import { actuals, type Actual } from '../../shared/live.ts'
+import { actuals, asPrice, type Actual } from '../../shared/live.ts'
 import type { Connection, Data, LiveCost, Service } from '../../shared/model.ts'
 import { convert, money, perMonth } from '../../shared/report.ts'
 import { ProviderIcon } from './icons.tsx'
@@ -24,7 +24,7 @@ function History({ a }: { a: Actual }) {
     <div>
       <ol className="flex h-24 items-stretch gap-1 border-b border-line">{months.map((m, i) => (
         <li key={m.month} tabIndex={0} aria-label={label(m)} className="group relative flex min-w-0 flex-1 flex-col justify-end rounded-t-md hover:bg-ink/4">
-          <span className={cx('mx-auto w-full max-w-9 rounded-t-[4px]', m.month === now ? 'bg-series/45' : 'bg-series')} style={{ height: `${(m.total / max) * 100}%`, minHeight: m.total ? 2 : 0 }} />
+          <span className={cx('mx-auto w-full max-w-9 rounded-t-[4px]', m.month === now ? 'bg-series/45' : 'bg-series')} style={{ height: `${Math.max(0, m.total / max) * 100}%`, minHeight: m.total > 0 ? 2 : 0 }} />
           <span role="tooltip" className={cx('pointer-events-none absolute bottom-[calc(100%+6px)] z-10 w-max rounded-lg bg-ink px-2.5 py-1 text-[0.87rem] text-surface opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100', i < months.length / 2 ? 'left-0' : 'right-0')}>{label(m)}</span>
         </li>
       ))}</ol>
@@ -48,11 +48,11 @@ function AccountCost({ a }: { a: Actual }) {
   useData()
   const { connection: c, service: s, last, currency } = a
   const saved = s?.cost && s.cost.currency === currency && s.cost.interval !== 'once' ? cents(perMonth(s.cost)) : null
-  const same = last !== undefined && saved === last.total
-  const use = () => s && last && void act((v) => v.patch<Service>(s.id, { cost: { amount: last.total, currency, interval: 'usage' } }), 'Price updated')
+  const same = last !== undefined && saved === asPrice(last).amount
+  const use = () => s && last && void act((v) => v.patch<Service>(s.id, { cost: asPrice(last) }), 'Price updated')
   const keep = (on: boolean) => void act(async (v) => {
     await v.patch<Connection>(c.id, { updatePrice: on })
-    if (on && s && last && !same) await v.patch<Service>(s.id, { cost: { amount: last.total, currency, interval: 'usage' } })
+    if (on && s && last && !same) await v.patch<Service>(s.id, { cost: asPrice(last) })
   }, 'Saved')
   const shown = last ?? a.months.at(-1)!
   return (

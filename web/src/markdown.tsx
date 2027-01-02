@@ -19,7 +19,8 @@ function inline(s: string): ReactNode[] {
 }
 
 export function Markdown({ text }: { text: string }) {
-  const lines = text.replace(/\r/g, '').split('\n')
+  // The last two are line breaks as well, and "." in an expression stops at them.
+  const lines = text.split(/\r\n?|[\n\u2028\u2029]/)
   const out: ReactNode[] = []
   let i = 0
   while (i < lines.length) {
@@ -59,7 +60,8 @@ export function Markdown({ text }: { text: string }) {
       continue
     }
     const para: string[] = []
-    for (; i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|\s*```|\s*~~~)/.test(lines[i]!) && !item.test(lines[i]!); i++) para.push(lines[i]!)
+    // Takes one line whatever it is, so this always gets to the end.
+    for (; i < lines.length && (!para.length || (lines[i]!.trim() && !/^(#{1,6}\s|\s*```|\s*~~~)/.test(lines[i]!) && !item.test(lines[i]!))); i++) para.push(lines[i]!)
     out.push(<p key={key}>{inline(para.join(' '))}</p>)
   }
   return <div className="max-w-[75ch] space-y-3 [overflow-wrap:anywhere]">{out}</div>
