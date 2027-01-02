@@ -7,10 +7,11 @@ import { real, writePrivate } from './files.ts'
 
 // The app was called App Tracker before. Its variables and its folder still work.
 const env = (name: string) => process.env[`VIBEHANGAR_${name}`] || process.env[`APP_TRACKER_${name}`]
-const dir = () => env('HOME') || join(homedir(), '.vibehangar')
+/** The folder of this program, with the login of this computer. */
+export const ownFolder = (): string => env('HOME') || join(homedir(), '.vibehangar')
 /** Where a file of this program is: in its folder, or in the old one when it is only there. */
 export function ownFile(name: string): string {
-  const now = join(dir(), name)
+  const now = join(ownFolder(), name)
   const before = join(homedir(), '.app-tracker', name)
   return !env('HOME') && !existsSync(now) && existsSync(before) ? before : now
 }
@@ -42,8 +43,8 @@ export function loadConfig(): Config {
 }
 
 export function saveConfig(c: Config): void {
-  mkdirSync(dir(), { recursive: true, mode: 0o700 })
-  writePrivate(real(join(dir(), 'config.json')), JSON.stringify(c, null, 2) + '\n')
+  mkdirSync(ownFolder(), { recursive: true, mode: 0o700 })
+  writePrivate(real(join(ownFolder(), 'config.json')), JSON.stringify(c, null, 2) + '\n')
 }
 
 export async function connect(): Promise<Vault> {

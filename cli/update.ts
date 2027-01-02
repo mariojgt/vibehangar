@@ -1,12 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { chmodSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { Api } from '../shared/api.ts'
 import { isNewer } from '../shared/text.ts'
 import type { Vault } from '../shared/vault.ts'
 import { lastAddress, ownFile } from './config.ts'
 import { writePrivate } from './files.ts'
+import { fromNpm, program, putProgram } from './place.ts'
 
-const program = () => realpathSync(process.argv[1]!)
+const FROM_NPM = 'npm install -g vibehangar@latest, or start it with npx vibehangar@latest'
 /** The one file that the server hands out. Anything else is the code itself, or belongs to a container. */
 const isOneFile = () => program().endsWith('.mjs')
 
@@ -14,6 +14,7 @@ const isOneFile = () => program().endsWith('.mjs')
 export async function update(version: string): Promise<string> {
   const vault = lastAddress()
   if (!vault) throw new Error('Not connected yet, so there is no server to get it from. Run login first.')
+  if (fromNpm()) throw new Error(`This one came from npm. Get the newest with: ${FROM_NPM}`)
   if (!isOneFile()) throw new Error('This is not the single file that the server hands out. Update it the way you installed it.')
   const now = (await new Api(vault).json<{ version: string }>('GET', '/status')).version
   if (!isNewer(now, version)) return `This is the newest one that your server has, ${version}.`
@@ -21,17 +22,7 @@ export async function update(version: string): Promise<string> {
   const r = await fetch(from, { redirect: 'error' }).catch(() => null)
   const text = r?.ok ? await r.text() : ''
   if (!text.startsWith('#!/usr/bin/env node\n')) throw new Error(`${from} did not answer with the program. Nothing was changed.`)
-  const file = program()
-  const next = `${file}.${process.pid}.mjs`
-  try {
-    writeFileSync(next, text, { flag: 'wx', mode: 0o755 })
-    // It has to start before it takes the place of one that works.
-    if (execFileSync(process.execPath, [next, '--version'], { encoding: 'utf8', timeout: 20000 }).trim() !== now) throw new Error('The new program says that it is another version. Nothing was changed.')
-    chmodSync(next, 0o755)
-    renameSync(next, file)
-  } finally {
-    rmSync(next, { force: true })
-  }
+  putProgram(program(), text, now)
   return `Updated from ${version} to ${now}. Restart your AI tools, so that they use it too.`
 }
 
@@ -50,5 +41,5 @@ export function oldProgram(vault: Vault, version: string, always = false): strin
   } catch {
     // Then it is said again the next time.
   }
-  return `This program is ${version}, and your server has ${vault.serverVersion}. Get the new one with: node ${/[^\w./-]/.test(program()) ? JSON.stringify(program()) : program()} update`
+  return `This program is ${version}, and your server has ${vault.serverVersion}. Get the new one with: ${fromNpm() ? FROM_NPM : `node ${/[^\w./-]/.test(program()) ? JSON.stringify(program()) : program()} update`}`
 }
