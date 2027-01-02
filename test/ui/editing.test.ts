@@ -63,8 +63,8 @@ test('a box opens with the keyboard', async () => {
 
 test('variables: paste, reveal, copy, change, bring back, delete and restore', async () => {
   await open(p, '/apps/tidewatch/variables')
-  await p.getByRole('button', { name: 'Paste .env' }).first().click()
-  await p.getByLabel('.env content').fill('# Uploads\nR2_SECRET="abc def"\nCRON_SECRET=xyz')
+  await p.getByRole('button', { name: 'Paste', exact: true }).first().click()
+  await p.getByLabel('Names and values').fill('# Uploads\nR2_SECRET="abc def"\nCRON_SECRET=xyz')
   await p.getByText('2 variables found').waitFor()
   await p.getByRole('button', { name: 'Save variables' }).click()
   await p.getByText('2 added, 0 changed').waitFor()
@@ -97,6 +97,38 @@ test('variables: paste, reveal, copy, change, bring back, delete and restore', a
   await p.getByText('R2_SECRET', { exact: true }).waitFor()
   await p.getByRole('button', { name: 'Restore' }).first().click()
   await p.getByText('The trash is empty').waitFor()
+})
+
+test('paste: a list from somewhere else, and a key that has no name', async () => {
+  const before = ui.problems.length
+  await open(p, '/apps/tidewatch/variables')
+  const paste = p.getByRole('button', { name: 'Paste', exact: true }).first()
+  await paste.click()
+  const box = p.getByLabel('Names and values')
+  await box.fill('just some words')
+  await p.getByText('No names with values found').waitFor()
+  assert.ok(await p.getByRole('button', { name: 'Save variables' }).isDisabled())
+  await box.fill('{"QUEUE_URL": "https://queue.example.com", "QUEUE_SIZE": 5, "QUEUE_NOTE": ""}')
+  await p.getByText('3 variables found, read as JSON').waitFor()
+  await p.getByRole('list', { name: 'Found' }).getByText('QUEUE_NOTE is empty').waitFor()
+  await p.getByRole('button', { name: 'Save variables' }).click()
+  await p.getByText('3 added, 0 changed').waitFor()
+
+  await paste.click()
+  const value = `gh${'p'}_${'aZ3kQ9xV7mB2'.repeat(3)}`
+  await box.fill(value)
+  const name = p.getByRole('dialog').getByLabel('Name', { exact: true })
+  assert.equal(await name.inputValue(), 'GITHUB_TOKEN')
+  await name.fill('not a name')
+  assert.ok(await p.getByRole('button', { name: 'Save variable' }).isDisabled())
+  await name.fill('QUEUE_URL')
+  await p.getByText('QUEUE_URL is saved already and will get the new value').waitFor()
+  await name.fill('GH_DEPLOY_TOKEN')
+  await p.getByRole('button', { name: 'Save variable' }).click()
+  await p.getByText('1 added, 0 changed').waitFor()
+  await p.getByRole('button', { name: 'Show GH_DEPLOY_TOKEN' }).click()
+  await p.locator('li code', { hasText: value }).waitFor()
+  assert.deepEqual(ui.problems.slice(before), [])
 })
 
 test('what the host has and this vault does not is shown until it is marked as fine', async () => {

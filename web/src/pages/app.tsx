@@ -1,12 +1,13 @@
 import { Check, ChevronDown, ClipboardPaste, Code, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, ShieldAlert, Trash2, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
-import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
+import { formatDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { EDITORS, openLink, type Editor } from '../../../shared/editors.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORIES, CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type FileEntry, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { environmentsOf, variables, variablesOf } from '../../../shared/lookup.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
+import { readPasted } from '../../../shared/paste.ts'
 import { deleteRecord, readVariables, renderDotenv, setVariables } from '../../../shared/ops.ts'
 import { providerOfServer, PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
@@ -346,7 +347,7 @@ function VariablesTab({ app, d }: TabProps) {
         {envs.length > 1 && <Button look="quiet" small icon={Columns3} onClick={() => setCompare(!compare)}>{compare ? 'Back to one environment' : 'Compare environments'}</Button>}
         <span className="flex-1" />
         {!compare && <>
-          <Button icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste .env</Button>
+          <Button icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste</Button>
           <Button look="primary" icon={Plus} onClick={() => setEditing('new')}>Add variable</Button>
         </>}
       </div>
@@ -384,11 +385,11 @@ function VariablesTab({ app, d }: TabProps) {
                 })}
               </ul>
             </>
-          ) : <Empty title={`No variables in ${env.name}`} action={<Button icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste .env</Button>}>Paste a whole .env file and each key is linked to its service. Or let your AI tool import it.</Empty>}
+          ) : <Empty title={`No variables in ${env.name}`} action={<Button icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste</Button>}>Paste a whole .env file and each key is linked to its service. Or let your AI tool import it.</Empty>}
         </Card>
       )}
       <VariableDialog key={editing === 'new' ? `new-${env.id}` : (editing?.id ?? 'none')} target={editing} env={env} d={d} app={app} onClose={() => setEditing(null)} />
-      <PasteDialog open={pasting} env={env} onClose={() => setPasting(false)} />
+      <PasteDialog open={pasting} env={env} d={d} onClose={() => setPasting(false)} />
     </div>
   )
 }
@@ -497,11 +498,15 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   )
 }
 
-function PasteDialog({ open, env, onClose }: { open: boolean; env: Rec<Environment>; onClose: () => void }) {
+function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Environment>; d: Data; onClose: () => void }) {
   const [text, setText] = useState('')
+  const [name, setName] = useState<string | null>(null)
   const [busy, run] = useBusy()
-  const pairs = useMemo(() => parseDotenv(text), [text])
-  useEffect(() => void (open || setText('')), [open])
+  const found = useMemo(() => readPasted(text), [text])
+  useEffect(() => void (open || (setText(''), setName(null))), [open])
+  const pairs = found.kind ? found.pairs.map((p) => ({ ...p, key: name ?? p.key })) : found.pairs
+  const saved = new Set(variables(d, env.id).map((s) => s.key))
+  const fine = pairs.length > 0 && pairs.every((p) => VARIABLE_NAME.test(p.key))
   const save = async () => {
     let msg = ''
     if (await act(async (v) => {
@@ -514,12 +519,18 @@ function PasteDialog({ open, env, onClose }: { open: boolean; env: Rec<Environme
     }
   }
   return (
-    <Dialog kind="modal" className="wide" open={open} typed={() => !!text.trim()} onClose={onClose} title={`Paste .env into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${pairs.length} ${pairs.length === 1 ? 'variable' : 'variables'} found` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!pairs.length} busy={busy} onClick={() => void run(save)}>Save variables</Button></>}>
-      <Textarea aria-label=".env content" value={text} onChange={(e) => setText(e.target.value)} rows={12} autoFocus className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
+    <Dialog kind="modal" className="wide" open={open} typed={() => !!text.trim()} onClose={onClose} title={`Paste into ${env.name}`} footer={<><p className="flex-1 text-ink2">{pairs.length ? `${plural(pairs.length, 'variable')} found${found.as ? `, read as ${found.as}` : ''}` : ''}</p><Button look="quiet" onClick={onClose}>Cancel</Button><Button look="primary" disabled={!fine} busy={busy} onClick={() => void run(save)}>Save {pairs.length === 1 ? 'variable' : 'variables'}</Button></>}>
+      <p className="mb-2 text-[0.95rem] text-ink2">A .env file, JSON, YAML, a table, the output of a host's tool, or just one key. You can also drop a file here.</p>
+      <Textarea aria-label="Names and values" value={text} onChange={(e) => (setText(e.target.value), setName(null))} rows={pairs.length ? 7 : 11} autoFocus spellCheck={false} autoComplete="off" className="font-mono text-[0.87rem]" placeholder={'STRIPE_SECRET_KEY=sk_live_…\nDATABASE_URL=postgres://…'} onDrop={(e) => {
         const f = e.dataTransfer.files[0]
         if (f) (e.preventDefault(), void f.text().then(setText))
       }} />
-      <p className="mt-2 text-[0.9rem] text-ink2">You can also drop a file here. Variables that already exist get the new value, and the old one stays under Earlier versions.</p>
+      {found.kind ? (
+        <Field label="Name" hint={`This looks like a ${found.kind}. Use the name that your code reads.`} className="mt-4"><Input value={pairs[0]!.key} onChange={(e) => setName(e.target.value.trim())} spellCheck={false} className="font-mono text-[0.9rem]" /></Field>
+      ) : pairs.length > 0 ? (
+        <ul aria-label="Found" className="mt-3 flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">{pairs.map((p) => <li key={p.key} className={cx('rounded-md px-2 py-1 font-mono text-[0.84rem] [overflow-wrap:anywhere]', p.value ? 'bg-sunken' : 'bg-warn-soft text-warn')}><Breaks>{p.key}</Breaks>{!p.value && <span className="font-sans"> is empty</span>}</li>)}</ul>
+      ) : text.trim() ? <p role="status" className="mt-3">No names with values found. Write them as NAME=value, one on each line.</p> : null}
+      {pairs.some((p) => saved.has(p.key)) && <p className="mt-3 text-[0.95rem] text-ink2">{pairs.length === 1 ? `${pairs[0]!.key} is` : `${plural(pairs.filter((p) => saved.has(p.key)).length, 'of them is', 'of them are')}`} saved already and will get the new value. The old one stays under Earlier versions.</p>}
     </Dialog>
   )
 }
