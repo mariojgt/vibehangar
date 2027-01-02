@@ -1,16 +1,13 @@
 import { deviceName, nameOf, plural } from '../../../shared/text.ts'
 import { Download, Fingerprint, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import type { AuditEntry, PasskeyInfo, SecondStep, SecretsScope, TokenInfo } from '../../../shared/api.ts'
-import { AiCard } from '../ai.tsx'
+import { useEffect, useState } from 'react'
+import type { AuditEntry, PasskeyInfo, SecondStep, TokenInfo } from '../../../shared/api.ts'
 import { makeBackup } from '../../../shared/backup.ts'
-import { changePassword, createBackupToken, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
-import { CLIENTS } from '../../../shared/clients.ts'
+import { changePassword, createBackupToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import type { Entity } from '../../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../../shared/password.ts'
 import { changeLocks } from '../../../shared/rekey.ts'
 import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
-import { AiIcon } from '../icons.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
@@ -18,119 +15,8 @@ import { SecondStepCard } from '../second.tsx'
 import { canUsePasskeys, makePasskey, passkeyHere } from '../passkey.ts'
 import { account, accountHere, act, ADDRESS, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
-import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
-
-// ------------------------------------------------------------------ connect AI
-
-const SECRETS: Record<SecretsScope, { label: string; text: string }> = {
-  use: { label: 'Use, without showing them', text: 'It can save keys and write .env files. The tools only return key names. An AI with access to your files could still open a .env it wrote.' },
-  none: { label: 'No access', text: 'It sees names, services and costs. It never receives the key that decrypts values.' },
-  reveal: { label: 'Show values', text: 'Values can appear in the AI conversation, which usually means they are sent to the AI provider.' },
-}
-
-const CLI = 'node ~/.vibehangar/cli.mjs'
-/** Ways in for an AI that is not a program with MCP settings on this computer. */
-const WAYS: { id: string; name: string; text: ReactNode; code: string }[] = [
-  { id: 'chatgpt', name: 'ChatGPT on the web', text: <>ChatGPT in the browser cannot start programs here. OpenAI's <Ext href="https://developers.openai.com/api/docs/guides/secure-mcp-tunnels">Secure MCP Tunnel</Ext> connects it without putting Vibehangar online. Follow that guide and use this as the MCP command, with the full path to your home folder.</>, code: 'node /Users/you/.vibehangar/cli.mjs mcp' },
-  { id: 'http', name: 'n8n, Open WebUI, Docker', text: 'For tools that connect to an address. It prints the address and a key, answers only programs on this computer, and runs until you stop it.', code: `${CLI} mcp --http` },
-  { id: 'shell', name: 'No MCP support', text: 'Any AI that can run commands has the same tools. Tell it to run the first line to see them.', code: `${CLI} tools\n${CLI} call get_app '{"app": "my-app"}'` },
-]
-function ChooseAi() {
-  const [id, setId] = useState('claude-code')
-  const ai = CLIENTS.find((c) => c.id === id)
-  const way = WAYS.find((w) => w.id === id)
-  const pick = (x: { id: string; name: string }, icon: ReactNode) => (
-    <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} className={cx('flex min-h-12 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left leading-tight font-medium transition-[background-color,box-shadow]', id === x.id ? 'bg-soft shadow-[inset_0_0_0_2px_var(--color-accent-ink)]' : 'shadow-card hover:bg-ink/4')}>
-      {icon}<span className="min-w-0 text-[0.94rem]">{x.name}</span>
-    </button>
-  )
-  return (
-    <Card title="3. Choose your AI">
-      <p className="mb-2 text-ink2">Connect every AI tool it finds on this computer, or choose one below.</p>
-      <div className="mb-6 max-w-[60ch]"><CodeBlock wrap code={`${CLI} connect --all`} /></div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">{CLIENTS.map((c) => pick(c, <AiIcon id={c.id} name={c.name} size={28} />))}</div>
-          <div className="grid gap-2 sm:grid-cols-3">{WAYS.map((w) => pick(w, null))}</div>
-        </div>
-        <div aria-live="polite">
-          <h3 className="mb-2 font-display text-[1.2rem] font-semibold tracking-[-0.01em]">{(ai ?? way)!.name}</h3>
-          {ai && <>
-            <p className="mb-2 text-ink2">{ai.files || ai.id === 'claude-code' ? 'This adds Vibehangar to its settings and keeps everything else in them.' : 'This prints what to paste, with the right paths for your computer.'}</p>
-            <CodeBlock wrap code={`${CLI} connect ${ai.id}`} />
-            <p className="mt-3 text-ink2">{ai.then}</p>
-          </>}
-          {way && <><p className="mb-2 text-ink2">{way.text}</p><CodeBlock wrap code={way.code} /></>}
-        </div>
-      </div>
-    </Card>
-  )
-}
-
-export function ConnectPage({ cli }: { cli?: boolean }) {
-  const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
-  // Those for backups are under Settings.
-  const forAi = (tokens ?? []).filter((t) => !t.scopes.backup)
-  const [name, setName] = useState('My computer')
-  const [write, setWrite] = useState(true)
-  const [secrets, setSecrets] = useState<SecretsScope>('use')
-  const [days, setDays] = useState('90')
-  const [token, setToken] = useState<string | null>(null)
-  const [busy, run] = useBusy()
-  const url = ADDRESS
-  const signIn = `${CLI} login ${url}`
-  const add = async () => {
-    await act(async (v) => setToken(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
-    reload()
-  }
-  return (
-    <Page title={cli ? 'Use the command line' : 'Connect AI'} sub={cli ? 'A small program on your computer finds your projects and fills in their keys. It decrypts there, so the server still only sees encrypted data.' : 'Your AI tools read and update Vibehangar through a small program on your computer. It decrypts there, so the server still only sees encrypted data.'}>
-      {!cli && <AiCard />}
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card title="1. Get the program">
-          <p className="mb-3 text-ink2">Run this on your computer. It needs Node 22 or newer.</p>
-          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${location.origin + FRONT}/cli.mjs -o ~/.vibehangar/cli.mjs`} />
-          <p className="mt-4 mb-2 text-ink2">After step 2 you sign in with this, and it asks for your token.</p>
-          <CodeBlock wrap code={signIn} />
-        </Card>
-        <Card title="2. Create a token">
-          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), void run(add))}>
-            <Field label="Name" hint="One token can serve all your AI tools. The activity log shows which one it was."><Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} /></Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Apps, services and costs"><Select value={String(write)} onChange={(e) => setWrite(e.target.value === 'true')}><option value="true">Read and edit</option><option value="false">Read only</option></Select></Field>
-              <Field label="Stops working after"><Select value={days} onChange={(e) => setDays(e.target.value)}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="">Never</option></Select></Field>
-            </div>
-            <Field label="Secret values" hint={SECRETS[secrets].text}><Select value={secrets} onChange={(e) => setSecrets(e.target.value as SecretsScope)}>{(['use', 'none', 'reveal'] as const).map((s) => <option key={s} value={s}>{SECRETS[s].label}</option>)}</Select></Field>
-            <Button type="submit" look="primary" busy={busy}>Create token</Button>
-          </form>
-        </Card>
-      </div>
-      {!cli && <ChooseAi />}
-      <Card title={`${cli ? 3 : 4}. Bring in your apps`}>
-        <p className="mb-3 max-w-[75ch] text-ink2">{!cli && <>Ask your AI tool: <strong className="font-medium text-ink">"Scan my projects folder with Vibehangar, show me what you found, then save it."</strong> Or use the command line. </>}The first command only looks, the second one saves. Put your own projects folder in place of ~/code.</p>
-        <CodeBlock wrap code={'node ~/.vibehangar/cli.mjs scan ~/code\nnode ~/.vibehangar/cli.mjs scan ~/code --save'} />
-      </Card>
-      <Card title="Tokens" flush>
-        {forAi.length ? <ul>{forAi.map((t) => {
-          const expired = t.expiresAt !== null && t.expiresAt < Date.now()
-          return (
-            <li key={t.id} className="flex items-center gap-4 border-b border-line py-2.5 pr-3 pl-5 last:border-0">
-              <div className="min-w-0 flex-1"><p className="flex items-center gap-2 font-medium">{t.name}{expired ? <Tag tone="bad">Expired</Tag> : t.paused && <Tag tone="warn">Off</Tag>}</p><p className="text-[0.9rem] text-ink2">{t.scopes.write ? 'Can edit' : 'Read only'}. Secrets: {SECRETS[t.scopes.secrets].label.toLowerCase()}. {t.lastUsedAt ? `Last used ${ago(t.lastUsedAt)}` : 'Never used'}.{t.expiresAt && !expired ? ` Ends ${new Date(t.expiresAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}.` : ''}</p></div>
-              {!expired && <Toggle labelHidden label={`${t.name} can be used`} checked={!t.paused} onChange={(on) => void act((v) => v.api.json('POST', `/tokens/${t.id}`, { paused: !on }), on ? `${t.name} is on` : `${t.name} is off`).then(reload)} />}
-              <ConfirmButton label="Revoke" small question={`${t.name} loses access for good. If you think the token was stolen, also replace the keys it could read.`} onConfirm={() => void act((v) => v.api.json('DELETE', `/tokens/${t.id}`), 'Token revoked').then(reload)} />
-            </li>
-          )
-        })}</ul> : tokens && <p className="px-5 pb-4 text-ink2">No tokens yet.</p>}
-      </Card>
-      <Dialog kind="modal" className="wide" open={!!token} onClose={() => setToken(null)} title="Sign in with your token" footer={<><span className="flex-1" /><Button look="primary" onClick={() => setToken(null)}>Done</Button></>}>
-        <p className="mb-2 text-ink2">First run this on your computer. It asks for the token.</p>
-        <CodeBlock wrap code={signIn} label="Copy command" />
-        <p className="mt-4 mb-2 text-ink2">Then copy the token and paste it there. It is shown once, and anyone who has it gets the access you chose.</p>
-        {token && <CodeBlock wrap code={token} label="Copy token" />}
-      </Dialog>
-    </Page>
-  )
-}
+import { CLI } from './connect.tsx'
+import { ago, Button, Card, CodeBlock, ConfirmButton, Dialog, download, Empty, Field, Input, Page, PasswordInput, Segmented, Select, useBusy } from '../ui.tsx'
 
 // ------------------------------------------------------------------ activity
 

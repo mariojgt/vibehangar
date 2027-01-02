@@ -126,7 +126,7 @@ Projects are matched to your apps by repository, address or name, and new ones b
 
 ## Connect your AI tools
 
-Open **Connect AI** in the web app, create a token and run the commands it shows:
+Open **Connect AI** in the web app, create a token and paste the one command it shows. It does these steps, and the page also has a text with which your AI can do the setup for you:
 
 ```sh
 mkdir -p ~/.vibehangar
