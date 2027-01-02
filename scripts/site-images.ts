@@ -1,7 +1,8 @@
-/** Draws the pictures that show up when someone shares a link to the public site: node scripts/site-images.ts */
-import { mkdirSync, readFileSync } from 'node:fs'
+/** Draws the pictures of the public site: the ones for shared links, and those of the app with its demo data. Run `npm run build` and then `node scripts/site-images.ts`. */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { demo, open, startUi, unlock } from '../test/ui/browser.ts'
 
 const root = join(import.meta.dirname, '..')
 const font = readFileSync(join(root, 'node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2')).toString('base64')
@@ -20,3 +21,21 @@ for (const [file, title, text] of cards) {
   await p.screenshot({ path: join(root, 'site/og', file) })
 }
 await browser.close()
+
+const ui = await startUi()
+try {
+  const { url } = await demo(ui)
+  const p = await ui.page({ colorScheme: 'dark' })
+  await unlock(p, url)
+  const cdp = await p.context().newCDPSession(p)
+  for (const [name, height] of [['dashboard', 1000], ['keys', 900], ['needs', 900], ['connect', 900], ['tools', 900]] as const) {
+    await p.setViewportSize({ width: 1440, height })
+    await open(p, `/${name === 'dashboard' ? '' : name}`)
+    await p.evaluate(() => document.fonts.ready)
+    await p.waitForTimeout(400)
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: 82 })
+    writeFileSync(join(root, `site/site/${name}.webp`), Buffer.from(data, 'base64'))
+  }
+} finally {
+  await ui.stop()
+}
