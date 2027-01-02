@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { PASSWORD } from '../../scripts/demo-data.ts'
 import { createToken, createVault, unlock as signIn, unlockWithRecovery } from '../../shared/auth.ts'
 import { TERMS_VERSION } from '../../shared/legal.ts'
 import { Vault } from '../../shared/vault.ts'
+import { cli } from '../helpers.ts'
 import { open, startUi } from './browser.ts'
 
 test('settings: a new recovery key needs the password, other devices can be locked, and wrong passwords are reported', async () => {
@@ -151,6 +155,51 @@ test('the page cannot turn text into code or markup, and a broken link still ope
     await p.getByRole('button', { name: 'Change password' }).click()
     await p.getByText('That is easy to guess').waitFor()
   } finally {
+    await ui.stop()
+  }
+})
+
+test('daily backups are set up from the settings page, and stopped there', async () => {
+  const ui = await startUi()
+  const home = mkdtempSync(join(tmpdir(), 'daily-'))
+  try {
+    const { url } = await ui.server()
+    await createVault(url, 'test-code', PASSWORD)
+    const p = await ui.page()
+    const unlock = async () => {
+      await p.goto(url)
+      await p.getByLabel('Master password').fill(PASSWORD)
+      await p.keyboard.press('Enter')
+      await p.getByRole('button', { name: 'Lock', exact: true }).waitFor()
+    }
+    await unlock()
+    await open(p, '/settings')
+    await p.getByText('No backup yet').waitFor()
+    await p.getByRole('button', { name: 'Set up daily backups' }).click()
+    const dialog = p.getByRole('dialog', { name: 'Back up every day' })
+    await dialog.getByText('backup login').waitFor()
+    const token = (await dialog.locator('code').last().innerText()).trim()
+    const use = { VIBEHANGAR_HOME: join(home, 'own') }
+    const made = await cli(['backup', 'login', url, join(home, 'saved')], use, token)
+    assert.match(made.out, /The first backup is in /, made.err)
+    await dialog.getByRole('button', { name: 'Done' }).click()
+
+    // The page is opened again, because it looks only now and then.
+    await p.reload()
+    await unlock()
+    await open(p, '/settings')
+    await p.getByText('Last backup just now').waitFor()
+    await p.getByText('Last one just now').waitFor()
+    await open(p, '/connect')
+    await p.getByText('No tokens yet.').waitFor()
+    await open(p, '/settings')
+    await p.getByRole('button', { name: 'Remove', exact: true }).click()
+    await p.getByRole('button', { name: 'Remove', exact: true }).last().click()
+    await p.getByText('Token removed').waitFor()
+    assert.match((await cli(['backup'], use)).err, /not valid/)
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    rmSync(home, { recursive: true })
     await ui.stop()
   }
 })

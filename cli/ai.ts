@@ -29,7 +29,7 @@ const KNOWN: [RegExp, string][] = [
   [/\bsk-(?:proj-|svcacct-|or-v1-)?[A-Za-z0-9_-]{32,}/, 'AI provider key'], [/\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}/, 'GitHub token'], [/\bglpat-[\w-]{20,}/, 'GitLab token'],
   [/\bsbp_[a-z0-9]{30,}|\bsb_secret_\w{20,}/, 'Supabase key'], [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, 'AWS access key'], [/\bAIza[\w-]{35}/, 'Google API key'], [/\bxox[abeprs]-[\w-]{20,}/, 'Slack token'],
   [/\bre_[A-Za-z0-9]{6,}_[A-Za-z0-9]{16,}/, 'Resend key'], [/\bnpm_[A-Za-z0-9]{36}/, 'npm token'], [/\bSG\.[\w-]{20,}\.[\w-]{30,}/, 'SendGrid key'], [/\bntn_[A-Za-z0-9]{40,}/, 'Notion token'], [/\blin_api_\w{30,}/, 'Linear key'],
-  [/\bfigd_[\w-]{30,}/, 'Figma token'], [/\bhf_[A-Za-z0-9]{30,}/, 'Hugging Face token'], [/\bdop_v1_[a-f0-9]{40,}/, 'DigitalOcean token'], [/\bapptrk_[\w-]{20,}/, 'Vibehangar token'], [/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/, 'Private key'],
+  [/\bfigd_[\w-]{30,}/, 'Figma token'], [/\bhf_[A-Za-z0-9]{30,}/, 'Hugging Face token'], [/\bdop_v1_[a-f0-9]{40,}/, 'DigitalOcean token'], [/\b(?:vhgr|apptrk)_[0-9a-f]{20}_/, 'Vibehangar token'], [/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/, 'Private key'],
 ]
 
 /** JSON as editors write it: with comments, and commas after the last item. */

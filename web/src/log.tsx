@@ -27,6 +27,14 @@ export function useLive<T>(load: () => Promise<T>): T | null {
   return v
 }
 
+/** When somebody, or a program, last made a backup. `null` means never, and `undefined` that it is not known yet. */
+export function useLastBackup(): number | null | undefined {
+  const d = useData()
+  const r = useLive(() => getVault().api.json<{ at: number | null }>('GET', '/backup/last'))
+  // The server's own list does not go back forever.
+  return r ? Math.max(r.at ?? 0, d.settings.lastBackupAt ?? 0) || null : undefined
+}
+
 const ACTIONS: Record<string, [text: string, icon: LucideIcon]> = {
   'vault.created': ['created the vault', LockKeyhole], login: ['signed in', LogIn], 'login.recovery': ['signed in with the recovery key', LogIn], 'login.passkey': ['signed in with a passkey', LogIn], 'login.failed': ['tried a wrong password', ShieldAlert],
   'record.created': ['added', Plus], 'record.updated': ['changed', Pencil], 'record.deleted': ['deleted', Trash2], 'record.restored': ['restored', RotateCcw], 'live.refreshed': ['refreshed', RefreshCw], 'secret.read': ['read the value of', KeyRound], 'file.read': ['downloaded', Download],

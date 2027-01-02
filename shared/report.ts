@@ -128,6 +128,13 @@ export function since(t: number, now = Date.now()): string {
   return `${n} ${unit}s ago`
 }
 
+/** A reminder when a vault that holds keys has no backup, or only an old one. */
+export function backupIssue(d: Data, last: number | null | undefined, now = Date.now()): Issue | undefined {
+  const keys = d.secrets.length + d.files.length
+  if (last === undefined || keys < 3 || (last && now - last < 30 * 86400000)) return undefined
+  return { level: 'warning', title: last ? `The last backup was made ${since(last, now)}` : 'There is no backup yet', detail: `If this vault is lost, the ${keys} keys and files in it are too. Download a backup, or let your computer make one every day.`, link: 'settings' }
+}
+
 /** Apps that cost money every month although nobody has worked on them for a long time. */
 export function forgotten(d: Data, now = Date.now()): { app: Rec<App>; worked: number; monthly: number }[] {
   const old = d.apps.flatMap((app) => {

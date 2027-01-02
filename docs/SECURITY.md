@@ -55,6 +55,10 @@ flowchart TD
 - Vibehangar only reads. Vercel and Netlify have no read-only tokens, so a stolen one could change things there. Give them an end date.
 - An AI token needs "edit" and "use secret values" to refresh accounts. The tools return project names, commit titles and error titles, which were written by others. The tools tell the agent to treat them as data.
 
+## Daily backups
+
+A token for daily backups can download the encrypted backup and nothing else. It holds no keys, and the switch for AI access does not stop it. Whoever steals it has what somebody with a stolen backup has: they still need your master password. Remove it under **Settings** to stop it.
+
 ## AI tools on your computer
 
 - `mcp --http` decrypts on your computer like the normal MCP server. It listens on 127.0.0.1 only, asks for a key, and refuses requests that come from a web page on another site. The key is in `~/.vibehangar/http-key`, readable only by you.

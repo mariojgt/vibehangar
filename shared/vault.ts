@@ -56,6 +56,7 @@ export class Vault {
     const { auth, wrapKey } = await splitSecret(secret, 'token')
     const api = new Api(url, `t.${id}.${auth}`)
     const me = await api.json<SessionInfo>('GET', '/session')
+    if (me.scopes.backup) throw new Error('This token can only make backups. Create one for AI tools under Connect AI.')
     const vault = new Vault(api, await unwrapKeys(me.keys, wrapKey, `token:${id}`), me.scopes)
     await vault.sync()
     return vault

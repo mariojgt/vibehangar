@@ -20,6 +20,7 @@ import { connectable, connectTo, launch, stateOf } from './connect.ts'
 import { httpKey, serveHttp } from './http.ts'
 import { syncAccounts } from './sync.ts'
 import { checkApp, findProjects, importScan, scanProject } from './scan.ts'
+import { runBackup, setUpBackup } from './backup.ts'
 import { allNeeds } from '../shared/needs.ts'
 import { CLIENTS, findClient, snippet } from '../shared/clients.ts'
 
@@ -42,6 +43,8 @@ const HELP = `Vibehangar ${VERSION}
   where [app]                     Where each app is: folder on every computer, code, address, host.
                                   --path prints only the folder, e.g. cd "$(vibehangar where shop --path)"
   sync [account] [--now]          Read GitHub, Vercel, Netlify, AWS and Sentry again when it is time
+  backup                          Save an encrypted backup, and remove the ones that are too old
+  backup login <url> [folder]     Set that up, with a token from the web app (Settings)
   live                            Releases, builds, alerts and errors of each app
   mcp                             Start the MCP server. AI tools do this themselves
   mcp --http [--port 7421]        The same over HTTP, for tools that cannot start a program
@@ -85,6 +88,15 @@ async function main(argv: string[]): Promise<void> {
   const say = (s = '') => console.log(s)
   if (o.version) return say(VERSION)
   if (o.help || !p.length) return say(HELP)
+
+  const size = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`)
+  const address = (said = 'http://localhost:7420') => {
+    const url = said.replace(/\/+$/, '')
+    const { protocol, hostname } = new URL(url)
+    if (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !o['allow-http'])
+      throw new Error('This address is not HTTPS, so others on the network could read your sign-in. Use the https:// address, or add --allow-http if the connection is protected another way, such as a VPN.')
+    return url
+  }
 
   switch (p[0]) {
     case 'mcp': {
@@ -136,11 +148,22 @@ async function main(argv: string[]): Promise<void> {
       return say(r.text)
     }
 
+    case 'backup': {
+      if (p[1] === 'login') {
+        const folder = await setUpBackup(address(p[2]), await askToken(), p[3] ?? '~/vibehangar-backups')
+        const r = await runBackup()
+        say(`The first backup is in ${r.path} (${size(r.bytes)}, ${r.items} items).`)
+        if (process.platform === 'win32') return say(`\nTo make one every day, run this once:\n\n  schtasks /create /tn "Vibehangar backup" /sc daily /st 12:00 /tr "'${process.execPath}' '${process.argv[1]}' backup"`)
+        return say(`\nTo make one every day, run this once:\n\n  (crontab -l 2>/dev/null; echo '0 12 * * * "${process.execPath}" "${process.argv[1]}" backup >/dev/null') | crontab -\n\nIt keeps the last two weeks, and one of each month for a year. Put ${folder} in what you already copy to another place.`)
+      }
+      if (p[1]) throw new Error(`Run backup, or backup login <url> [folder]. There is no backup ${p[1]}.`)
+      const r = await runBackup()
+      if (r.warning) console.error(r.warning)
+      return say(`Saved ${r.path} (${size(r.bytes)}, ${r.items} items).${r.removed ? ` Removed ${r.removed} old ${r.removed === 1 ? 'backup' : 'backups'}.` : ''}`)
+    }
+
     case 'login': {
-      const url = (p[1] ?? 'http://localhost:7420').replace(/\/+$/, '')
-      const { protocol, hostname } = new URL(url)
-      if (protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !o['allow-http'])
-        throw new Error('This address is not HTTPS, so others on the network could read your sign-in. Use the https:// address, or add --allow-http if the connection is protected another way, such as a VPN.')
+      const url = address(p[1])
       const token = await askToken()
       const v = await Vault.fromToken(url, token)
       saveConfig({ url, token })

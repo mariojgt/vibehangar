@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AuditEntry, PasskeyInfo, SecretsScope, TokenInfo } from '../../../shared/api.ts'
 import { AiCard } from '../ai.tsx'
 import { makeBackup } from '../../../shared/backup.ts'
-import { changePassword, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
+import { changePassword, createBackupToken, createToken, passwordProof, replaceRecoveryKey } from '../../../shared/auth.ts'
 import { CLIENTS } from '../../../shared/clients.ts'
 import type { Entity } from '../../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../../shared/password.ts'
@@ -12,7 +12,7 @@ import { CURRENCIES, ownWords, RecoveryKeyBox } from '../gate.tsx'
 import { AiIcon } from '../icons.tsx'
 import { restoreDeleted } from '../../../shared/ops.ts'
 import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
-import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLive, useLoad } from '../log.tsx'
+import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, nameOf, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { canUsePasskeys, deviceName, makePasskey, passkeyHere } from '../passkey.ts'
 import { account, accountHere, act, BASE, FRONT, getVault, lockMinutes, message, saveSettings, stillHere, theme, toast, useData, type Theme } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
@@ -67,6 +67,8 @@ function ChooseAi() {
 
 export function ConnectPage({ cli }: { cli?: boolean }) {
   const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
+  // Those for backups are under Settings.
+  const forAi = (tokens ?? []).filter((t) => !t.scopes.backup)
   const [name, setName] = useState('My computer')
   const [write, setWrite] = useState(true)
   const [secrets, setSecrets] = useState<SecretsScope>('use')
@@ -107,7 +109,7 @@ export function ConnectPage({ cli }: { cli?: boolean }) {
         <CodeBlock wrap code={'node ~/.vibehangar/cli.mjs scan ~/code\nnode ~/.vibehangar/cli.mjs scan ~/code --save'} />
       </Card>
       <Card title="Tokens" flush>
-        {tokens?.length ? <ul>{tokens.map((t) => {
+        {forAi.length ? <ul>{forAi.map((t) => {
           const expired = t.expiresAt !== null && t.expiresAt < Date.now()
           return (
             <li key={t.id} className="flex items-center gap-4 border-b border-line py-2.5 pr-3 pl-5 last:border-0">
@@ -182,6 +184,39 @@ export function ActivityPage() {
 
 // ------------------------------------------------------------------ settings
 
+/** Tokens that can only fetch the encrypted backup, for a program that does it every day. */
+function DailyBackup() {
+  const [tokens, reload] = useLoad(() => getVault().api.json<TokenInfo[]>('GET', '/tokens'))
+  const [token, setToken] = useState<string | null>(null)
+  const [busy, run] = useBusy()
+  const mine = tokens?.filter((t) => t.scopes.backup) ?? []
+  const url = location.origin + BASE
+  const add = async () => {
+    await act(async (v) => setToken(await createBackupToken(v, 'Daily backup')))
+    reload()
+  }
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <h3 className="font-medium">Back up every day</h3>
+      <p className="mt-1 mb-3 text-ink2">A small program on your computer or server saves the same encrypted file. Its token can do nothing else, and opens nothing.</p>
+      {mine.length > 0 && <ul className="mb-3 space-y-2">{mine.map((t) => (
+        <li key={t.id} className="flex items-center gap-3">
+          <span className="min-w-0 flex-1"><span className="block font-medium">{t.name}</span><span className="block text-[0.9rem] text-ink2">{t.lastUsedAt ? `Last backup ${ago(t.lastUsedAt)}` : 'Not used yet'}</span></span>
+          <ConfirmButton label="Remove" small question={`The program that uses "${t.name}" makes no more backups. The files it saved stay where they are.`} onConfirm={() => void act((v) => v.api.json('DELETE', `/tokens/${t.id}`), 'Token removed').then(reload)} />
+        </li>
+      ))}</ul>}
+      <Button busy={busy} onClick={() => void run(add)}>{mine.length ? 'Add another computer' : 'Set up daily backups'}</Button>
+      <Dialog kind="modal" className="wide" open={!!token} onClose={() => setToken(null)} title="Back up every day" footer={<><span className="flex-1" /><Button look="primary" onClick={() => setToken(null)}>Done</Button></>}>
+        <p className="mb-2 text-ink2">Run this on the computer that keeps the backups. It needs Node 22 or newer, and asks for the token below.</p>
+        <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs\n${CLI} backup login ${url}`} label="Copy commands" />
+        <p className="mt-4 mb-2 text-ink2">The token. It is shown once.</p>
+        {token && <CodeBlock wrap code={token} label="Copy token" />}
+        <p className="mt-4 text-ink2">The first backup is made right away, in the folder vibehangar-backups. Then it shows one more line, which makes your computer do this every day.</p>
+      </Dialog>
+    </div>
+  )
+}
+
 export function SettingsPage() {
   const d = useData()
   const s = d.settings
@@ -190,6 +225,7 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false)
   const [recovery, setRecovery] = useState<string | null>(null)
   const [minutes, setMinutes] = useState(String(lockMinutes.get()))
+  const last = useLastBackup()
   const used = [...new Set([...d.services, ...d.domains].flatMap((x) => (x.cost?.amount ? [x.cost.currency] : [])))].filter((c) => c !== s.currency)
 
   const change = async () => {
@@ -210,7 +246,8 @@ export function SettingsPage() {
         <div className="space-y-5">
           <Card title="Backup">
             <p className="mb-3 text-ink2">One encrypted file with everything, including stored files. To restore it, start an empty Vibehangar and choose "Restore from a backup file". You need your master password.</p>
-            <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={Download} onClick={() => void backup()}>Download backup</Button><p className="text-ink2">{s.lastBackupAt ? `Last one ${ago(s.lastBackupAt)}` : 'No backup yet'}</p></div>
+            <div className="flex flex-wrap items-center gap-3"><Button look="primary" icon={Download} onClick={() => void backup()}>Download backup</Button><p className="text-ink2">{last ? `Last one ${ago(last)}` : last === null && 'No backup yet'}</p></div>
+            <DailyBackup />
           </Card>
           <Card title="Currency">
             <div className="space-y-4">

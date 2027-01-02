@@ -22,6 +22,8 @@ export type SecretsScope = 'none' | 'use' | 'reveal'
 export interface Scopes {
   write: boolean
   secrets: SecretsScope
+  /** Can download the encrypted backup and nothing else. Such a token has no keys, so it opens nothing. */
+  backup?: true
 }
 export interface Status {
   app: 'vibehangar'
