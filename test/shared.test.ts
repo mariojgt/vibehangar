@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { parseEnv } from 'node:util'
 import { assertKdf, Box, fingerprint, fromB64, fromUtf8, newRecoveryKey, newToken, newVaultKeys, parseToken, randomBytes, recoveryKeyBytes, splitSecret, toB64, unwrapKeys, wrapKeys } from '../shared/crypto.ts'
 import { formatDotenv, holdsValue, parseDotenv } from '../shared/dotenv.ts'
+import { EDITORS, openLink, type Editor } from '../shared/editors.ts'
 import { passwordProblem } from '../shared/password.ts'
 import { appGraph, toMermaid } from '../shared/graph.ts'
 import { appFor } from '../shared/live.ts'
@@ -308,4 +309,13 @@ test('days are counted from the day it is here', () => {
     const code = `import { daysUntil } from './shared/report.ts'; const t = (h) => new Date(2027, 2, 10, h, 30).getTime(); console.log([0, 9, 23].map((h) => daysUntil('2027-03-11', t(h))).join())`
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim(), '1,1,1', tz)
   }
+})
+
+test('a folder is opened by a link, and only a plain folder on this computer', () => {
+  assert.equal(openLink('vscode', '/Users/ana/my apps/shop#1'), 'vscode://file/Users/ana/my%20apps/shop%231/')
+  assert.equal(openLink('cursor', 'C:\\Users\\ana\\shop\\'), 'cursor://file/C:/Users/ana/shop/')
+  assert.equal(openLink('claude', '/Users/ana/a&q=run this'), 'claude-cli://open?cwd=%2FUsers%2Fana%2Fa%26q%3Drun%20this')
+  // Another computer, a way out, no full path, and letters that nobody can see.
+  for (const bad of ['//evil.example/share', '\\\\evil.example\\share', '/\\evil.example/share', 'C:\\\\x', '/Users/ana/../bo', 'shop', '~/shop', '', '/a\u202eb', '/a\nb'])
+    for (const id of Object.keys(EDITORS) as Editor[]) assert.equal(openLink(id, bad), undefined, bad)
 })

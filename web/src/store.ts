@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/api.ts'
+import { EDITORS, type Editor } from '../../shared/editors.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 
@@ -187,6 +188,15 @@ export const theme = {
   },
 }
 media.addEventListener('change', theme.apply)
+
+/** The program this computer opens folders with. */
+export const editor = {
+  get: (): Editor | null => {
+    const x = localStorage.getItem('editor')
+    return x && Object.hasOwn(EDITORS, x) ? (x as Editor) : null
+  },
+  set: (x: Editor) => (localStorage.setItem('editor', x), emit()),
+}
 
 // ---- hash router
 const readRoute = () => {
