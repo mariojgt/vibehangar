@@ -73,6 +73,8 @@ File contents use the secret key too. That is how a token can see that `STRIPE_S
 
 [`shared/connectors.ts`](../shared/connectors.ts) turns each provider's answers into the same shape: projects, events, costs by month, domains and alerts. [`shared/live.ts`](../shared/live.ts) matches projects to apps and compares charges with saved prices. To add a provider, write one function there, add its address to `CONNECTOR_HOSTS`, and add its token guide in `web/src/connect.tsx`. It has to allow requests from a browser (CORS). Cloudflare, for example, does not.
 
+[`shared/registry.ts`](../shared/registry.ts) asks the registry of a domain when it ends. It has a table of the registries that answer a browser. A new ending goes into that table, and the browser is then allowed to reach its registry.
+
 ## What an app needs
 
 [`cli/needs.ts`](../cli/needs.ts) reads a project folder and lists variables the code uses, tools, databases, commands and phone apps. A variable counts as needed when a `.env.example` lists it, or when the code has no default for it and its name looks like a credential or belongs to a known provider. It records names and file paths, never values.

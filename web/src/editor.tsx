@@ -1,4 +1,4 @@
-import { Plus, Trash2, X } from 'lucide-react'
+import { CalendarSearch, Plus, Trash2, X } from 'lucide-react'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, repoUrl, safeUrl, type App, type Cost, type Data, type Domain, type Entity, type Environment, type Interval,
@@ -9,12 +9,13 @@ import { Conflict, saveChanges, saveNew } from '../../shared/forms.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
 import { readAmount } from '../../shared/report.ts'
 import { PROVIDER, PROVIDERS } from '../../shared/providers.ts'
+import { boughtName, canLookUp, lookUp, withRegistry } from '../../shared/registry.ts'
 import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
 import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
 import { ProviderInput } from './picker.tsx'
 import { replaceKey } from './replace.tsx'
-import { act, getVault, go, toast, useData } from './store.ts'
+import { act, getVault, go, message, toast, useData } from './store.ts'
 import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle, useBusy } from './ui.tsx'
 
 export type Editable = App | Environment | Service | Domain | Task
@@ -327,6 +328,31 @@ function ServiceFields({ d, patch, data, isNew }: P<Service> & { data: Data; isN
   )
 }
 
+function AskRegistry({ d, patch }: P<Domain>) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<{ name: string; text: string; bad?: boolean } | null>(null)
+  const name = boughtName(d.name)
+  if (!canLookUp(name)) return null
+  const ask = async () => {
+    setBusy(true)
+    try {
+      const r = await lookUp(name)
+      const { expiresOn, registrar, dnsProvider } = withRegistry(d, r)
+      patch({ expiresOn, registrar, dnsProvider })
+      setSaid({ name, text: r.warning ?? `${name} ends on ${new Date(r.expiresOn).toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' })}.`, bad: !!r.warning })
+    } catch (e) {
+      setSaid({ name, text: message(e), bad: true })
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <Button type="button" small icon={CalendarSearch} busy={busy} onClick={() => void ask()}>Look up the date</Button>
+      <p role="status" className={cx('min-w-0 flex-1 basis-56 text-[0.9rem]', said?.name === name && said.bad ? 'text-danger' : 'text-ink2')}>{said?.name === name ? said.text : `Asks the registry of .${name.split('.').pop()}, which then knows that somebody asked about ${name}.`}</p>
+    </div>
+  )
+}
+
 function DomainFields({ d, patch, data }: P<Domain> & { data: Data }) {
   const envs = data.environments.filter((e) => d.appIds.includes(e.appId))
   const appName = new Map(data.apps.map((a) => [a.id, a.name]))
@@ -343,6 +369,7 @@ function DomainFields({ d, patch, data }: P<Domain> & { data: Data }) {
         <Field label="Login"><Input value={d.account ?? ''} onChange={(e) => patch({ account: e.target.value })} /></Field>
         <Field label="Expires on"><Input type="date" value={d.expiresOn ?? ''} onChange={(e) => patch({ expiresOn: e.target.value || undefined })} /></Field>
       </Row>
+      <AskRegistry d={d} patch={patch} />
       <Toggle checked={!!d.autoRenew} onChange={(autoRenew) => patch({ autoRenew })} label="Renews automatically" />
       <CostFields cost={d.cost} onChange={(cost) => patch({ cost })} currency={data.settings.currency} yearly />
       <Field label="Notes"><Textarea value={d.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} rows={3} /></Field>
