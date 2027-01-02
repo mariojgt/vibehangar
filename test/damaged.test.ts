@@ -66,7 +66,7 @@ test('checking an item changes nothing that fits, and keeps what only a newer ve
     { ...key('K'), fp: 'x', note: '' },
     { kind: 'file', appId: 'a', name: 'f', size: 3, path: 'p' },
     { kind: 'task', appId: 'a', title: 't', done: false, priority: 'high', createdAt: at },
-    { kind: 'settings', currency: 'EUR', rates: { USD: 1.1 }, lastBackupAt: at },
+    { kind: 'settings', currency: 'EUR', rates: { USD: 1.1 }, lastBackupAt: at, dashboard: [{ id: 'w', type: 'costs', size: 'wide', app: 'a', by: 'type' }, { id: 'n', type: 'note', size: 'small', text: 't' }], budgets: [{ id: 'b', of: 'app', key: 'a', limit: 20, currency: 'EUR' }] },
     { kind: 'connection', provider: 'github', name: 'G', projects: { a: null, b: 'x' } },
     { kind: 'live', connectionId: 'c', at, account: 'me', notes: ['n'], domains: [{ name: 'd', autoRenew: true }],
       projects: [{ id: '1', name: 'p', private: true, domains: ['d'], deploy: { state: 'ok', at }, alerts: { critical: 0, high: 1, medium: 0, low: 0 }, errors: { open: 1, events: 2, users: 3 } }],

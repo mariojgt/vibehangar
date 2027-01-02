@@ -7,6 +7,7 @@ import { plural } from '../../shared/text.ts'
 import { monthName } from './actual.tsx'
 import { AppIcon, ProviderIcon } from './icons.tsx'
 import { Ledger, say } from './ledger.tsx'
+import { go } from './store.ts'
 import { cx, Tag } from './ui.tsx'
 
 const cents = (n: number) => Math.round(n * 100) / 100
@@ -15,14 +16,14 @@ export const sayPaying = (x: { paying: number; late: number; ending: number; tri
   [x.paying && `${x.paying} paying`, x.late && `${x.late} late`, x.ending && `${x.ending} leaving`, x.trials && plural(x.trials, 'trial')].filter(Boolean).join(', ') || 'Nobody pays yet'
 
 /** What came in and what was left of it. The running month is lighter, because it is not complete. */
-function Months({ a }: { a: EarningAccount }) {
+export function Months({ a }: { a: EarningAccount }) {
   const months = a.months.slice(-12)
   const max = Math.max(...months.map((m) => m.in), 0.01)
   const now = new Date().toISOString().slice(0, 7)
   const label = (m: LiveMonth) => `${monthName(m.month)}${m.month === now ? ' so far' : ''}: ${money(m.in, m.currency)} came in, ${money(leftOf(m), m.currency)} was left`
   return (
-    <div>
-      <ol className="flex h-28 items-stretch gap-1 border-b border-line">{months.map((m, i) => (
+    <div className="flex flex-1 flex-col">
+      <ol className="flex min-h-28 flex-1 items-stretch gap-1 border-b border-line">{months.map((m, i) => (
         <li key={m.month} tabIndex={0} aria-label={label(m)} className="group relative flex min-w-0 flex-1 flex-col justify-end rounded-t-md hover:bg-ink/4">
           <span className={cx('mx-auto flex w-full max-w-9 flex-col justify-end overflow-hidden rounded-t-[4px]', m.month === now ? 'bg-series/20' : 'bg-series/35')} style={{ height: `${Math.max(0, m.in / max) * 100}%`, minHeight: m.in > 0 ? 2 : 0 }}>
             <span className={m.month === now ? 'bg-series/50' : 'bg-series'} style={{ height: `${m.in > 0 ? Math.min(100, Math.max(0, (leftOf(m) / m.in) * 100)) : 0}%` }} />
@@ -83,8 +84,11 @@ function Row({ icon, name, text, x, max, currency, strong }: { icon?: ReactNode;
     </li>
   )
 }
-/** In and out side by side. The rows add up to the numbers at the top of the page. */
-export function InAndOut({ b, currency, per }: { b: Balance; currency: string; per: Per }) {
+/** In and out side by side. The rows add up to the numbers at the top of the page. With `max` the ones that leave least are one row together. */
+export function InAndOut({ b, currency, per, max: most = Infinity }: { b: Balance; currency: string; per: Per; max?: number }) {
+  const apps = b.apps.length > most ? b.apps.slice(0, most - 1) : b.apps
+  const more = b.apps.slice(apps.length)
+  const sum = (f: (x: Sides) => number) => more.reduce((n, x) => n + f(x), 0)
   const max = Math.max(1, ...b.apps.flatMap((x) => [x.in, x.out]), ...b.loose.map((x) => x.in), b.others.out)
   const row = { max, currency }
   return (
@@ -95,13 +99,14 @@ export function InAndOut({ b, currency, per }: { b: Balance; currency: string; p
       </header>
       <ul>
         <li aria-hidden className={cx(ROW, 'text-[0.9rem] text-ink2 max-lg:hidden')}><span /><span /><span className="text-right">In</span><span className="text-right">Out</span><span className="text-right">Left</span></li>
-        {b.apps.map((x) => <Row key={x.app.id} {...row} x={x} icon={<AppIcon app={x.app} size={30} />} name={<a href={`#/apps/${x.app.slug}`} className="underline-offset-3 hover:underline">{x.app.name}</a>} text={<>{sayPaying(x.income)}{x.income.more && ', and some by use'}</>} />)}
+        {apps.map((x) => <Row key={x.app.id} {...row} x={x} icon={<AppIcon app={x.app} size={30} />} name={<a href={`#/apps/${x.app.slug}`} className="underline-offset-3 hover:underline">{x.app.name}</a>} text={<>{sayPaying(x.income)}{x.income.more && ', and some by use'}</>} />)}
+        {more.length > 0 && <Row currency={currency} x={{ in: sum((x) => x.in), out: sum((x) => x.out), left: sum((x) => x.left) }} icon={<span className="grid size-[30px] shrink-0 place-items-center rounded-[28%] bg-ink/6 text-[0.87rem] text-ink2">+</span>} name={<a href="#/costs" className="underline-offset-3 hover:underline">{more.length} more apps</a>} />}
         {b.loose.map((x) => <Row key={x.row.key} {...row} x={{ in: x.in, out: 0, left: x.in }} icon={<ProviderIcon id={x.row.provider} size={30} />} name={x.row.name} text={<>{sayPaying(x.row.income!)}. <a href="#/accounts" className="underline underline-offset-3">Choose its app</a></>} />)}
         {b.others.out !== 0 && <Row {...row} x={{ in: 0, out: b.others.out, left: -b.others.out }} icon={<span className="size-[30px] shrink-0 rounded-[28%] border border-dashed border-ink3" />} name="Everything else" text={b.others.apps ? `${plural(b.others.apps, 'app')} without income, and what no app uses` : 'What no app uses'} />}
         <Row currency={currency} x={b} strong name={`Total ${per === 'month' ? 'each month' : 'each year'}`} />
       </ul>
       {(b.fees > 0 || b.missing.length > 0) && <div className="space-y-1 border-t border-line px-5 py-3 text-ink2">
-        {b.fees > 0 && <p>Less is left than it says here: {say(b.fees, currency, true)} of fees last month are not saved as a cost yet. <button type="button" onClick={() => document.getElementById('charged')?.scrollIntoView()} className="inline-flex min-h-6 items-center underline underline-offset-3">Show what was charged</button></p>}
+        {b.fees > 0 && <p>Less is left than it says here: {say(b.fees, currency, true)} of fees last month are not saved as a cost yet. <button type="button" onClick={() => { const at = document.getElementById('charged'); at ? at.scrollIntoView() : go('costs') }} className="inline-flex min-h-6 items-center underline underline-offset-3">Show what was charged</button></p>}
         {b.missing.length > 0 && <p className="text-warn">Income in {b.missing.join(', ')} is not in the total, because no exchange rate is set. <a href="#/settings" className="underline underline-offset-3">Set rates</a></p>}
       </div>}
     </section>

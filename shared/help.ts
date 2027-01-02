@@ -43,6 +43,15 @@ export const HELP: LegalDoc = {
       'Open **Costs** and click a line. A service opens into the apps that share it, and an app into the services it uses. However you look at it, the parts add up to the same total. The **Overview** of each app has its own part, under **Money**.',
       'A price counts once it is saved: open the service and click **Edit**. Yearly prices count as a twelfth each month. **Where you may save** lists what no app uses, or only apps that are paused or forgotten.',
     ]],
+    ['Set a budget, and hear when it is over', [
+      'Open **Costs** and click **Set a budget**: a limit for a month, for everything or for one app, one type of cost or one service. From 90% on it is in your list of things to look at, and your AI tools and the terminal say it too.',
+      'It counts the prices you saved, and what connected accounts charged this month beyond them.',
+    ]],
+    ['Make the dashboard your own', [
+      'Click **Customize** on the dashboard. Drag a card to its place, or use the menu on it to move it, change its size, choose what it shows or remove it. With the keyboard: Enter picks a card up, the arrow keys move it, Enter puts it down and Escape puts it back.',
+      '**Add widget** shows all there are with your own numbers. **Ready-made** has whole dashboards for spending, income, projects, security, releases or one app. Each step can be undone.',
+      'It is saved in your vault, so it is the same on every device, and the server cannot read it.',
+    ]],
     ['See what an app earns', [
       'Open **Accounts** and connect **Stripe**. The form says which permissions the key needs, all of them only for reading. Vibehangar refuses keys that can move money, and it keeps totals, never names or cards of your customers.',
       'What comes in is then under **Costs**, and next to the price of each app. Subscriptions count before tax and fees, a yearly one as a twelfth each month, and without trials.',

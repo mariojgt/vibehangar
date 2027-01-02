@@ -204,6 +204,7 @@ export interface Toast {
   id: number
   text: string
   error?: boolean
+  undo?: () => void
 }
 let toasts: Toast[] = []
 let nextToast = 1
@@ -211,14 +212,18 @@ export const useToasts = (): Toast[] => {
   useVersion()
   return toasts
 }
-export function toast(text: string, error = false): void {
+/** With `undo` it has a button for that, and time to get there. Returns what takes it away earlier. */
+export function toast(text: string, error = false, undo?: () => void): () => void {
   const id = nextToast++
-  toasts = [...toasts.slice(-2), { id, text, error }]
+  toasts = [...toasts.slice(-2), { id, text, error, undo }]
   emit()
-  setTimeout(() => {
+  const away = () => {
+    if (!toasts.some((t) => t.id === id)) return
     toasts = toasts.filter((t) => t.id !== id)
     emit()
-  }, error ? 7000 : 2600)
+  }
+  setTimeout(away, undo ? 10000 : error ? 7000 : 2600)
+  return away
 }
 
 export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appCents, balance, billed, chargedMonth, costs, groupCosts, share, waste, type CostsBy } from '../shared/costs.ts'
+import { appCents, balance, billed, chargedMonth, costs, customers, groupCosts, groupsOf, share, waste, type CostsBy } from '../shared/costs.ts'
 import { toData, type Rec } from '../shared/model.ts'
 import { portfolioGraph } from '../shared/graph.ts'
 import { costReport, forgotten, money, yearAhead } from '../shared/report.ts'
@@ -44,6 +44,11 @@ test('every way to put the costs together adds up to the same total', () => {
       for (const g of groups) assert.equal(sum(g.items), g.cents, `${by} ${g.key}`)
     }
     for (const g of groupCosts(d, c, 'app')) if (g.key) assert.equal(appCents(d, g.key, per), g.cents)
+    for (const a of apps) for (const by of ['service', 'type', 'login'] as const) {
+      const mine = groupsOf(d, c, by, a)
+      assert.equal(sum(mine), appCents(d, a, per), `${a} ${by}`)
+      for (const g of mine) assert.equal(sum(g.items), g.cents)
+    }
     assert.deepEqual([c.once.map((x) => x.name), c.unknown.map((x) => x.name)], [['once'], ['pounds']])
   }
   for (const n of portfolioGraph(d).nodes) if (n.type === 'app') assert.deepEqual(n.badges, appCents(d, n.id) ? [`${money(appCents(d, n.id) / 100, 'USD')}/mo`] : [], 'the map says the same')
@@ -111,6 +116,7 @@ test('what is left is what comes in minus what goes out, for every app and in al
     assert.deepEqual([b.apps.map((x) => x.app.name), b.others.apps, b.missing], [['Fox', 'Tide'], 1, ['GBP']])
   }
   assert.equal(balance(d)!.in, 3934)
+  assert.deepEqual([customers(d)?.paying, customers(d, 'fox')?.paying, customers(d, 'quiet'), customers(toData([app('fox')]))], [4, 2, undefined, undefined])
   assert.equal(balance(d)!.fees, 321)
   assert.equal(balance(vault({ cost: usd(3.21, 'usage') }, [plan('p1', 'Fox', 10)]))!.fees, 0, 'they are a cost like any other')
   assert.equal(balance(vault()), undefined, 'single payments say nothing about next month')

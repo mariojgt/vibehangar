@@ -1,5 +1,6 @@
+import { AI_COSTS } from './connectors.ts'
 import { actuals, type LiveRow } from './live.ts'
-import type { App, Data, Rec } from './model.ts'
+import type { App, Data, Rec, Service } from './model.ts'
 import { type AppIncome, convert, costReport, forgotten, incomeReport, type CostLine } from './report.ts'
 
 /** Costs in whole cents. However they are put together, by service, app, type or login, the parts add up to the same total to the cent. */
@@ -89,6 +90,17 @@ export function groupCosts(d: Data, c: Costs, by: CostsBy): CostGroup[] {
   return [...out.values()].sort((a, b) => Number(!a.key) - Number(!b.key) || b.cents - a.cents || a.name.localeCompare(b.name))
 }
 
+/** The same for one app: only its part of each, so that the groups add up to what the app costs. */
+export function groupsOf(d: Data, c: Costs, by: Exclude<CostsBy, 'app'>, app: string): CostGroup[] {
+  return groupCosts(d, c, by).flatMap((g) => {
+    const items = g.items.flatMap((x) => {
+      const cents = by === 'service' ? (x.id === app ? x.cents : undefined) : x.row.parts.find((p) => p.id === app)?.cents
+      return cents === undefined ? [] : [{ ...x, id: app, cents }]
+    })
+    return items.length ? [{ ...g, items, cents: items.reduce((n, x) => n + x.cents, 0) }] : []
+  }).sort((a, b) => Number(!a.key) - Number(!b.key) || b.cents - a.cents)
+}
+
 /** What one app costs, in cents. */
 export const appCents = (d: Data, appId: string, per: Per = 'month'): number =>
   costs(d, per).rows.reduce((n, r) => n + (r.parts.find((p) => p.id === appId)?.cents ?? 0), 0)
@@ -154,6 +166,72 @@ export function chargedMonth(d: Data, now = Date.now()): ChargedMonth {
   return out
 }
 
+export interface PriceChange {
+  id: string
+  /** The service it belongs to, or the account. */
+  name: string
+  provider: string
+  service?: Rec<Service>
+  currency: string
+  /** YYYY-MM, the last one that is complete. */
+  month: string
+  before: number
+  last: number
+  /** The line that moved most in the same direction. */
+  why?: { name: string; by: number }
+}
+/** What the accounts charged last month, where it is not the same as the month before. The biggest change first. */
+export function priceChanges(d: Data, now = Date.now()): PriceChange[] {
+  const list = actuals(d, now).flatMap((a): PriceChange[] => {
+    const before = a.last && a.months[a.months.indexOf(a.last) - 1]
+    // A month in between without any charge is not written down everywhere, so the one before has to be the one before.
+    if (!a.last || !before || nextMonth(before.month) !== a.last.month || before.currency !== a.last.currency) return []
+    const by = a.last.total - before.total
+    if (Math.abs(by) < 0.005) return []
+    const old = new Map(before.items.map((i) => [i.name, i.amount]))
+    const moved = [...new Set([...a.last.items, ...before.items].map((i) => i.name))].map((name) => ({ name, by: (a.last!.items.find((i) => i.name === name)?.amount ?? 0) - (old.get(name) ?? 0) })).filter((x) => x.by * by > 0).sort((x, y) => Math.abs(y.by) - Math.abs(x.by))
+    return [{ id: a.connection.id, name: a.service?.name ?? a.connection.name, provider: a.connection.provider, service: a.service, currency: a.currency, month: a.last.month, before: before.total, last: a.last.total, why: moved[0] }]
+  })
+  const size = (x: PriceChange) => Math.abs(convert(x.last - x.before, x.currency, d.settings) ?? x.last - x.before)
+  return list.sort((a, b) => size(b) - size(a))
+}
+export interface AiCosts {
+  /** Cents of the main currency, the oldest month first and the running one last. */
+  months: { month: string; cents: number }[]
+  /** The last complete month, or the running one as long as nothing was charged before. What follows is about that one. */
+  month: string
+  cents: number
+  models: { key: string; name: string; provider: string; cents: number }[]
+  /** Currencies without a rate. What was charged in them is not in any number here. */
+  unknown: string[]
+}
+/** What the models of all AI accounts really charged. Nothing when no such account told about costs. */
+export function aiCosts(d: Data, now = Date.now(), back = 6): AiCosts | undefined {
+  const list = actuals(d, now).filter((a) => AI_COSTS.has(a.connection.provider))
+  if (!list.length) return undefined
+  const unknown = new Set<string>()
+  const cents = (amount: number, currency: string) => {
+    const here = convert(amount, currency, d.settings)
+    if (here === null) unknown.add(currency)
+    return (here ?? 0) * 100
+  }
+  const of = (month: string) => list.flatMap((a) => a.months.filter((m) => m.month === month).map((m) => ({ provider: a.connection.provider, m })))
+  const at = new Date(now)
+  const months = Array.from({ length: back }, (_, i) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() - back + 1 + i, 1)).toISOString().slice(0, 7))
+    .map((month) => ({ month, cents: Math.round(of(month).reduce((n, x) => n + cents(x.m.total, x.m.currency), 0)) }))
+  const shown = (months.at(-2)?.cents ? months.at(-2) : months.at(-1))!
+  const by = new Map<string, AiCosts['models'][number]>()
+  for (const { provider, m } of of(shown.month)) for (const i of m.items) {
+    const key = `${provider} ${i.name}`
+    const x = by.get(key) ?? { key, name: i.name, provider, cents: 0 }
+    x.cents += cents(i.amount, m.currency)
+    by.set(key, x)
+  }
+  const models = [...by.values()].map((x) => ({ ...x, cents: Math.round(x.cents) })).filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name))
+  return { months, ...shown, models, unknown: [...unknown] }
+}
+const nextMonth = (m: string): string => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 1)).toISOString().slice(0, 7)
+
 /** Everything in cents. What is left is always the difference, so that it can be checked with a pen. */
 export interface Sides { in: number; out: number; left: number }
 export interface Balance extends Sides {
@@ -178,6 +256,12 @@ export function balance(d: Data, per: Per = 'month'): Balance | undefined {
   weighed.set(d, kept)
   if (kept[per] === undefined) kept[per] = weigh(d, per) ?? null
   return kept[per] ?? undefined
+}
+/** How many pay, are late, are leaving or try it: for one app, or for everything that earns. */
+export function customers(d: Data, app?: string): Record<'paying' | 'late' | 'ending' | 'trials', number> | undefined {
+  const b = balance(d)
+  const list = app ? b?.apps.filter((x) => x.app.id === app).map((x) => x.income) : b && [...b.apps.map((x) => x.income), ...b.loose.map((x) => x.row.income!)]
+  return list?.length ? list.reduce((n, x) => ({ paying: n.paying + x.paying, late: n.late + x.late, ending: n.ending + x.ending, trials: n.trials + x.trials }), { paying: 0, late: 0, ending: 0, trials: 0 }) : undefined
 }
 function weigh(d: Data, per: Per): Balance | undefined {
   const r = incomeReport(d)

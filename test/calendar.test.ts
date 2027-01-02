@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createToken, createVault } from '../shared/auth.ts'
-import { calendarFile, datesAhead } from '../shared/calendar.ts'
+import { calendarFile, datesAhead, nextDates } from '../shared/calendar.ts'
 import { mend } from '../shared/mend.ts'
 import type { Data, Domain } from '../shared/model.ts'
 import { cli, startServer } from './helpers.ts'
@@ -74,4 +74,16 @@ test('the command line lists the dates and writes the file', async () => {
     rmSync(folder, { recursive: true, force: true })
     await s.stop()
   }
+})
+
+test('the next dates have each thing once, of one app or of all', () => {
+  const mine = { ...data, apps: [{ id: 'a', kind: 'app', name: 'A', slug: 'a', status: 'live' }], services: data.services.map((s) => ({ ...s, appIds: s.name === 'Vercel' ? ['a', 'b'] : ['b'] })), tasks: data.tasks.map((t) => ({ ...t, appId: 'a' })) } as unknown as Data
+  const say = (o: Parameters<typeof nextDates>[1]) => nextDates(mine, { now, ...o }).list.map((e) => `${e.date} ${e.title.slice(0, 7)}`)
+  const tokens = [{ name: 'Claude Code', expiresAt: now + 5 * 86400000 }]
+  assert.deepEqual(say({ types: ['payment'] }), ['2027-01-20 Vercel', '2027-02-01 Course', '2027-03-05 Figma'])
+  assert.deepEqual(say({ types: ['domain', 'access'], tokens }), ['2027-01-07 Claude ', '2027-01-08 soon.de', '2027-01-30 shop.de', '2027-06-01 kept.de'])
+  assert.deepEqual(say({ app: 'a', tokens }), ['2027-01-10 Ship; t', '2027-01-20 Vercel'], 'a token belongs to no app')
+  // Vercel on January 20, and the course on February 1, 30 days from now.
+  assert.equal(nextDates(mine, { now }).soon, 240)
+  assert.equal(nextDates(mine, { now, app: 'nobody' }).soon, 0)
 })

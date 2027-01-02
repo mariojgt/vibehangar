@@ -1,5 +1,5 @@
 import type { Data } from './model.ts'
-import { datesBetween, dayOf, money, type DateEvent } from './report.ts'
+import { convert, datesBetween, dayOf, money, type DateEvent } from './report.ts'
 
 /** What happens on a date, in a few words. */
 export function sayDate(e: DateEvent): string {
@@ -8,6 +8,25 @@ export function sayDate(e: DateEvent): string {
 }
 
 const later = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+
+export interface NextDates {
+  /** The soonest first. What is paid every month is there once, and a yearly payment of a service once too. */
+  list: DateEvent[]
+  /** What the payments and domains among all dates of the next 30 days add up to, in the main currency. */
+  soon: number
+}
+/** What has a date in the next year, of one app or of all of them. Something several apps share belongs to each of them. */
+export function nextDates(d: Data, o: { types?: DateEvent['type'][]; app?: string; tokens?: { name: string; expiresAt: number | null }[]; now?: number } = {}): NextDates {
+  const today = dayOf(o.now ?? Date.now())
+  const mine = o.app && new Set([...[...d.services, ...d.domains].filter((x) => x.appIds.includes(o.app!)), ...[...d.secrets, ...d.files, ...d.tasks].filter((x) => x.appId === o.app)].map((x) => x.id))
+  const all = datesBetween(d, today, later(today, 365), mine ? [] : o.tokens).filter((e) => (!o.types || o.types.includes(e.type)) && (!mine || mine.has(e.id!)))
+  const seen = new Set<string>()
+  const until = later(today, 30)
+  return {
+    list: all.filter((e) => { const key = `${e.type} ${e.id ?? e.title}`; return !seen.has(key) && seen.add(key) }),
+    soon: all.reduce((n, e) => n + (e.date <= until && e.cost ? (convert(e.cost.amount, e.cost.currency, d.settings) ?? 0) : 0), 0),
+  }
+}
 
 /** The dates of the next twelve months that somebody may have to do something about. Monthly payments would only fill a calendar. */
 export function datesAhead(d: Data, tokens: { name: string; expiresAt: number | null }[] = [], now = Date.now()): DateEvent[] {

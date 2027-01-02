@@ -1,4 +1,4 @@
-import type { AuditEntry } from './api.ts'
+import type { AuditCount, AuditEntry } from './api.ts'
 import { liveEvents } from './live.ts'
 import type { App, Data, Entity, Rec } from './model.ts'
 import { dayOf } from './report.ts'
@@ -61,6 +61,20 @@ export function momentsOf(d: Data, log: AuditEntry[], find: (id: string) => Enti
   if (!o.releases) return out
   const events = liveEvents(d).filter((e) => e.at >= (o.since ?? 0) && (!o.only || e.row.app?.id === o.only)).map((e, i): Moment => ({ key: `live:${e.row.key}:${e.at}:${i}`, kind: 'release', at: e.at, from: e.at, app: e.row.app, recordIds: [], items: 0, total: 1, event: e }))
   return [...out, ...events].sort((a, b) => b.at - a.at)
+}
+
+/** What each program changed and which keys it read, since then. The busiest first. Not what the owner did. */
+export function toolWork(counts: AuditCount[], since: number): { name: string; changes: number; reads: number; last: number }[] {
+  const by = new Map<string, { name: string; changes: number; reads: number; last: number }>()
+  for (const c of counts) {
+    const kind = kindOf(c.action)
+    if (c.at < since || c.actor === 'You' || c.actor === 'Unknown' || (kind !== 'change' && kind !== 'read')) continue
+    const x = by.get(c.actor) ?? { name: c.actor, changes: 0, reads: 0, last: 0 }
+    x[kind === 'read' ? 'reads' : 'changes'] += c.n
+    x.last = Math.max(x.last, c.at)
+    by.set(c.actor, x)
+  }
+  return [...by.values()].sort((a, b) => b.changes + b.reads - a.changes - a.reads)
 }
 
 /** The days that have something, the newest first. */

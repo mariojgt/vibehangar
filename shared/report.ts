@@ -1,4 +1,5 @@
 import { deadKeys } from './alive.ts'
+import { budgetStates } from './budgets.ts'
 import { CONNECTOR_NAME } from './connectors.ts'
 import { appCents, costs } from './costs.ts'
 import { holdsValue } from './dotenv.ts'
@@ -318,6 +319,17 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   for (const { app: a, income: x } of earns?.apps ?? [])
     if (x.late && a.status !== 'archived') out.push({ area: 'costs', level: 'info', title: `${a.name}: ${x.late} ${x.late === 1 ? 'customer is' : 'customers are'} late with paying`, detail: 'Mostly a card that expired. The subscription can end when it stays like that.', appId: a.id, link: `apps/${a.slug}` })
 
+  for (const b of budgetStates(d, now)) {
+    if (b.state === 'ok') continue
+    const say = (cents: number) => money(cents / 100, d.settings.currency)
+    const sum = b.planned + b.extra
+    out.push({
+      // What is over can be changed. Close is good to know, and would stand there every month.
+      level: b.state === 'over' ? 'warning' : 'info', area: 'costs', title: b.state === 'over' ? (b.name ? `${b.name} is ${say(sum - b.limit)} over its budget` : `You pay ${say(sum - b.limit)} a month more than your budget`) : b.name ? `${b.name} is close to its budget` : 'You are close to your budget',
+      detail: `${say(sum)} of ${say(b.limit)} a month.${b.extra ? ` ${say(b.extra)} of it was charged this month on top of the saved prices.` : ''}`, ...(b.app && { appId: b.app.id }), link: 'costs',
+    })
+  }
+
   for (const x of forgotten(d, now))
     out.push({ level: 'info', area: 'costs', title: `${x.app.name} costs ${money(Math.round(x.monthly * 100) / 100, d.settings.currency)} a month, last worked on ${since(x.worked, now)}`, detail: 'Do you still need it? If not, cancel what only it uses, or archive the app.', appId: x.app.id, link: `apps/${x.app.slug}/services` })
 
@@ -334,6 +346,8 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   for (const a of d.apps)
     if ([a.setup, a.description, a.notes].some((x) => x && keysIn(x).length))
       out.push({ level: 'critical', area: 'security', title: `${a.name}: what looks like a key is in its texts`, detail: 'Every AI token can read the setup steps, the description and the notes of an app. Save the key as a variable, and take it out of the text.', appId: a.id, link: `apps/${a.slug}/setup` })
+
+  if (d.settings.dashboard?.some((w) => w.text && keysIn(w.text).length)) out.push({ level: 'critical', area: 'security', title: 'A note on the dashboard holds what looks like a key', detail: 'Every AI token can read that note. Save the key as a variable, and take it out of the note.' })
 
   for (const a of active) {
     const leaks = leaksOf(d, a)

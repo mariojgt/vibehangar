@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { allVisits, change, type AppVisits } from '../../../shared/live.ts'
-import { CONNECTOR_NAME, COUNTERS } from '../../../shared/connectors.ts'
+import { allVisits, change, countedBy, uncounted, type AppVisits } from '../../../shared/live.ts'
+import { CONNECTOR_NAME } from '../../../shared/connectors.ts'
 import type { App, Data, LinkProvider, LiveVisits, Rec, Tag as PageTag } from '../../../shared/model.ts'
 import { PROVIDER } from '../../../shared/providers.ts'
 import { ago, Button, Card, CopyButton, cx, Empty, Ext, Tag } from '../ui.tsx'
@@ -13,9 +13,6 @@ import { plural } from '../../../shared/text.ts'
 /** How many people use each app, from the accounts that count them. */
 
 const say = (n: number) => n.toLocaleString('en')
-/** The account that knows about a script, when it can be connected. Search Console comes with Google Analytics. */
-const countedBy = (provider: string): LinkProvider | undefined => (provider === 'google-search-console' ? 'google-analytics' : COUNTERS.has(provider as LinkProvider) ? (provider as LinkProvider) : undefined)
-
 /** More or less than before. It is no judgment, so it has no color. */
 export function Change({ now, before, span }: { now: number; before?: number; span: number }) {
   const by = change(now, before)
@@ -139,8 +136,7 @@ export function VisitorsCard({ d }: { d: Data }) {
     const x = all.get(app.id)
     return x && (x.google || x.search || x.clarity) ? [{ app, x }] : []
   }).sort((a, b) => (b.x.google?.people ?? 0) - (a.x.google?.people ?? 0) || (b.x.search?.clicks ?? 0) - (a.x.search?.clicks ?? 0) || (b.x.clarity?.visits ?? 0) - (a.x.clarity?.visits ?? 0))
-  // Apps whose code has such a script, while nothing is connected that could tell its numbers.
-  const waiting = d.apps.filter((a) => a.status !== 'archived' && !all.has(a.id) && a.needs?.tags?.some((t) => countedBy(t.provider) && !d.connections.some((c) => c.provider === countedBy(t.provider))))
+  const waiting = uncounted(d)
   if (!rows.length && !waiting.length) return null
   const spark = (x: AppVisits) => x.google?.days ?? x.search?.days
   return (

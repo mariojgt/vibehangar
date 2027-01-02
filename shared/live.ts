@@ -124,6 +124,10 @@ function addUp(list: { until: string; days: number[] }[]): { until: string; days
   const late = (x: { until: string }) => Math.round((Date.parse(x.until) - Date.parse(until)) / (24 * HOUR))
   return { until, days: Array.from({ length }, (_, i) => list.reduce((n, x) => n + (x.days[x.days.length - late(x) - length + i] ?? 0), 0)) }
 }
+/** The account that knows about a script that counts visitors, when it can be connected. Search Console comes with Google Analytics. */
+export const countedBy = (provider: string): LinkProvider | undefined => (provider === 'google-search-console' ? 'google-analytics' : COUNTERS.has(provider as LinkProvider) ? (provider as LinkProvider) : undefined)
+/** Apps whose code has such a script, while nothing is connected that could tell its numbers. */
+export const uncounted = (d: Data): Rec<App>[] => d.apps.filter((a) => a.status !== 'archived' && !allVisits(d).has(a.id) && a.needs?.tags?.some((t) => countedBy(t.provider) && !d.connections.some((c) => c.provider === countedBy(t.provider))))
 const visitors = new WeakMap<Data, Map<string, AppVisits>>()
 /** What is known about the visitors of each app. Apps that nobody counts are not in it. */
 export function allVisits(d: Data): Map<string, AppVisits> {

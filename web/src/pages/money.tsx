@@ -6,6 +6,7 @@ import { actuals } from '../../../shared/live.ts'
 import { datesBetween, dayOf, money, since, yearAhead } from '../../../shared/report.ts'
 import { plural } from '../../../shared/text.ts'
 import { Charged, monthName as longMonth } from '../actual.tsx'
+import { Budgets } from '../budgets.tsx'
 import { create, edit } from '../editor.tsx'
 import { FirstSteps } from '../first.tsx'
 import { MoneyFlowChart } from '../flow.tsx'
@@ -22,7 +23,7 @@ const cents = (n: number) => Math.round(n * 100) / 100
 const monthName = (m: string, month: 'short' | 'long') => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en', { month, timeZone: 'UTC', ...(month === 'long' && { year: 'numeric' }) })
 
 /** What each of the next 12 months will charge. Months with a yearly renewal carry their total as a label, and the one that is picked is taken apart below. */
-function YearChart({ d }: { d: Data }) {
+export function YearChart({ d }: { d: Data }) {
   const { months, undated } = useMemo(() => yearAhead(d), [d])
   const [picked, setPicked] = useState(0)
   const cur = d.settings.currency
@@ -222,7 +223,7 @@ const why = (x: Waste['items'][number]): string => {
   if (x.why === 'unused') return 'No app uses it'
   return x.why === 'resting' ? `Only for ${names}, ${x.apps.length === 1 ? `which is ${x.apps[0]!.status}` : 'paused or archived'}` : `Only for ${names}, last worked on ${since(x.worked!)}`
 }
-function WasteCard({ d, currency }: { d: Data; currency: string }) {
+export function WasteCard({ d, currency }: { d: Data; currency: string }) {
   const w = useMemo(() => waste(d), [d])
   const [all, setAll] = useState(false)
   const list = [...w.items].sort((a, b) => b.cents - a.cents)
@@ -271,6 +272,7 @@ export function CostsPage() {
     <Page title="Costs" sub="What you pay, for what, and for which app. Open any line to see what it is made of.">
       <Total d={d} c={c} onPer={(v) => ((chosen = { ...chosen, per: v }), setPer(v))} />
       <MissingRates list={missing} />
+      <Budgets d={d} />
       {b && <InAndOut b={b} currency={c.currency} per={per} />}
       {c.rows.length > 0 && <Explorer d={d} c={c} />}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">

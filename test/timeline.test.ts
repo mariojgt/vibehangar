@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AuditEntry } from '../shared/api.ts'
 import { toData } from '../shared/model.ts'
-import { byDay, momentsOf } from '../shared/timeline.ts'
+import { byDay, momentsOf, toolWork } from '../shared/timeline.ts'
 
 const at = { rev: 1, updatedAt: 1, hasSecret: false }
 const noon = new Date('2026-05-20T12:00').getTime()
@@ -47,4 +47,10 @@ test('releases take their place between the rest, and one app shows only its own
   assert.deepEqual(short(log, { releases: true, since: noon - 60 * MIN }).map((x) => x[0]), ['You login', 'Cursor secret.read', 'You record.updated'])
   assert.deepEqual(short(log, { releases: true, only: 'b' }), [['Cursor secret.read', 'Blog', 'k3', 1, 1], ['You record.updated', undefined, 's', 1, 1]])
   assert.deepEqual(short(log, { releases: true, only: 'a' }).map((x) => x[0]), ['Cursor secret.read', 'Sell more', 'You record.updated'])
+})
+
+test('what AI tools did is counted for each of them, without the owner', () => {
+  const count = (actor: string, action: string, n: number, back = 0) => ({ at: noon - back * 86400000, actor, action, n })
+  const counts = [count('You', 'record.updated', 90), count('Unknown', 'login.failed', 3), count('Cursor', 'secret.read', 2, 1), count('Cursor', 'login', 1), count('Claude Code', 'record.created', 5, 3), count('Claude Code', 'file.read', 1, 2), count('Claude Code', 'record.updated', 50, 40)]
+  assert.deepEqual(toolWork(counts, noon - 30 * 86400000), [{ name: 'Claude Code', changes: 5, reads: 1, last: noon - 2 * 86400000 }, { name: 'Cursor', changes: 0, reads: 2, last: noon - 86400000 }])
 })
