@@ -8,14 +8,14 @@ import { fromB64, toB64, utf8 } from './crypto.ts'
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity' }
 /** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
 export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
  */
-export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render'])
+export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly'])
 /** The only hosts the web app may contact besides its own server. */
 export const CONNECTOR_HOSTS = ['https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
   'https://oauth2.googleapis.com', 'https://analyticsadmin.googleapis.com', 'https://analyticsdata.googleapis.com', 'https://searchconsole.googleapis.com',
@@ -87,7 +87,7 @@ export const monthStart = (now: number, back = 0): string => {
 }
 
 /** What a host sets by itself, and what only its own tools use. */
-export const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^NODE_ENV$/
+export const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^(NODE_ENV|FLY_PROCESS_GROUP|PRIMARY_REGION)$/
 /** Asks for the variables of each project that is an app. Some hosts send the values along. They are dropped here, before anything is kept. */
 async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: (id: string) => Promise<LiveKey[] | undefined>): Promise<void> {
   const list = projects.filter((p) => c.mine?.(p) ?? true).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 40)
@@ -634,6 +634,74 @@ async function render(c: Ctx, token: string): Promise<LiveResult> {
   return out
 }
 
+interface FlApp { name: string; machine_count?: number; status?: string }
+interface FlMachine { app_name: string; state: string; region?: string; updated_at?: string; config?: { image?: string; metadata?: Record<string, string> } }
+interface FlConfig { services?: unknown[]; env?: Record<string, string> }
+/** Each release has an image with a name such as "deployment-01J…". What follows is a ULID, which begins with the time. */
+function flyReleased(image?: string): number {
+  const id = /:deployment-([0-7][0-9A-HJKMNP-TV-Z]{9})[0-9A-HJKMNP-TV-Z]{16}(@|$)/i.exec(image ?? '')?.[1]
+  return id ? [...id.toUpperCase()].reduce((n, x) => n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(x), 0) : 0
+}
+async function fly(c: Ctx, secret: string): Promise<LiveResult> {
+  const headers = { Authorization: `Bearer ${/^FlyV1\s/.test(secret) || !/^fm\d/.test(secret) ? secret : `FlyV1 ${secret}`}`, Accept: 'application/json' }
+  const ask = <T>(path: string): Promise<T> => json<T>(c, `https://api.machines.dev/v1${path}`, { headers })
+  const pages = async <T>(path: string, key: string, limit: number): Promise<T[]> => {
+    const list: T[] = []
+    for (let i = 0, cursor = ''; i < 10; i++) {
+      const r = await ask<Record<string, unknown>>(`${path}?limit=${limit}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)
+      list.push(...((r[key] as T[] | null | undefined) ?? []))
+      cursor = typeof r.next_cursor === 'string' ? r.next_cursor : ''
+      if (!cursor) break
+    }
+    return list
+  }
+  const orgs = new Map(((await ask<{ tokens?: { org_slug?: string; organization?: string }[] }>('/tokens/current')).tokens ?? []).flatMap((t) => (t.org_slug ? [[t.org_slug, t.organization || t.org_slug] as const] : [])))
+  if (!orgs.size) throw new Refused(404, 'This token belongs to no Fly.io organization. Create one with the command in the steps.')
+  const out = empty([...orgs.values()].join(', '))
+  for (const slug of orgs.keys()) {
+    const org = encodeURIComponent(slug)
+    const apps = (await ask<{ apps?: FlApp[] }>(`/apps?org_slug=${org}`)).apps ?? []
+    const machines = new Map<string, FlMachine[]>()
+    for (const m of (await optional(out, 'The machines could not be read.', () => pages<FlMachine>(`/orgs/${org}/machines`, 'machines', 1000))) ?? []) machines.set(m.app_name, [...(machines.get(m.app_name) ?? []), m])
+    for (const a of apps) {
+      const all = (machines.get(a.name) ?? []).filter((m) => !/^destroy/.test(m.state))
+      // Databases and the like, which Fly.io made for an app.
+      const part = all.some((m) => /(^|\/)flyio\//.test(m.config?.image ?? ''))
+      const on = all.filter((m) => m.state === 'started').length
+      const regions = [...new Set(all.map((m) => m.region).filter(Boolean))].sort()
+      const number = all.map((m) => m.config?.metadata?.fly_release_version).find((v) => v && /^\d{1,9}$/.test(v))
+      const at = Math.max(0, ...all.map((m) => flyReleased(m.config?.image)))
+      const n = all.length || (a.machine_count ?? 0)
+      const project: LiveProject = {
+        id: a.name, name: a.name, adminUrl: `https://fly.io/apps/${encodeURIComponent(a.name)}`, updatedAt: at || undefined, ...(part ? { part } : { url: `https://${a.name}.fly.dev` }),
+        // Machines that nobody needs go to sleep by themselves, so that is no problem.
+        description: `${n} ${n === 1 ? 'machine' : 'machines'}${all.length ? `, ${on ? `${on} running` : 'asleep'}` : ''}${regions.length ? `, in ${regions.join(', ')}` : ''}`,
+      }
+      if (all.length && !part) {
+        project.deploy = { state: all.some((m) => m.state === 'failed') ? 'failed' : 'ok', at, title: number && `Release ${number}`, url: project.adminUrl }
+        if (at) out.events.push({ type: 'deploy', state: project.deploy.state, at, projectId: a.name, title: project.deploy.title ?? a.name, url: project.adminUrl })
+      }
+      out.projects.push(project)
+    }
+  }
+  await sixAtATime(out.projects.filter((p) => c.mine?.(p) ?? true).slice(0, 40), async (p) => {
+    const certs = await optional(out, 'Some addresses could not be read.', () => pages<{ hostname?: string }>(`/apps/${encodeURIComponent(p.id)}/certificates`, 'certificates', 500))
+    const names = (certs ?? []).flatMap((x) => (x.hostname ? [x.hostname.toLowerCase()] : []))
+    if (!names.length) return
+    p.domains = names.slice(0, 50)
+    p.url = `https://${names.find((x) => !x.startsWith('*.')) ?? `${p.id}.fly.dev`}`
+  })
+  await readKeys(c, out, out.projects, async (id) => {
+    const app = encodeURIComponent(id)
+    const [secrets, machines] = await Promise.all([ask<{ secrets?: { name: string }[] }>(`/apps/${app}/secrets`), ask<{ config?: FlConfig }[]>(`/apps/${app}/machines`)])
+    const p = out.projects.find((x) => x.id === id)!
+    // Without a service nobody can reach it from outside.
+    if (!p.domains && machines.length && machines.every((m) => m.config && !m.config.services?.length)) delete p.url
+    return [...(secrets.secrets ?? []).map((x): LiveKey => ({ name: x.name, at: ['production'], hidden: true })), ...[...new Set(machines.flatMap((m) => Object.keys(m.config?.env ?? {})))].map((name): LiveKey => ({ name, at: ['production'] }))]
+  })
+  return out
+}
+
 /** Goes through a list with six questions at a time. */
 async function sixAtATime<T>(list: T[], ask: (x: T) => Promise<void>): Promise<void> {
   const left = [...list]
@@ -951,6 +1019,8 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   cloudflare: (s) => /^\S{20,}$/.test(s),
   supabase: (s) => /^\S{20,}$/.test(s),
   render: (s) => /^\S{20,}$/.test(s),
+  // The word in front belongs to the token.
+  fly: (s) => /^(FlyV1\s)?\S{20,}$/.test(s),
   sentry: (s) => /^(sntry[a-z]_\S{20,}|[0-9a-f]{64})$/.test(s),
   aws: (s) => /^A[KS]IA[A-Z0-9]{16}$/.test(awsKeys(s)?.accessKeyId ?? ''),
   'google-analytics': (s) => !!googleKey(s),
@@ -959,7 +1029,7 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity }
 
 const MAX_ALERTS = 300
 

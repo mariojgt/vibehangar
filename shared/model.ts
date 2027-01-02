@@ -226,8 +226,8 @@ export interface Settings {
 
 // ---- accounts at other providers, and what was last read from them
 
-export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity'
-export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'sentry', 'aws']
+export type LinkProvider = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'cloudflare' | 'supabase' | 'render' | 'fly' | 'digitalocean' | 'aws' | 'sentry' | 'google-analytics' | 'microsoft-clarity'
+export const LINK_PROVIDERS: LinkProvider[] = ['github', 'gitlab', 'vercel', 'netlify', 'cloudflare', 'supabase', 'render', 'fly', 'digitalocean', 'google-analytics', 'microsoft-clarity', 'sentry', 'aws']
 /** A connected account. Its token is in the secret slot, like the value of a variable. */
 export interface Connection {
   kind: 'connection'

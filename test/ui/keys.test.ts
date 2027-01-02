@@ -148,7 +148,7 @@ test('a key that another device replaces while the window is open is not overwri
 
 test('a key that its service refused is marked wherever it is shown', async () => {
   await open(p, '/security')
-  await p.getByText('This command asks 25 services').waitFor()
+  await p.getByText('This command asks 26 services').waitFor()
   await vault.sync()
   const keys = vault.data.secrets.filter((s) => s.hasSecret && s.appId === vault.data.apps.find((a) => a.slug === 'panela')!.id)
   await vault.commit(keys.map((s) => ({ id: s.id, put: { ...s, checkedAt: Date.now() + 1000, works: s.key !== 'ANTHROPIC_API_KEY' } })))

@@ -24,7 +24,7 @@ test('a key is only recognised by its own look', () => {
   const at = (key: string, value: string) => askedAt(key, value)?.name
   for (const [key, value, name] of [
     ['OPENAI_API_KEY', `sk-${'proj'}-${made(60)}`, 'OpenAI'], ['LLM_KEY', `sk-${'ant'}-api03-${made(95)}`, 'Anthropic'], ['STRIPE_SECRET_KEY', stripe, 'Stripe'], ['PAYMENTS', `rk_${'live'}_51${made(97)}`, 'Stripe'],
-    ['TOKEN', github, 'GitHub'], ['GOOGLE_MAPS_API_KEY', `AI${'za'}${made(35)}`, 'Google'], ['TELEGRAM_BOT_TOKEN', `123456789:${made(35)}`, 'Telegram'], ['X', ` ${resend}\n`, 'Resend'], ['RENDER_API_KEY', `rn${'d'}_${made(32)}`, 'Render'],
+    ['TOKEN', github, 'GitHub'], ['GOOGLE_MAPS_API_KEY', `AI${'za'}${made(35)}`, 'Google'], ['TELEGRAM_BOT_TOKEN', `123456789:${made(35)}`, 'Telegram'], ['X', ` ${resend}\n`, 'Resend'], ['RENDER_API_KEY', `rn${'d'}_${made(32)}`, 'Render'], ['FLY_API_TOKEN', `FlyV1 f${'m2'}_${made(60)},f${'m2'}_${made(60)}`, 'Fly.io'],
   ]) assert.equal(at(key!, value!), name, key)
   for (const [key, value, why] of [
     ['OPENAI_API_KEY', made(40), 'many services take the name of OpenAI'], ['OPENAI_API_KEY', `sk-${hex(32)}`, 'DeepSeek and others start with sk- too'], ['CLERK_SECRET_KEY', `sk_${'test'}_${made(42)}`, 'Clerk starts like Stripe'],
@@ -52,7 +52,7 @@ test('what the answer of a service means', async () => {
     ['anthropic', 403, { error: { type: 'permission_error' } }, 'works'], ['notion', 403, { code: 'restricted_resource' }, 'works'], ['resend', 403, { name: 'restricted_api_key', message: 'API key is not active' }, 'unsure'],
     ['github', 429, '', 'unsure'], ['github', 500, 'Oops', 'unsure'], ['github', 0, '', 'unsure'],
   ] as const) assert.equal(await say(id, status, body), want, `${id} ${status} ${JSON.stringify(body)}`)
-  assert.equal(ASKABLE.length, 25)
+  assert.equal(ASKABLE.length, 26)
 })
 
 async function shop(run: (v: Vault, url: string) => Promise<void>) {
