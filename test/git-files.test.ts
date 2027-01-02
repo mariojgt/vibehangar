@@ -56,5 +56,13 @@ test('a line that was made to be slow is not', () => {
   const t = performance.now()
   isIgnored('a'.repeat(4000), () => [ignoreRules('*a'.repeat(300) + 'b')])
   isIgnored('a/'.repeat(300) + 'a', (f) => (f ? [] : [ignoreRules('**/a/'.repeat(300) + 'b')]))
+  ignoreRules(' '.repeat(1_000_000) + 'x\n' + ' '.repeat(4000) + 'x')
+  // Version 4 of the index, where every name is the one before it and one more letter.
+  const entry = new Uint8Array(65)
+  entry[63] = 97
+  const index = new Uint8Array(12 + 65 * 100_000)
+  index.set([0x44, 0x49, 0x52, 0x43, 0, 0, 0, 4, 0, 1, 0x86, 0xa0])
+  for (let i = 0; i < 100_000; i++) index.set(entry, 12 + 65 * i)
+  assert.equal(indexPaths(index), undefined)
   assert.ok(performance.now() - t < 2000)
 })
