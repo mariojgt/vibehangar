@@ -196,6 +196,18 @@ test('what people do themselves is never called an old copy', async (t) => {
   // An earlier version.
   await vault.restore([(await vault.api.json<Revision[]>('GET', `/revisions?id=${id}`))[0]!])
   assert.equal((await vault.readSecrets([id])).get(id), 'the first value')
+  // An earlier version again, on a device that does not know yet what was just saved somewhere else, and that has a clock far behind.
+  const [early] = await vault.api.json<Revision[]>('GET', `/revisions?id=${id}`)
+  await vault.commit([{ id, put: { ...secret('K'), appId: app }, secret: 'the third value' }])
+  const clock = Date.now
+  Date.now = () => clock() - 3600000
+  try {
+    await elsewhere.restore([early!])
+  } finally {
+    Date.now = clock
+  }
+  await vault.sync()
+  assert.deepEqual([vault.isOlder, elsewhere.isOlder], [false, false])
   // The trash.
   await vault.commit([{ remove: id }, { remove: app }])
   await elsewhere.sync()

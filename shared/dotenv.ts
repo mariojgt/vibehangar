@@ -34,6 +34,12 @@ export function parseDotenv(text: string): EnvPair[] {
   return [...out.values()]
 }
 
+/** Every value that is written in the file, also one that a later line replaces. With `comments` also those that are commented out. */
+export function writtenValues(text: string, comments = false): EnvPair[] {
+  const src = plainLines(text)
+  return [...readLines(src), ...(comments ? readLines(src.split('\n').flatMap((l) => /^[ \t]*#+[ \t]*((?:export[ \t]+)?\w[\w.-]*[ \t]*=.*)$/.exec(l)?.[1] ?? []).join('\n')) : [])].map(({ key, value }) => ({ key, value }))
+}
+
 /** Names that the file has more than once, with different values. The last one counts. */
 export function repeated(text: string): string[] {
   const seen = new Map<string, string>()

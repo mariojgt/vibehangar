@@ -98,6 +98,13 @@ test('GitHub: keys that only its builds have are found, and are on the list when
     assert.equal(leaks()[0], 'Shop: a key is in the Git repository')
     await refresh(vault, gh, { now: NOW, fetch: fake(github([repo('shop', { isPrivate: false }), repo('blog')])) })
     assert.equal(findIssues(vault.data, NOW)[0]!.title, 'Shop: a key is in the Git repository, and everybody can read it')
+    // Nobody said that about the other place where the code is, and one that only has the same name may be another project.
+    const { repos } = app()
+    for (const other of [[...repos!, { url: 'https://gitlab.com/ana/shop' }], [...repos!, { url: 'https://github.com/ana/shop-api' }], []]) {
+      await vault.patch<App>(shop, { repos: other })
+      assert.equal(leaks()[0], 'Shop: a key is in the Git repository')
+    }
+    await vault.patch<App>(shop, { repos })
     await vault.patch<App>(shop, { needs: undefined })
     await vault.patch<App>(shop, { notNeeded: [hostMark('DEPLOY_SSH_KEY')] })
     assert.deepEqual(actionsSecrets(vault.data, app())[0]!.extra, [])

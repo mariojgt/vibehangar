@@ -64,18 +64,23 @@ const UNCLEAR = /scope|permission|restricted|insufficient|not authorized|\bIP\b|
 /** Some services can also be run by a company itself. Then an address of its own is next to the key, and the key belongs there. */
 const OWN_SERVER: Record<string, [key: RegExp, usual: string]> = {
   github: [/(^|[_-])(GITHUB|GH|GHE|GHES|GIT|OCTOKIT|ENTERPRISE)([_-]|$)|^(GITHUB|GHE)\w*(URL|HOST)$/i, 'github.com'],
-  aws: [/(AWS|S3).*(ENDPOINT|HOST|URL)/i, 'amazonaws.com'],
+  // Much other storage is used with the same programs, and with keys that look the same.
+  aws: [/(AWS|S3|R2|B2|MINIO|SPACES|WASABI|STORAGE|BUCKET|OBJECT).*(ENDPOINT|HOST|URL|URI|BASE|SERVER|DOMAIN)|^ENDPOINT(_URL)?$/i, 'amazonaws.com'],
 }
 /** Where people come back to after they signed in, and the like. That says nothing about where the key belongs. */
 const NOT_ABOUT_IT = /(^|[_-])(CALLBACK|REDIRECT|EMAIL|VERSION|WEBHOOK(?![_-]HOST))([_-]|$)/i
 /** Whether a variable next to a key says that the key is for a server of its own. In doubt it does: a key that is not tested is better than one that goes to the wrong company. */
 export function saysOwnServer(service: string, key: string, value: string): boolean {
   const own = OWN_SERVER[service]
-  if (!own?.[0].test(key) || NOT_ABOUT_IT.test(key) || !value) return false
-  const address = /^\w+:\/\/|^[\w.-]+@[\w.-]+:/.test(value)
-  if (!address && (/(^|[_-])(FILE|PATH)([_-]|$)/i.test(key) || (/REPO/i.test(key) && /^[\w.-]+\/[\w.-]+$/.test(value)))) return false
+  if (!own?.[0].test(key) || !value || isAt(value, own[1])) return false
+  // Only a server of their own has a version or a name like this.
+  if (service === 'github' && /(GITHUB|GH)[_-]?ENTERPRISE|(^|[_-])GHES?([_-]|$)/i.test(key)) return true
+  if (NOT_ABOUT_IT.test(key)) return false
+  if (/^\w+:\/\/|^[\w.-]+@[\w.-]+:/.test(value)) return true
+  // A file, and an owner with a repository. No owner has a dot in the name.
+  if (/^(~|\.{1,2})?\/|\.(pem|key|p8|json|ya?ml|txt|crt)$/i.test(value) || (/REPO/i.test(key) && /^[\w-]+\/[\w.-]+$/.test(value))) return false
   // The name of a server at home or in an office often has no dot.
-  return (address || /\w\.\w/.test(value) || /(HOST|URL|SERVER|DOMAIN|ENDPOINT)$/i.test(key)) && !isAt(value, own[1])
+  return /\w\.\w|:\d+(\/|$)|\/api(\/|$)/.test(value) || /(HOST|URL|URI|SERVER|DOMAIN|ENDPOINT|API|BASE|INSTANCE)$/i.test(key)
 }
 const isAt = (address: string, domain: string): boolean => {
   try {

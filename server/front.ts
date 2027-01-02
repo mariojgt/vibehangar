@@ -22,6 +22,14 @@ const isNear = (host: string) => /^(\d+\.\d+\.\d+\.\d+|[\w-]+|\[[\da-f:.]+\])$|\
 /** How long the other server may take, in milliseconds. A large file on a slow line needs more time. */
 export const patience = (bytes: number): number => 120000 + Math.ceil(bytes / 100)
 
+/** How long an answer may pause, in milliseconds. */
+const QUIET = 60000
+async function read(res: Response, more: () => void): Promise<Uint8Array> {
+  const parts: Uint8Array[] = []
+  for await (const part of res.body ?? []) more(), parts.push(part as Uint8Array)
+  return Buffer.concat(parts)
+}
+
 export function createFront(o: FrontOptions) {
   const to = URL.parse(o.vault)
   if (!to || !(to.protocol === 'https:' || (to.protocol === 'http:' && isLocal(to.hostname)))) throw new Error('VAULT must be the address of your vault, such as https://vibehangar.com/v/my-vault.')
@@ -39,15 +47,19 @@ export function createFront(o: FrontOptions) {
     const headers = Object.fromEntries(PASS_ON.flatMap((h) => (req.header(h) ? [[h, req.header(h)!]] : [])))
     const query = req.query.size ? `?${req.query}` : ''
     const body = /^(GET|HEAD)$/.test(req.method) ? undefined : await req.body(MAX)
-    let res: Response
+    // While an answer arrives there is no limit, as without this program in between. Only when nothing comes any more.
+    const stop = new AbortController()
+    let timer = setTimeout(() => stop.abort(), patience(body?.length ?? 0))
     try {
       // Following it somewhere else would hand over the sign-in.
-      res = await fetch(`${to!.origin}${req.path}${query}`, { method: req.method, headers, body: body as BodyInit | undefined, redirect: 'manual', signal: AbortSignal.timeout(patience(body?.length ?? 0)) })
+      const res = await fetch(`${to!.origin}${req.path}${query}`, { method: req.method, headers, body: body as BodyInit | undefined, redirect: 'manual', signal: stop.signal })
       // Never as a page, whatever the other server calls it.
       const type = /^application\/json\b/.test(res.headers.get('content-type') ?? '') ? 'application/json' : 'application/octet-stream'
-      if (res.status < 300 || res.status >= 400) return { status: res.status, headers: { 'Content-Type': type, 'Cache-Control': 'no-store' }, body: new Uint8Array(await res.arrayBuffer()) }
+      if (res.status < 300 || res.status >= 400) return { status: res.status, headers: { 'Content-Type': type, 'Cache-Control': 'no-store' }, body: await read(res, () => (clearTimeout(timer), (timer = setTimeout(() => stop.abort(), QUIET)))) }
     } catch {
       throw new HttpError(502, `${to!.host} does not answer. Is this computer online?`)
+    } finally {
+      clearTimeout(timer)
     }
     throw new HttpError(502, `${to!.host} sends requests somewhere else. Check the address in VAULT.`)
   }

@@ -434,9 +434,9 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
       const v = await connect()
       const { app, env } = need(v, p[2], p[3])
       /** Somebody typed this command, so a token that may not save does not stop it. */
-      const keep = async (target: string, text: string, next: EnvPair[]) => {
+      const keep = async (target: string, text: string, next: EnvPair[], whole = false) => {
         checkWrite(target, { overwrite: true })
-        const kept = await keepReplaced(v, app, env, target, text, new Map(next.map((x) => [x.key, x.value])))
+        const kept = await keepReplaced(v, app, env, target, text, new Map(next.map((x) => [x.key, x.value])), whole)
         if (kept) say(kept.saved ? `The old file had a value for ${kept.keys.join(', ')} that was not saved anywhere, so it is now among the files of ${app.name}.` : `The old value of ${kept.keys.join(', ')} is not saved anywhere, because this token may not change things.`)
       }
       if (p[1] === 'pull') {
@@ -446,7 +446,7 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
         const old = o.overwrite && existsSync(target) ? readFileSync(target, 'utf8') : ''
         const lost = onlyInFile(old, variables(v.data, env.id).map((s) => s.key))
         if (lost.length) throw new Error(`${target} has ${lost.join(', ')}, and ${app.name} ${env.name} does not. Use env update, which keeps what is there, or save ${lost.length === 1 ? 'it' : 'them'} with env push first.`)
-        if (old) await keep(target, old, await readVariables(v, env.id))
+        if (old) await keep(target, old, await readVariables(v, env.id), true)
         writeSecretFile(target, await renderDotenv(v, app, env), { overwrite: o.overwrite })
         return say(`Wrote ${target}`)
       }

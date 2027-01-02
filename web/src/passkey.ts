@@ -2,7 +2,7 @@ import { Api } from '../../shared/api.ts'
 import { addPasskey, passwordProof, unlockWithPasskey } from '../../shared/auth.ts'
 import { fromB64, randomBytes, utf8, type Bytes } from '../../shared/crypto.ts'
 import type { Vault } from '../../shared/vault.ts'
-import { BASE, HERE } from './store.ts'
+import { BASE, HERE, isOwnCopy } from './store.ts'
 
 /**
  * Opening the vault with a fingerprint, a face or a security key. The device makes a secret for this website out of the
@@ -22,7 +22,7 @@ export const passkeyHere = {
 
 const url64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const raw = (id: string): Bytes => fromB64(id.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(id.length / 4) * 4, '='))
-const extensions = (): AuthenticationExtensionsClientInputs => ({ prf: { eval: { first: utf8('vibehangar/passkey/v1') } } })
+const extensions = (): AuthenticationExtensionsClientInputs => ({ prf: { eval: { first: utf8(`vibehangar/passkey/v1${isOwnCopy ? ` ${HERE}` : ''}`) } } })
 const secretOf = (c: PublicKeyCredential): Bytes | undefined => {
   const s = c.getClientExtensionResults().prf?.results?.first
   return s && new Uint8Array((ArrayBuffer.isView(s) ? s.buffer.slice(s.byteOffset, s.byteOffset + s.byteLength) : s) as ArrayBuffer)

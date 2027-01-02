@@ -5,7 +5,7 @@ import { newId } from '../shared/crypto.ts'
 import type { App, Connection, Environment, Leak, Live, Rec, Secret, Service } from '../shared/model.ts'
 import { readVariables, setVariables } from '../shared/ops.ts'
 import { actionsPage, settingsPage, type LiveRow } from '../shared/live.ts'
-import { otherHost } from '../shared/providers.ts'
+import { otherHost, PROVIDERS } from '../shared/providers.ts'
 import { elsewhere, issuerOf, placesOf, replaceValue, valuesOf } from '../shared/replace.ts'
 import { startServer } from './helpers.ts'
 
@@ -107,6 +107,9 @@ test('a link that names a service leads there, whatever an AI tool saved, and an
   assert.equal(otherHost('dashboard.stripe.com/apikeys', 'stripe'), undefined)
   assert.equal(otherHost('https://stripe.com.sign-in.example/apikeys', 'stripe'), 'stripe.com.sign-in.example')
   assert.equal(otherHost('https://notstripe.com/', 'stripe'), 'notstripe.com')
+  // Names and pages that anybody can have at the service itself.
+  for (const [provider, url, host] of [['google-cloud', 'https://sites.google.com/view/sign-in', 'sites.google.com'], ['auth0', 'https://ana.us.auth0.com/login', 'ana.us.auth0.com'], ['okta', 'https://ana.okta.com', 'ana.okta.com'], ['github', 'http://github.com/login', 'github.com']]) assert.equal(otherHost(url, provider), host)
+  assert.deepEqual(PROVIDERS.filter((p) => otherHost(p.dashboard, p.id)).map((p) => p.id), [], 'the usual address of each counts as its own')
   assert.equal(otherHost('https://panel.ana.example', 'something-of-mine'), 'panel.ana.example')
   assert.equal(otherHost(undefined, 'stripe'), undefined)
 })

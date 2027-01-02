@@ -137,7 +137,7 @@ export class Vault {
   }
   private async pull(): Promise<boolean> {
     let changed = false
-    const known = this.older.size
+    const [known, back] = [this.older.size, this.wentBack]
     // In pages, so that opening a large vault stays light for the server.
     for (let more = true; more; ) {
       const res = await this.api.json<{ seq: number; records: WireRecord[]; more?: boolean; ai?: AiAccess }>('GET', `/records?since=${this.seq}&limit=${PAGE}`)
@@ -178,7 +178,7 @@ export class Vault {
       // A server from before version 0.6 sends everything at once.
       more = !!res.more
     }
-    if (this.older.size > known) this.onOlder?.()
+    if (this.older.size > known || this.wentBack !== back) this.onOlder?.()
     return changed
   }
 
@@ -463,6 +463,8 @@ export class Vault {
   }
   /** Brings back earlier versions. Each is sealed again with the time of now, so that no device takes it for an old copy. */
   async restore(versions: Pick<Revision, 'recordId' | 'rev' | 'meta'>[]): Promise<void> {
+    // Another device may have changed one a moment ago. What is saved here has to be later than that.
+    await this.sync()
     const items = await Promise.all(versions.map(async (r) => {
       const { data, at, print } = await this.openMeta(r.recordId, r.meta)
       // Other devices count one that was deleted as a little newer. This device may never have seen it, and its clock may be behind.
