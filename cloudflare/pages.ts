@@ -1,6 +1,7 @@
 import { inline, type LegalDoc, PRIVACY, TERMS } from '../shared/legal.ts'
+import { SECURITY } from './security-page.ts'
 
-/** The terms and the privacy policy as public pages. The app shows the same text, from shared/legal.ts. */
+/** The terms, the privacy policy and the security page as public pages. The app shows the same terms and policy, from shared/legal.ts. */
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 const text = (s: string) =>
@@ -27,6 +28,7 @@ ${doc.sections.map(([t, body]) => `    <h2 id="${slug(t)}">${esc(t)}</h2>\n${bod
 const PAGES: [path: string, doc: LegalDoc, description: string][] = [
   ['terms', TERMS, 'The terms of service of Vibehangar: what is encrypted, what you are responsible for, and what you can expect from the online version.'],
   ['privacy', PRIVACY, 'What vibehangar.com knows about you, why, for how long, and who helps run it. No cookies, no analytics, and your vault is encrypted before we get it.'],
+  ['security', SECURITY, 'How Vibehangar protects the keys of your apps, what it cannot protect you from, and how to check that the site runs the code on GitHub.'],
 ]
 
 /** Takes the head, menu and footer from an existing page, so there is one place to change them. */
