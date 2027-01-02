@@ -81,6 +81,7 @@ td { padding: 1rem 1.4rem; border-top: 1px solid #24282c; vertical-align: top; }
 footer { padding: 3rem 0; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; }
 footer img { width: 170px; }
 footer a:first-child { margin-right: auto; }
+footer p { flex-basis: 100%; font-size: .9rem; }
 
 /* How it works */
 .top { padding: clamp(2.5rem, 6vw, 5rem) 0 clamp(4rem, 8vw, 6.5rem); }

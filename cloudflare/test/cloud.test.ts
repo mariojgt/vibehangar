@@ -8,7 +8,7 @@ import { Api, type AuditCount, type Status } from '../../shared/api.ts'
 import { createToken, createVault, passwordProof, signIn, unlock } from '../../shared/auth.ts'
 import { makeBackup, restoreBackup } from '../../shared/backup.ts'
 import { HELP } from '../../shared/help.ts'
-import { PRIVACY, TERMS } from '../../shared/legal.ts'
+import { IMPRINT, PRIVACY, TERMS } from '../../shared/legal.ts'
 import { SECURITY } from '../security-page.ts'
 import { utf8 } from '../../shared/crypto.ts'
 import type { App } from '../../shared/model.ts'
@@ -282,6 +282,7 @@ test('the public pages can be found and shared, and the app itself stays out of 
     }
     assert.equal(titles.size, 6)
     assert.equal(menus.size, 1, 'every page has the same menu')
+    assert.ok([...menus][0]!.includes(IMPRINT), 'and says which company runs the site')
     for (const [path, doc] of [['/help', HELP], ['/terms', TERMS], ['/privacy', PRIVACY], ['/security', SECURITY]] as const) {
       const html = await (await get(path)).text()
       for (const [title] of doc.sections) assert.ok(html.includes(`>${title}</h2>`), title)
