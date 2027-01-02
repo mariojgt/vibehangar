@@ -3,6 +3,7 @@ import { holdsValue } from './dotenv.ts'
 import { LEAK_ORDER, LEAK_TEXT, leaksOf, sayLeak } from './leaks.ts'
 import { actuals, appLive, usageShares } from './live.ts'
 import type { App, Cost, Data, Domain, Leak, Rec, Secret, Service } from './model.ts'
+import { environmentsOf, variables, variablesOf } from './lookup.ts'
 import { appNeeds } from './needs.ts'
 import { looksSensitive } from './providers.ts'
 
@@ -210,8 +211,8 @@ export function findIssues(d: Data, now = Date.now()): Issue[] {
   }
 
   for (const a of active) {
-    const envs = d.environments.filter((e) => e.appId === a.id)
-    const keys = (id: string) => d.secrets.filter((x) => x.environmentId === id).map((x) => x.key)
+    const envs = environmentsOf(d, a.id)
+    const keys = (id: string) => variables(d, id).map((x) => x.key)
     const prod = envs.find((e) => e.type === 'production')
     const local = envs.find((e) => e.type === 'local')
     if (prod && local) {
@@ -437,9 +438,9 @@ export function checklist(d: Data, now = Date.now()): { app: Rec<App>; checks: R
   const no = (text: string): CheckResult => ({ state: 'missing', text })
   const bad = (text: string): CheckResult => ({ state: 'problem', text })
   return d.apps.filter((a) => a.status !== 'archived' && a.status !== 'idea').map((app) => {
-    const envs = d.environments.filter((e) => e.appId === app.id)
+    const envs = environmentsOf(d, app.id)
     const prod = envs.find((e) => e.type === 'production')
-    const all = new Set(d.secrets.filter((s) => s.appId === app.id).map((s) => s.key)).size
+    const all = new Set(variablesOf(d, app.id).map((s) => s.key)).size
     const gap = appNeeds(d, app).missing.filter((n) => n.group === 'keys')
     const inProdOnly = gap.length > 0 && gap.every((n) => n.missingIn?.length === 1 && n.missingIn[0] === prod)
     const domains = d.domains.filter((x) => x.appIds.includes(app.id))

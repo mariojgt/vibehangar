@@ -1,6 +1,7 @@
 import type { Revision } from './api.ts'
 import { formatDotenv, holdsValue, type EnvPair } from './dotenv.ts'
 import type { App, Data, Entity, Environment, Rec, Secret, Service } from './model.ts'
+import { environmentsOf, variables } from './lookup.ts'
 import { slugify } from './model.ts'
 import { PROVIDER, providerForKey } from './providers.ts'
 import type { Change, Vault } from './vault.ts'
@@ -17,14 +18,12 @@ export function findApp(d: Data, ref: string): Rec<App> | undefined {
 }
 
 export function findEnvironment(d: Data, appId: string, ref: string): Rec<Environment> | undefined {
-  const envs = d.environments.filter((e) => e.appId === appId)
+  const envs = environmentsOf(d, appId)
   const q = ref.trim().toLowerCase()
   // A project with several programs has more than one production. Then only the name or the file says which.
   const ofType = envs.filter((e) => e.type === q)
   return envs.find((e) => e.id === ref || e.name.toLowerCase() === q) ?? envs.find((e) => e.envFile === ref) ?? (ofType.length === 1 ? ofType[0] : undefined)
 }
-
-export const variables = (d: Data, environmentId: string): Rec<Secret>[] => d.secrets.filter((s) => s.environmentId === environmentId)
 
 export function uniqueSlug(d: Data, name: string, exceptId?: string): string {
   const base = slugify(name)

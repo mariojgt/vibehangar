@@ -1,4 +1,5 @@
 import type { App, Data, Rec, Service } from './model.ts'
+import { environmentsOf, variablesOf } from './lookup.ts'
 import { CATEGORY_LABEL } from './model.ts'
 import { PROVIDER } from './providers.ts'
 import { costReport, money } from './report.ts'
@@ -60,10 +61,10 @@ const headings = (columns: [label: string, count: number][], gapX = GAP_X) =>
 
 /** One app: what points at it, where it runs, and what it depends on. */
 export function appGraph(d: Data, app: Rec<App>): Graph {
-  const envs = d.environments.filter((e) => e.appId === app.id)
+  const envs = environmentsOf(d, app.id)
   const services = d.services.filter((s) => s.appIds.includes(app.id))
   const domains = d.domains.filter((x) => x.appIds.includes(app.id))
-  const secrets = d.secrets.filter((s) => s.appId === app.id)
+  const secrets = variablesOf(d, app.id)
   const files = d.files.filter((f) => f.appId === app.id)
   const edges: GraphEdge[] = []
   const link = (from: string, to: string, extra: Partial<GraphEdge> = {}) => {
