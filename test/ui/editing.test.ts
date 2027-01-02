@@ -128,6 +128,21 @@ test('paste: a list from somewhere else, and a key that has no name', async () =
   await p.getByText('1 added, 0 changed').waitFor()
   await p.getByRole('button', { name: 'Show GH_DEPLOY_TOKEN' }).click()
   await p.locator('li code', { hasText: value }).waitFor()
+
+  // A text with several environments: the one with the same name is chosen, and otherwise nothing is.
+  await paste.click()
+  await box.fill('{"envs": [{"key": "QUEUE_MODE", "value": "live-one", "target": ["production"]}, {"key": "QUEUE_MODE", "value": "test-one", "target": ["development"]}]}')
+  const which = p.getByLabel('Which values are for production?')
+  assert.equal(await which.inputValue(), 'production')
+  await box.fill('services:\n  web:\n    environment:\n      QUEUE_MODE: one\n  worker:\n    environment:\n      QUEUE_MODE: two\n      QUEUE_PART: x')
+  assert.equal(await which.inputValue(), '')
+  assert.ok(await p.getByRole('button', { name: 'Save variables' }).isDisabled())
+  await which.selectOption('worker')
+  await p.getByText('2 variables found, read as YAML').waitFor()
+  await p.getByRole('button', { name: 'Save variables' }).click()
+  await p.getByText('2 added, 0 changed').waitFor()
+  await p.getByRole('button', { name: 'Show QUEUE_MODE' }).click()
+  await p.locator('li code', { hasText: /^two$/ }).waitFor()
   assert.deepEqual(ui.problems.slice(before), [])
 })
 
