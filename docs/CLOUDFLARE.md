@@ -68,13 +68,13 @@ How it works:
 
 - **The email only says where the vault is.** The master password still opens it, in the browser. Nobody can reset that password by email, and a stolen mailbox does not open a vault.
 - A code has six digits, works once, for 10 minutes and for five tries. Only the page that asked for it can use it, so a stranger who tries codes or asks for new ones does not get in the way.
-- A visitor gets at most five codes an hour for an address, and an address at most 20 from everyone together.
+- A visitor gets at most five codes an hour and eight a day for an address, and 15 a day for all addresses together. An address gets at most 25 a day from everyone.
 - Signing in gives the same answer whether or not an address has an account.
 - A browser that was used before remembers the address and goes straight to the password.
 - Deleting a vault deletes the address with it.
 - `SIGNUPS` still decides who may sign up.
 
-Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-base/account-quotas-and-limits). Vibehangar stops at `MAILS_PER_DAY` (95), and new accounts can use 60% of them, so that people who already have one can still sign in. After that, a new device needs the saved address of the vault until the next day.
+Resend's free plan sends [100 emails a day](https://resend.com/docs/knowledge-base/account-quotas-and-limits). Vibehangar stops at `MAILS_PER_DAY` (95). New accounts can use 40% of them and sign-ins the rest, and a part of those is kept for people who did not ask for a code yet that day. After that, a new device needs the saved address of the vault until the next day.
 
 ## The public pages
 

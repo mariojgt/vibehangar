@@ -78,14 +78,14 @@ export async function answer(run: () => Promise<Reply> | Reply): Promise<Reply> 
   }
 }
 
-/** Who is asking, as a hash. One IPv6 connection has billions of addresses, so there the first half counts. */
-export function caller(ip: string): string {
+/** Who is asking, as a hash. One IPv6 connection has billions of addresses, so there only the first `parts` of eight count. */
+export function caller(ip: string, parts = 4): string {
   if (!ip.includes(':') || ip.includes('.')) return sha(ip)
   const [left = '', right] = ip.split('::')
   const start = left ? left.split(':') : []
   const end = right ? right.split(':') : []
   const all = right === undefined ? start : [...start, ...Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end]
-  return sha(all.slice(0, 4).map((x) => parseInt(x, 16) || 0).join(':'))
+  return sha(all.slice(0, parts).map((x) => parseInt(x, 16) || 0).join(':'))
 }
 
 /** Slows down guessing: after five wrong tries from one address, each further one has to wait longer, up to 15 minutes. Kept in the database, so a restart does not start it over. */
