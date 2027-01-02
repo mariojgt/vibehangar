@@ -104,6 +104,26 @@ export const GUIDE: Record<LinkProvider, Guide> = {
     steps: ['Create a token with these permissions set to "Read": Project, Issue & Event, and Organization.', 'Paste it here.'],
     note: 'With those permissions the token can only read.', scope: 'Organization', scopeHint: 'Only needed when the token can see several organizations.',
   },
+  openai: {
+    gives: 'What you spend on OpenAI each month, by model and by project, so that you see what each app costs', link: () => 'https://platform.openai.com/settings/organization/admin-keys', open: 'Open the admin keys at OpenAI',
+    steps: ['Create an admin key. Normal keys cannot see costs. If OpenAI asks what it may do, choose only reading.', 'Paste it here. It starts with sk-admin-.', 'To see the costs of each app, give each app a project of its own at OpenAI.'],
+    note: 'An admin key without limits can also change your projects and members at OpenAI, so keep it nowhere else. It cannot use any model. Vibehangar only reads.', scope: '', scopeHint: '',
+  },
+  anthropic: {
+    gives: 'What you spend on Claude each month through the API, by model and by workspace, so that you see what each app costs', link: () => 'https://platform.claude.com/keys/admin-keys', open: 'Open the admin keys at Anthropic',
+    steps: ['Create an admin key and give it an end date. Normal keys cannot see costs.', 'Paste it here. It starts with sk-ant-admin.', 'To see the costs of each app, give each app a workspace of its own in the Claude Console.'],
+    note: 'Anthropic has no admin keys that only read, so this one could also change members and keys of your organization. Vibehangar only reads. A plan such as Pro or Max is not part of this, so write that down as a service.', scope: '', scopeHint: '',
+  },
+  openrouter: {
+    gives: 'What you spend at OpenRouter each month, by model and by key, and how much credit is left', link: () => 'https://openrouter.ai/settings/management-keys', open: 'Open the management keys at OpenRouter',
+    steps: ['Create a management key with "Read only" and an end date. Normal keys cannot see costs.', 'Paste it here.', 'To see the costs of each app, give each app a key of its own and name it after the app.'],
+    note: 'With "Read only" this key can change nothing, and no management key can use a model. The fee for buying credit is not in these numbers.', scope: '', scopeHint: '',
+  },
+  elevenlabs: {
+    gives: 'Your plan at ElevenLabs, the next bill, and how much of this month is used', link: () => 'https://elevenlabs.io/app/settings/api-keys', open: 'Open the API keys at ElevenLabs',
+    steps: ['Create a key with limits. Set "User" to "Read" and leave everything else without access.', 'Paste it here.'],
+    note: 'With that limit the key can only read your plan. It cannot make any sound.', scope: '', scopeHint: '',
+  },
 }
 
 /** Asks for a token and checks it with the provider before anything is saved. With `existing` it replaces the saved one. */

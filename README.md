@@ -26,6 +26,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
 - **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render, Fly.io or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
 - **Adds up costs.** Open any line to see what it is made of: a service into the apps that share it, an app into its services. In several currencies, next to what GitHub, Vercel and AWS really charged, with what you may save.
+- **Shows what AI costs you.** Connect OpenAI, Anthropic, OpenRouter and ElevenLabs to see each month by model and by app.
 - **Shows it all on one dashboard.** First whether everything is all right, with a lamp for releases, security, keys, domains, money and the backup. Then where everything is, what it costs, a live map, a calendar of payments and expiry dates, and what changed.
 - **Shows each app with its own icon.** A scan takes it from the project, for the web, phones and desktop apps. Or choose a picture, or take it from a website: `vibehangar icon my-app example.com`.
 - **Shows who visits.** Connect Google Analytics, Search Console and Microsoft Clarity, and see next to each app how many people use it, how often Google shows it, and in how many visits a script failed. It warns you when nobody is counted any more, such as after a release that lost the script.
@@ -138,6 +139,10 @@ Open **Accounts** in the web app and choose a provider. It links to the page whe
 | Stripe | What each app earns: subscriptions, payments, refunds, fees, payouts, disputes to answer, webhooks that were turned off | What Stripe keeps | A key that may only read. Keys that can move money are refused |
 | AWS | Apps on the new AWS Amplify and on Amplify Hosting, in every region: releases, addresses, names of variables, hours of the database | Each service, last 12 months | A user that may only read. The form shows its policy |
 | Sentry | Open errors, how often and for how many people | | Read only |
+| OpenAI | Your projects | Each month by model and by project, last 12 months | An admin key. Normal keys cannot see costs |
+| Anthropic * | Your workspaces | Each month by model and by workspace, last 12 months | An admin key. Anthropic has none that only read |
+| OpenRouter | Your keys, and how much credit is left | Each month by model and by key, last 12 months | A management key, read only |
+| ElevenLabs | Your plan, and how much of this month is used | The next bill | Read only |
 
 \* These do not answer web pages, so the Vibehangar program on your computer asks them. That happens by itself when an AI tool uses it, at most every 6 hours, or when you run `node ~/.vibehangar/cli.mjs sync`. Set the program up under **Connect AI** first.
 

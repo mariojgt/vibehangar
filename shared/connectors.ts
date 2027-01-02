@@ -9,25 +9,27 @@ import { addEntries, fromCoins, incomeOf, mainCurrency, type StEntry, type StSub
  * and talks to the provider directly, so the Vibehangar server never sees a token. Nothing here changes anything there.
  */
 
-export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe' }
+export const CONNECTOR_NAME: Record<LinkProvider, string> = { github: 'GitHub', gitlab: 'GitLab', vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare', supabase: 'Supabase', render: 'Render', fly: 'Fly.io', digitalocean: 'DigitalOcean', aws: 'AWS', sentry: 'Sentry', 'google-analytics': 'Google Analytics', 'microsoft-clarity': 'Microsoft Clarity', stripe: 'Stripe', openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter', elevenlabs: 'ElevenLabs' }
 /** These count visitors. They know nothing about releases, and what they list is a part of an app and never one by itself. */
 export const COUNTERS: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['google-analytics', 'microsoft-clarity'])
 /** These say nothing about releases and builds. */
-export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...COUNTERS, 'stripe'])
+export const NO_RELEASES: ReadonlySet<LinkProvider> = new Set<LinkProvider>([...COUNTERS, 'stripe', 'openai', 'anthropic', 'openrouter', 'elevenlabs'])
 /**
  * These refuse questions from a web page. The program on the user's computer asks them, with the token from the vault.
  * Our server could pass the questions on, but then it would see the tokens.
  */
-export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly'])
+export const BY_PROGRAM: ReadonlySet<LinkProvider> = new Set<LinkProvider>(['cloudflare', 'supabase', 'render', 'fly', 'anthropic'])
 /** Where AWS has the new Amplify, and where the one from before, which is now called Amplify Hosting. Each place only knows its own apps. */
 const AMPLIFY = ['us-east-1', 'us-east-2', 'us-west-2', 'ap-south-1', 'ap-southeast-2', 'ap-northeast-1', 'eu-west-1', 'eu-west-2', 'eu-north-1'].map((region) => ({ region, service: 'amplifygen3', host: `https://amplifygen3.${region}.api.aws` }))
 const AMPLIFY_HOSTING = ['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'ca-central-1', 'sa-east-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3', 'ap-east-1', 'me-south-1']
   .map((region) => ({ region, service: 'amplify', host: `https://amplify.${region}.amazonaws.com` }))
-/** The only hosts the web app may contact besides its own server. */
+/** The only addresses the web app may contact besides its own server. One that ends with a slash stands for everything below it. */
 export const CONNECTOR_HOSTS = [...AMPLIFY.map((x) => x.host), ...AMPLIFY_HOSTING.map((x) => x.host),
   'https://api.github.com', 'https://gitlab.com', 'https://api.digitalocean.com', 'https://api.vercel.com', 'https://api.netlify.com', 'https://ce.us-east-1.amazonaws.com', 'https://sentry.io', 'https://us.sentry.io', 'https://de.sentry.io',
   'https://oauth2.googleapis.com', 'https://analyticsadmin.googleapis.com', 'https://analyticsdata.googleapis.com', 'https://searchconsole.googleapis.com',
   'https://api.stripe.com',
+  // Only the addresses that say what was spent. Everything else there takes texts and files from anybody who has a key.
+  'https://api.openai.com/v1/organization', 'https://api.openai.com/v1/organization/', 'https://openrouter.ai/api/v1/keys', 'https://openrouter.ai/api/v1/credits', 'https://openrouter.ai/api/v1/analytics/query', 'https://api.elevenlabs.io/v1/user/subscription',
   // Only this one page. The rest of that host collects what people do on websites.
   'https://www.clarity.ms/export-data/api/v1/project-live-insights']
 
@@ -1089,6 +1091,174 @@ async function digitalocean(c: Ctx, token: string): Promise<LiveResult> {
   return out
 }
 
+// ------------------------------------------------------------------ what AI costs
+
+/** What is known from before, unless it was the bill of somebody else. */
+const knownCosts = (c: Ctx, account: string): LiveCost[] => (!c.before || (account && c.before.account && c.before.account !== account) ? [] : c.before.costs)
+/** The first day to ask for: a year back, or only the newest months when the others are known. The last one is read again, because bills settle late. */
+function costsFrom(c: Ctx, known: LiveCost[]): string {
+  const last = known.at(-1)?.month
+  const [year, month] = [monthStart(c.now, 11), monthStart(c.now, 1)]
+  return !last || last < year.slice(0, 7) ? year : last > month.slice(0, 7) ? month : `${last}-01`
+}
+/** Asks for one month after the other, the newest first, and stops where the provider has nothing older. Gives the first day that was read. */
+async function monthByMonth(c: Ctx, from: string, read: (month: string, start: string, end: string) => Promise<void>): Promise<string> {
+  let first = monthStart(c.now)
+  for (let back = 0; monthStart(c.now, back) >= from; back++) {
+    const start = monthStart(c.now, back)
+    try {
+      await read(start.slice(0, 7), `${start}T00:00:00Z`, back ? `${monthStart(c.now, back - 1)}T00:00:00Z` : `${new Date(c.now).toISOString().slice(0, 19)}Z`)
+    } catch (e) {
+      if (back && e instanceof Refused && [400, 403, 404].includes(e.status)) break
+      throw e
+    }
+    first = start
+  }
+  return first
+}
+/** A part of an AI account that has costs of its own. */
+const aiPart = (id: string, name: string, description: string, adminUrl: string): LiveProject => ({ id, name: cut(name)!, part: true, description, adminUrl })
+
+interface OaPage { data: { start_time: number; results: { amount?: { value?: number | string; currency?: string }; line_item?: string | null; project_id?: string | null }[] }[]; has_more?: boolean; next_page?: string | null }
+
+async function openai(c: Ctx, token: string): Promise<LiveResult> {
+  const api = 'https://api.openai.com/v1/organization'
+  const headers = { Authorization: `Bearer ${token}` }
+  const admin = 'What was spent can only be read with an admin key. Those start with sk-admin- and are made in the settings of your organization.'
+  if (/^sk-(?!admin-)/.test(token)) throw new Refused(0, `This is a normal key. ${admin}`)
+  const say = (status: number) => (status === 403 ? new Refused(403, `OpenAI did not allow this. ${admin}`) : undefined)
+  const own = await json<{ id: string; title?: string | null; name?: string | null }>(c, api, { headers }).catch((e: unknown) => {
+    if (e instanceof Refused && (e.status === 403 || e.status === 404)) return undefined
+    throw e
+  })
+  const out = empty(own?.title || own?.name || own?.id || '')
+  const known = knownCosts(c, out.account)
+  const from = costsFrom(c, known)
+  let ledger: Ledger | undefined
+  let page = ''
+  for (let i = 0; i < 12; i++) {
+    const r = await json<OaPage>(c, `${api}/costs?start_time=${Date.parse(from) / 1000}&bucket_width=1d&limit=180&group_by=project_id&group_by=line_item${page && `&page=${encodeURIComponent(page)}`}`, { headers }, say)
+    for (const day of r.data) for (const x of day.results) {
+      ledger ??= new Ledger((x.amount?.currency ?? 'usd').toUpperCase())
+      // "gpt-x, input" and "gpt-x, output" are the same model.
+      ledger.add(new Date(day.start_time * 1000).toISOString().slice(0, 7), x.line_item?.split(',')[0]!.trim() || 'Other', Number(x.amount?.value ?? 0), x.project_id ?? undefined)
+    }
+    page = (r.has_more && r.next_page) || ''
+    if (!page) break
+  }
+  if (page) out.notes.push('Costs: OpenAI had more than fits in a few answers, so some are missing.')
+  out.costs = (ledger ?? new Ledger('USD')).result(known, from, c.now)
+  const paid = new Set(out.costs.flatMap((m) => m.projects.map((p) => p.id)))
+  await optional(out, 'The names of your projects at OpenAI could not be read, so costs cannot be split over your apps.', async () => {
+    let after = ''
+    for (let i = 0; i < 10; i++) {
+      const r = await json<{ data: { id: string; name?: string | null; status?: string }[]; has_more?: boolean; last_id?: string | null }>(c, `${api}/projects?limit=100&include_archived=true${after && `&after=${encodeURIComponent(after)}`}`, { headers })
+      for (const p of r.data) if (p.status !== 'archived' || paid.has(p.id)) out.projects.push(aiPart(p.id, p.name || p.id, 'A project at OpenAI', 'https://platform.openai.com/usage'))
+      after = (r.has_more && r.last_id) || ''
+      if (!after) break
+    }
+  })
+  return out
+}
+
+interface AnCosts { data: { group: { workspace_id?: string | null; model?: string | null }; cost: { amount: string } }[]; has_more?: boolean; next_page?: string | null }
+
+async function anthropic(c: Ctx, token: string): Promise<LiveResult> {
+  const api = 'https://api.anthropic.com/v1/organizations'
+  const headers = { 'x-api-key': token, 'anthropic-version': '2026-10-21' }
+  const admin = 'What was spent can only be read with an admin key. Those start with sk-ant-admin and are made in the Claude Console.'
+  if (/^sk-ant-api/.test(token)) throw new Refused(0, `This is a normal key. ${admin}`)
+  // The key of a Claude Enterprise organization may read costs and nothing else. Whether a key is dead, the costs tell.
+  const own = await json<{ id: string; name?: string }>(c, `${api}/me`, { headers }).catch((e: unknown) => {
+    if (e instanceof Refused && e.status >= 400 && e.status < 429) return undefined
+    throw e
+  })
+  const out = empty(own?.name || own?.id || '')
+  const known = knownCosts(c, out.account)
+  const ledger = new Ledger('USD')
+  const from = await monthByMonth(c, costsFrom(c, known), async (month, start, end) => {
+    let page = ''
+    for (let i = 0; i < 10; i++) {
+      const r = await json<AnCosts>(c, `${api}/analytics/cost?${new URLSearchParams([['starting_at', start], ['ending_at', end], ['group_by[]', 'workspace_id'], ['group_by[]', 'model'], ['limit', '1000'], ...(page ? [['page', page]] : [])])}`,
+        { headers: { ...headers, 'anthropic-beta': 'analytics-usage-cost-2026-08-24' } }, (status) => (status === 403 ? new Refused(403, `Anthropic did not allow this. ${admin}`) : undefined))
+      // Amounts are in cents.
+      for (const x of r.data) ledger.add(month, x.group.model || 'Other', Number(x.cost.amount) / 100, x.group.workspace_id ?? undefined)
+      page = (r.has_more && r.next_page) || ''
+      if (!page) break
+    }
+  })
+  out.costs = ledger.result(known, from, c.now)
+  const paid = new Set(out.costs.flatMap((m) => m.projects.map((p) => p.id)))
+  if (own) await optional(out, 'The names of your workspaces at Anthropic could not be read, so costs cannot be split over your apps.', async () => {
+    let after = ''
+    for (let i = 0; i < 5; i++) {
+      const r = await json<{ data: { id: string; name: string; archived_at?: string | null }[]; has_more?: boolean; last_id?: string | null }>(c, `${api}/workspaces?limit=1000&include_archived=true&include_default=true${after && `&after_id=${encodeURIComponent(after)}`}`, { headers })
+      for (const w of r.data) if (!w.archived_at || paid.has(w.id)) out.projects.push(aiPart(w.id, w.name, 'A workspace at Anthropic', 'https://platform.claude.com/spending/cost'))
+      after = (r.has_more && r.last_id) || ''
+      if (!after) break
+    }
+  })
+  return out
+}
+
+async function openrouter(c: Ctx, token: string): Promise<LiveResult> {
+  const api = 'https://openrouter.ai/api/v1'
+  const headers = { Authorization: `Bearer ${token}` }
+  const say = (status: number) => (status === 403 ? new Refused(403, 'OpenRouter did not allow this. Costs can only be read with a management key, which you make in the settings of OpenRouter. "Read only" is enough.') : undefined)
+  const out = empty('')
+  const known = knownCosts(c, '')
+  const keys = new Map<string, string>()
+  for (let offset = 0; offset < 1000; offset += 100) {
+    const r = await json<{ data: { hash: string; name?: string | null; label?: string }[] }>(c, `${api}/keys?include_disabled=true&include_expired=true&offset=${offset}`, { headers }, say)
+    for (const k of r.data) keys.set(k.hash, k.name || 'Key without a name')
+    if (r.data.length < 100) break
+  }
+  const byName = new Map([...keys].map(([hash, name]) => [name, hash]))
+  const ledger = new Ledger('USD')
+  const from = await monthByMonth(c, costsFrom(c, known), async (month, start, end) => {
+    // Only what OpenRouter takes from your credit. What goes through your own key of another company is on the bill of that one.
+    const body = JSON.stringify({ metrics: ['credits_usage'], dimensions: ['api_key_id', 'model'], order_by: { field: 'credits_usage', direction: 'desc' }, time_range: { start, end }, limit: 1000 })
+    const r = await json<{ data: { data: { api_key_id?: string | null; model?: string | null; credits_usage?: number | string | null }[]; metadata?: { truncated?: boolean } } }>(c, `${api}/analytics/query`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body }, say)
+    for (const x of r.data.data) {
+      // Rows have the name of a key. One that was deleted since is not in the list any more.
+      const key = x.api_key_id ? (keys.has(x.api_key_id) ? x.api_key_id : (byName.get(x.api_key_id) ?? x.api_key_id)) : undefined
+      if (key && !keys.has(key)) keys.set(key, key)
+      ledger.add(month, x.model || 'Other', Number(x.credits_usage ?? 0), key)
+    }
+    const less = 'Costs: OpenRouter had more models and keys than fit in one answer, so the smallest ones are missing.'
+    if (r.data.metadata?.truncated && !out.notes.includes(less)) out.notes.push(less)
+  })
+  out.costs = ledger.result(known, from, c.now)
+  out.projects = [...keys].map(([hash, name]) => aiPart(hash, name, 'A key at OpenRouter', 'https://openrouter.ai/activity'))
+  // A key for one workspace may not ask this.
+  const credit = await json<{ data: { total_credits: number; total_usage: number } }>(c, `${api}/credits`, { headers }).catch(() => undefined)
+  if (credit) out.notes.push(`$${Math.max(0, credit.data.total_credits - credit.data.total_usage).toFixed(2)} of your credit is left.`)
+  return out
+}
+
+const EL_MONTHS: Record<string, number> = { monthly_period: 1, '3_month_period': 3, '6_month_period': 6, annual_period: 12 }
+interface ElPlan { tier?: string; character_count?: number; character_limit?: number; next_character_count_reset_unix?: number | null; currency?: string | null; billing_period?: string | null; next_invoice?: { amount_due_cents?: number } | null }
+
+/** ElevenLabs tells the next bill and not the ones before, so the months before add up from what was seen. */
+async function elevenlabs(c: Ctx, token: string): Promise<LiveResult> {
+  const x = await json<ElPlan>(c, 'https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': token } }, (_, body) =>
+    (/missing_permissions/.test(body) ? new Refused(403, 'This key may not read your plan. Give it "User: Read" in the settings of ElevenLabs.') : undefined))
+  const out = empty('')
+  if (x.tier) out.plan = (x.tier[0]!.toUpperCase() + x.tier.slice(1)).replaceAll('_', ' ')
+  if (x.character_limit) out.notes.push(`${Math.round(((x.character_count ?? 0) / x.character_limit) * 100)}% of the credits for this month are used.`)
+  const months = EL_MONTHS[x.billing_period ?? 'monthly_period']
+  const ledger = new Ledger((x.currency ?? 'usd').toUpperCase())
+  if (x.next_invoice?.amount_due_cents && months) {
+    const price = x.next_invoice.amount_due_cents / 100 / months
+    // When these credits began before this month, the plan was there last month too.
+    const began = x.next_character_count_reset_unix ? x.next_character_count_reset_unix * 1000 - 31 * 86400000 : c.now
+    ledger.add(monthStart(c.now).slice(0, 7), `${out.plan ?? 'Plan'} plan`, price)
+    if (began < Date.parse(monthStart(c.now)) && !c.before?.costs.some((m) => m.month === monthStart(c.now, 1).slice(0, 7))) ledger.add(monthStart(c.now, 1).slice(0, 7), `${out.plan ?? 'Plan'} plan`, price)
+  }
+  out.costs = ledger.result(c.before?.costs, undefined, c.now)
+  return out
+}
+
 // ------------------------------------------------------------------ Google Analytics and Search Console
 
 export interface GoogleKey { client_email: string; private_key: string; private_key_id?: string }
@@ -1442,11 +1612,15 @@ const LOOKS: Record<LinkProvider, (secret: string) => boolean> = {
   'google-analytics': (s) => !!googleKey(s),
   'microsoft-clarity': (s) => /^\S{20,}$/.test(s),
   stripe: (s) => /^rk_live_\w{20,}$/.test(s),
+  openai: (s) => /^\S{20,}$/.test(s),
+  anthropic: (s) => /^\S{20,}$/.test(s),
+  openrouter: (s) => /^\S{20,}$/.test(s),
+  elevenlabs: (s) => /^\S{20,}$/.test(s),
 }
 /** Whether this could be a token of that provider, and not something else that ended up in its place. */
 export const looksRight = (provider: LinkProvider, secret: string): boolean => LOOKS[provider](secret.trim())
 
-const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity, stripe }
+const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, gitlab, vercel, netlify, cloudflare, supabase, render, fly, digitalocean, sentry, aws, 'google-analytics': googleAnalytics, 'microsoft-clarity': microsoftClarity, stripe, openai, anthropic, openrouter, elevenlabs }
 
 const MAX_ALERTS = 300
 

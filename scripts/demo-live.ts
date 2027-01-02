@@ -69,6 +69,12 @@ export async function addDemoLive(vault: Vault, now = Date.now()): Promise<void>
     account: 'AWS account',
     costs: costs([{ S3: 2.1, Lambda: 0.4 }, { S3: 2.6, Lambda: 0.6 }, { S3: 3.2, Lambda: 0.9, CloudFront: 1.1 }, { S3: 4.1, Lambda: 1.4, CloudFront: 1.8 }, { S3: 5.3, Lambda: 2.0, CloudFront: 2.2 }, { S3: 6.02, Lambda: 2.5, CloudFront: 2.9 }, { S3: 0.2 }]),
   })
+  const space = (id: string, name: string): LiveProject => ({ id, name, part: true, description: 'A workspace at Anthropic', adminUrl: 'https://platform.claude.com/spending/cost' })
+  // The names of the models are made up too, because the real ones change all the time.
+  add({ provider: 'anthropic', name: 'Anthropic', serviceId: service('anthropic'), updatePrice: true }, {
+    account: 'Example team', projects: [space('wrkspc_panela', 'panela'), space('wrkspc_fox', 'invoice-fox')],
+    costs: costs([{ 'large model': 2.2, 'small model': 0.9 }, { 'large model': 4.1, 'small model': 1.3 }, { 'large model': 6.4, 'small model': 1.9 }, { 'large model': 9.2, 'small model': 2.6 }, { 'large model': 14.1, 'small model': 3.9 }, { 'large model': 1.2, 'small model': 0.3 }], (t) => [{ id: 'wrkspc_panela', amount: Math.round(t * 62) / 100 }, { id: 'wrkspc_fox', amount: Math.round(t * 38) / 100 }]),
+  })
   const fault = (projectId: string, hours: number, title: string, count: number): LiveEvent => ({ type: 'error', state: 'failed', at: ago(hours), projectId, title, count, url: 'https://sentry.io' })
   add({ provider: 'sentry', name: 'Sentry', serviceId: service('sentry'), updatePrice: false }, {
     projects: [

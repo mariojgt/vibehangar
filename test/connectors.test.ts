@@ -4,7 +4,7 @@ import { addDemoData } from '../scripts/demo-data.ts'
 import { addDemoLive } from '../scripts/demo-live.ts'
 import { createToken, createVault } from '../shared/auth.ts'
 import { signAws } from '../shared/aws.ts'
-import { looksRight, monthStart, readAccount, readValues } from '../shared/connectors.ts'
+import { CONNECTOR_HOSTS, looksRight, monthStart, readAccount, readValues } from '../shared/connectors.ts'
 import { newId } from '../shared/crypto.ts'
 import { actionsSecrets, actuals, addConnection, appLive, connectedAs, copyFromHost, foundDomains, hostKeys, hostMark, importProjects, isDue, linkProject, liveAlerts, liveRows, logins, refresh, replaceToken, saveDomains, usageShares } from '../shared/live.ts'
 import { toData, type App, type Connection, type Domain, type Environment, type Rec, type Service, type LiveProject } from '../shared/model.ts'
@@ -703,6 +703,114 @@ test('GitLab: pipelines, open merge requests and who can see the code', async ()
   assert.deepEqual((await readAccount('gitlab', 'tok', { scope: 'team/web', now: NOW, fetch: fake(routes) })).projects.map((p) => p.name), ['shop'])
 })
 
+/** Whether the browser lets the web page ask this. Only a whole address, a host, or what is below an address that ends with a slash. */
+const mayAsk = (url: string) => CONNECTOR_HOSTS.some((h) => (h.endsWith('/') ? url.startsWith(h) : new URL(h).pathname === '/' ? new URL(url).origin === h : url.split('?')[0] === h))
+const OA = 'https://api.openai.com/v1/organization'
+test('OpenAI: a year of costs by model and by project, from an admin key only', async () => {
+  const sec = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000
+  const cost = (value: number | string, line_item: string | null, project_id: string | null) => ({ amount: { value, currency: 'usd' }, line_item, project_id })
+  const routes = {
+    [OA]: { object: 'organization', id: 'org-1', title: 'Ana Labs', name: 'ana-labs' },
+    [`${OA}/costs`]: { data: [
+      { start_time: sec('2027-02-03'), results: [cost(1.5, 'model-big, input_tokens', 'proj_shop'), cost('2.25', 'model-big, output_tokens', 'proj_shop'), cost(0.25, 'web search', 'proj_old')] }], has_more: true, next_page: 'page 2' },
+    [`${OA}/costs?start_time=${sec('2026-04-01')}&bucket_width=1d&limit=180&group_by=project_id&group_by=line_item&page=page%202`]: { data: [{ start_time: sec('2027-03-01'), results: [cost(0.5, null, null)] }, { start_time: sec('2027-03-02'), results: [] }], has_more: false, next_page: null },
+    [`${OA}/projects`]: { data: [{ id: 'proj_shop', name: 'Shop', status: 'active' }, { id: 'proj_old', name: 'Old', status: 'archived' }, { id: 'proj_gone', name: 'Gone', status: 'archived' }], has_more: false, last_id: 'proj_gone' },
+  }
+  const seen: Seen[] = []
+  const r = await readAccount('openai', 'sk-admin-made-up-for-this-test', { now: NOW, fetch: fake(routes, seen) })
+  assert.deepEqual([r.account, r.notes], ['Ana Labs', []])
+  assert.deepEqual(r.costs, [
+    { month: '2027-02', currency: 'USD', total: 4, items: [{ name: 'model-big', amount: 3.75 }, { name: 'web search', amount: 0.25 }], projects: [{ id: 'proj_shop', amount: 3.75 }, { id: 'proj_old', amount: 0.25 }] },
+    { month: '2027-03', currency: 'USD', total: 0.5, items: [{ name: 'Other', amount: 0.5 }], projects: [] },
+  ])
+  // One that is archived is only worth a line when it cost something.
+  assert.deepEqual(r.projects.map((p) => [p.id, p.name, p.part]), [['proj_shop', 'Shop', true], ['proj_old', 'Old', true]])
+  // The next time only the newest months are asked for, and the others stay.
+  const older = { month: '2026-11', currency: 'USD', total: 9, items: [], projects: [] }
+  const before = { kind: 'live' as const, connectionId: 'c', at: NOW, ...r, costs: [older, ...r.costs] }
+  const again: Seen[] = []
+  const next = await readAccount('openai', 'sk-admin-made-up-for-this-test', { now: NOW, fetch: fake(routes, again), before })
+  assert.ok(again.some((x) => x.url.startsWith(`${OA}/costs?start_time=${sec('2027-02-01')}&`)))
+  assert.deepEqual(next.costs.map((m) => m.month), ['2026-11', '2027-02', '2027-03'])
+  // The costs of another organization do not belong to this one.
+  assert.deepEqual((await readAccount('openai', 'sk-admin-made-up-for-this-test', { now: NOW, fetch: fake(routes), before: { ...before, account: 'Somebody else' } })).costs.map((m) => m.month), ['2027-02', '2027-03'])
+  // A normal key is refused before it is sent anywhere.
+  const none: Seen[] = []
+  await assert.rejects(readAccount('openai', 'sk-proj-made-up-for-this-test', { now: NOW, fetch: fake(routes, none) }), /This is a normal key.*sk-admin-/)
+  assert.equal(none.length, 0)
+  assert.ok([...seen, ...again].every((x) => mayAsk(x.url)))
+  // The pages that take texts and files are closed for the web page.
+  assert.ok(!mayAsk('https://api.openai.com/v1/files') && !mayAsk('https://openrouter.ai/api/v1/chat/completions') && !mayAsk('https://api.elevenlabs.io/v1/voices/add'))
+  await assert.rejects(readAccount('openai', 'sk-admin-made-up-for-this-test', { now: NOW, fetch: fake({ [OA]: refuse(403) }) }), /OpenAI did not allow this.*admin key/)
+  await assert.rejects(readAccount('openai', 'sk-admin-made-up-for-this-test', { now: NOW, fetch: fake({ [OA]: refuse(401) }) }), /did not accept this token/)
+})
+
+test('Anthropic: costs month by month, in cents, by workspace', async () => {
+  const api = 'https://api.anthropic.com/v1/organizations'
+  const seen: { url: URL; headers: Headers }[] = []
+  const row = (workspace_id: string | null, model: string | null, amount: string) => ({ group: { workspace_id, model }, cost: { currency: 'USD', amount } })
+  const answers = (o: { oldest?: string; me?: Response } = {}) => (async (at: string, init: RequestInit = {}) => {
+    const url = new URL(at)
+    seen.push({ url, headers: new Headers(init.headers) })
+    if (at === `${api}/me`) return o.me ?? Response.json({ id: 'org_1', name: 'Ana Labs', type: 'organization' })
+    if (at.startsWith(`${api}/workspaces?`)) return Response.json({ data: [{ id: 'wrkspc_shop', name: 'Shop', archived_at: null }, { id: 'wrkspc_old', name: 'Old', archived_at: '2026-01-01T00:00:00Z' }], has_more: false, last_id: 'wrkspc_old' })
+    const month = url.searchParams.get('starting_at')!.slice(0, 7)
+    if (month < (o.oldest ?? '2026-12')) return refuse(400)
+    if (month === '2027-02') return url.searchParams.get('page') ? Response.json({ data: [row(null, null, '25')], has_more: false, next_page: null }) : Response.json({ data: [row('wrkspc_shop', 'claude-big', '1250.400000')], has_more: true, next_page: 'page_2' })
+    return Response.json({ data: month === '2027-03' ? [row('wrkspc_shop', 'claude-small', '99.6')] : month === '2026-12' ? [row('wrkspc_shop', 'claude-big', '300')] : [], has_more: false, next_page: null })
+  }) as typeof fetch
+  const key = 'sk-ant-admin01-made-up-for-this-test'
+  const r = await readAccount('anthropic', key, { now: NOW, fetch: answers() })
+  assert.deepEqual([r.account, r.notes, r.projects.map((p) => p.name)], ['Ana Labs', [], ['Shop']])
+  assert.deepEqual(r.costs.map((m) => [m.month, m.total, m.items.map((x) => x.name), m.projects]), [
+    ['2026-12', 3, ['claude-big'], [{ id: 'wrkspc_shop', amount: 3 }]], ['2027-01', 0, [], []], ['2027-02', 12.75, ['claude-big', 'Other'], [{ id: 'wrkspc_shop', amount: 12.5 }]], ['2027-03', 1, ['claude-small'], [{ id: 'wrkspc_shop', amount: 1 }]],
+  ])
+  const asked = seen.filter((x) => x.url.pathname.endsWith('/analytics/cost'))
+  // No question is about more than a month, and the one of today ends now.
+  assert.deepEqual(asked.slice(0, 2).map((x) => [x.url.searchParams.get('starting_at'), x.url.searchParams.get('ending_at')]), [['2027-03-01T00:00:00Z', '2027-03-10T12:00:00Z'], ['2027-02-01T00:00:00Z', '2027-03-01T00:00:00Z']])
+  assert.ok(asked.every((x) => x.headers.get('anthropic-beta') === 'analytics-usage-cost-2026-08-24' && x.headers.get('x-api-key') === key && x.headers.get('anthropic-version') && x.url.searchParams.getAll('group_by[]').length === 2))
+  // A key that may only read costs works too, without the names.
+  const plain = await readAccount('anthropic', key, { now: NOW, fetch: answers({ me: refuse(403) }) })
+  assert.deepEqual([plain.account, plain.projects, plain.costs.length], ['', [], 4])
+  await assert.rejects(readAccount('anthropic', 'sk-ant-api03-made-up-for-this-test', { now: NOW, fetch: answers() }), /This is a normal key.*sk-ant-admin/)
+  await assert.rejects(readAccount('anthropic', key, { now: NOW, fetch: fake({ [api]: refuse(401) }) }), /did not accept this token/)
+})
+
+test('OpenRouter: costs by model and by key, and the credit that is left', async () => {
+  const api = 'https://openrouter.ai/api/v1'
+  const bodies: { metrics: string[]; time_range: { start: string; end: string } }[] = []
+  const answers = (credits: Response) => (async (url: string, init: RequestInit = {}) => {
+    assert.ok(mayAsk(url), `${url} may be asked from the web page`)
+    if (url.startsWith(`${api}/keys?`)) return Response.json({ data: [{ hash: 'aa11', name: 'shop' }, { hash: 'bb22', name: '', label: 'sk-or-v1-abc...123' }] })
+    if (url === `${api}/credits`) return credits.clone()
+    const q = JSON.parse(String(init.body)) as (typeof bodies)[number]
+    bodies.push(q)
+    const month = q.time_range.start.slice(0, 7)
+    const rows = month === '2027-03' ? [{ api_key_id: 'shop', model: 'maker/model', credits_usage: '1.5' }] : month === '2027-02' ? [{ api_key_id: 'shop', model: 'maker/model', credits_usage: 4 }, { api_key_id: 'deleted-one', model: 'maker/other', credits_usage: 2 }] : []
+    return Response.json({ data: { data: rows, metadata: { truncated: month === '2027-02', row_count: rows.length, query_time_ms: 1 } } })
+  }) as typeof fetch
+  const r = await readAccount('openrouter', 'sk-or-v1-made-up-for-this-test', { now: NOW, fetch: answers(Response.json({ data: { total_credits: 100.5, total_usage: 25.75 } })) })
+  assert.deepEqual(r.costs.map((m) => [m.month, m.total, m.projects]), [['2027-02', 6, [{ id: 'aa11', amount: 4 }, { id: 'deleted-one', amount: 2 }]], ['2027-03', 1.5, [{ id: 'aa11', amount: 1.5 }]]])
+  assert.deepEqual(r.projects.map((p) => p.name), ['shop', 'Key without a name', 'deleted-one'])
+  assert.deepEqual(r.notes, ['Costs: OpenRouter had more models and keys than fit in one answer, so the smallest ones are missing.', '$74.75 of your credit is left.'])
+  assert.ok(bodies.length === 12 && bodies.every((b) => b.metrics[0] === 'credits_usage'))
+  assert.deepEqual((await readAccount('openrouter', 'sk-or-v1-made-up-for-this-test', { now: NOW, fetch: answers(refuse(403)) })).notes.length, 1)
+  await assert.rejects(readAccount('openrouter', 'sk-or-v1-made-up-for-this-test', { now: NOW, fetch: fake({ [api]: refuse(403) }) }), /management key/)
+})
+
+test('ElevenLabs: the plan, the next bill and what is used', async () => {
+  const at = 'https://api.elevenlabs.io/v1/user/subscription'
+  assert.ok(mayAsk(at))
+  const plan = (extra = {}) => fake({ [at]: { tier: 'creator', character_count: 41000, character_limit: 100000, next_character_count_reset_unix: Date.parse('2027-03-20T00:00:00Z') / 1000, currency: 'eur', billing_period: 'monthly_period', next_invoice: { amount_due_cents: 2200 }, ...extra } })
+  const r = await readAccount('elevenlabs', 'made-up-for-this-test', { now: NOW, fetch: plan() })
+  assert.deepEqual([r.plan, r.notes, r.costs.map((m) => [m.month, m.currency, m.total])], ['Creator', ['41% of the credits for this month are used.'], [['2027-02', 'EUR', 22], ['2027-03', 'EUR', 22]]])
+  // A yearly bill counts as a twelfth each month. What was seen before stays as it was.
+  const before = { kind: 'live' as const, connectionId: 'c', at: NOW, ...r }
+  assert.deepEqual((await readAccount('elevenlabs', 'made-up-for-this-test', { now: NOW, before, fetch: plan({ billing_period: 'annual_period', next_invoice: { amount_due_cents: 120000 } }) })).costs.map((m) => m.total), [22, 100])
+  assert.deepEqual((await readAccount('elevenlabs', 'made-up-for-this-test', { now: NOW, fetch: plan({ tier: 'free', next_invoice: null }) })).costs, [])
+  await assert.rejects(readAccount('elevenlabs', 'made-up-for-this-test', { now: NOW, fetch: fake({ [at]: refuse(401, '{"detail":{"status":"missing_permissions"}}') }) }), /"User: Read"/)
+})
+
 const DO = 'https://api.digitalocean.com/v2'
 test('DigitalOcean: apps, servers, domains and the real invoices', async () => {
   const routes = {
@@ -901,7 +1009,7 @@ test('the command line shows releases, and reads accounts only when it may and w
     const live = await run(['live'], { write: false, secrets: 'none' })
     assert.match(live.out, /Invoice Fox +FAILED +2 +5 +1/, live.err)
     const sync = await run(['sync'], { write: true, secrets: 'use' })
-    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 7, sync.err)
+    assert.equal(sync.out.match(/read recently, skipped/g)?.length, 8, sync.err)
     const income = await run(['income'], { write: false, secrets: 'none' })
     assert.match(income.out, /^Tidewatch +\$774\/mo {2}86 paying, 2 late, 3 leaving, 11 on trial, costs \$[\d.]+\n[\s\S]*\nSubscriptions +\$1,116\/mo[\s\S]*\nStripe\n[\s\S]* in +\$156\.00 left {2}so far\n?$/, income.err)
     const report = await run(['call', 'income_report'], { write: false, secrets: 'none' })

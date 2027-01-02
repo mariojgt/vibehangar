@@ -48,7 +48,7 @@ More:
 - When you add or remove a service, environment variable, domain or environment in the code, record the same change here.
 - write_env_file writes the values to disk and returns only the key names.
 - Created or changed a .env file? Call import_env_file. Need a new random password or key? Call generate_secret.
-- Questions about deploys, builds, errors, income or real charges: call live_status, income_report, cost_report or security_report. They read what was last fetched from the user's GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS and Sentry accounts; sync_accounts fetches it again.
+- Questions about deploys, builds, errors, income or real charges: call live_status, income_report, cost_report or security_report. They read what was last fetched from the user's GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS, Sentry, OpenAI, Anthropic, OpenRouter and ElevenLabs accounts; sync_accounts fetches it again.
 - Use reveal_secret only when the user asks to see a value.
 - If a call says that access is turned off, the user did that on purpose. Say so and stop. Do not look for the same values elsewhere.`
 
@@ -294,7 +294,7 @@ export function createMcpServer(open: Open, version: string, o: { readAccounts?:
 
   tool('live_status', { title: 'Deploys, builds and errors', readOnly: true }, `What connected accounts (GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, Sentry, Google Analytics, Search Console, Microsoft Clarity) last reported: releases, builds, open pull requests, security alerts, errors and how many people visit. With an app: everything about it, also the names of the variables that Vercel or Netlify has for it. Without: a line per app and the latest events.${OUTSIDE}`, { app: AppRef.optional() }, async ({ app }, v) => {
     const d = v.data
-    if (!d.connections.length) return 'No accounts are connected yet. The user can connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, Google Analytics, Microsoft Clarity, Stripe, AWS and Sentry in the web app under Accounts.'
+    if (!d.connections.length) return 'No accounts are connected yet. The user can connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, Google Analytics, Microsoft Clarity, Stripe, AWS, Sentry, OpenAI, Anthropic, OpenRouter and ElevenLabs in the web app under Accounts.'
     const fresh = d.live.map((l) => `${v.get<Entity & { name: string }>(l.connectionId)?.name}: ${when(l.at) ?? 'never'}${l.error ? ` (last refresh failed: ${l.error})` : ''}`)
     const event = (e: ReturnType<typeof liveEvents>[number]) => clean({ at: when(e.at), app: e.row.app?.name, project: e.row.name, type: e.type, state: e.state, title: e.title, branch: e.branch, preview: e.preview })
     if (app) {
