@@ -97,6 +97,19 @@ It also explains how to do this on a home network without a public domain. Alrea
 
 To put it online without a server of your own, run the same code on [Cloudflare](docs/CLOUDFLARE.md). Its free plan is enough to start.
 
+### Your own copy of the page
+
+Every web-based vault has one weak spot: the server sends the page that you type your password into. Whoever takes over the server could change that page. You can keep your vault on the live version, or on any other server, and run the page from your own copy of the code:
+
+```sh
+git clone https://github.com/mariojgt/vibehangar && cd vibehangar && npm install && npm run build
+VAULT=https://vibehangar.com/v/my-vault npm start
+```
+
+Or with Docker: `docker run --rm -p 127.0.0.1:7420:7420 -e VAULT=https://vibehangar.com/v/my-vault ghcr.io/mariojgt/vibehangar`
+
+Open the link that it shows and sign in as always. `VAULT` is the address of your vault without the `#` and what follows it. The server then only gets encrypted data, and the code only changes when you update it. Commands on the **Connect AI** page take the program from your copy too. A passkey belongs to one address, so use your password here or add another passkey.
+
 ## Connect your accounts
 
 Open **Accounts** in the web app and choose a provider. It links to the page where you create a token and says what to allow.

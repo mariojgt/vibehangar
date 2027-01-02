@@ -3,6 +3,7 @@ import { createServer as createHttp } from 'node:http'
 import { createServer as createHttps } from 'node:https'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
+import { createFront } from './front.ts'
 import { createHosted, createInvite } from './hosted.ts'
 import { SIGNUPS, type Signups } from './registry.ts'
 
@@ -14,8 +15,12 @@ const tls = env.TLS_CERT_FILE && env.TLS_KEY_FILE
 const url = (env.PUBLIC_URL || `${tls ? 'https' : 'http'}://localhost:${port}`).replace(/\/+$/, '')
 const common = { dataDir: env.DATA_DIR || join(root, 'data'), webDir: join(root, 'dist/web'), cliFile: join(root, 'dist/cli.mjs'), trustProxy: env.TRUST_PROXY === '1', https: /^https:\/\/(?!localhost|127\.|\[::1\])/.test(url) }
 
-/** HOSTED=1 keeps many separate vaults on this server. Without it there is exactly one. */
+/** HOSTED=1 keeps many separate vaults on this server. Without it there is exactly one. With VAULT there is none: this is then your own copy of the web app for a vault somewhere else. */
 function start() {
+  if (env.VAULT) {
+    const app = createFront({ ...common, vault: env.VAULT })
+    return { ...app, hello: () => `The web app comes from this computer. Your vault stays at ${app.at}\n\n  ${url}${app.home}/\n` }
+  }
   if (env.HOSTED !== '1') {
     const app = createApp({ ...common, setupCode: env.SETUP_CODE })
     return { ...app, hello: () => (app.initialized() ? '' : `\nFirst start. Open this link to create your vault:\n\n  ${url}/#/setup/${app.setupCode}\n`) }

@@ -16,7 +16,7 @@ import { changeCurrency, dayOf, readAmount } from '../../../shared/report.ts'
 import { ActivityGrid, isChange, isRead, isTool, loadCounts, loadLog, loadTrash, LogList, useLastBackup, useLive, useLoad } from '../log.tsx'
 import { SecondStepCard } from '../second.tsx'
 import { canUsePasskeys, makePasskey, passkeyHere } from '../passkey.ts'
-import { account, accountHere, act, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
+import { account, accountHere, act, ADDRESS, BASE, FRONT, getVault, knownHere, lockMinutes, message, saveSettings, seen, stillHere, theme, toast, type Theme, useData } from '../store.ts'
 import { isShared, TermsLink } from '../terms.tsx'
 import { ago, Button, Card, CodeBlock, ConfirmButton, cx, Dialog, download, Empty, Ext, Field, Input, Page, PasswordInput, Segmented, Select, Tag, Toggle, useBusy } from '../ui.tsx'
 
@@ -77,7 +77,7 @@ export function ConnectPage({ cli }: { cli?: boolean }) {
   const [days, setDays] = useState('90')
   const [token, setToken] = useState<string | null>(null)
   const [busy, run] = useBusy()
-  const url = location.origin + BASE
+  const url = ADDRESS
   const signIn = `${CLI} login ${url}`
   const add = async () => {
     await act(async (v) => setToken(await createToken(v, name.trim(), { write, secrets }, days ? Date.now() + Number(days) * 86400000 : null)))
@@ -89,7 +89,7 @@ export function ConnectPage({ cli }: { cli?: boolean }) {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="1. Get the program">
           <p className="mb-3 text-ink2">Run this on your computer. It needs Node 22 or newer.</p>
-          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs`} />
+          <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${location.origin + BASE}/cli.mjs -o ~/.vibehangar/cli.mjs`} />
           <p className="mt-4 mb-2 text-ink2">After step 2 you sign in with this, and it asks for your token.</p>
           <CodeBlock wrap code={signIn} />
         </Card>
@@ -216,7 +216,7 @@ function DailyBackup() {
   const [token, setToken] = useState<string | null>(null)
   const [busy, run] = useBusy()
   const mine = tokens?.filter((t) => t.scopes.backup) ?? []
-  const url = location.origin + BASE
+  const url = ADDRESS
   const add = async () => {
     await act(async (v) => setToken(await createBackupToken(v, 'Daily backup')))
     reload()
@@ -234,7 +234,7 @@ function DailyBackup() {
       <Button busy={busy} onClick={() => void run(add)}>{mine.length ? 'Add another computer' : 'Set up daily backups'}</Button>
       <Dialog kind="modal" className="wide" open={!!token} onClose={() => setToken(null)} title="Back up every day" footer={<><span className="flex-1" /><Button look="primary" onClick={() => setToken(null)}>Done</Button></>}>
         <p className="mb-2 text-ink2">Run this on the computer that keeps the backups. It needs Node 22 or newer, and asks for the token below.</p>
-        <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${url}/cli.mjs -o ~/.vibehangar/cli.mjs\n${CLI} backup login ${url}`} label="Copy commands" />
+        <CodeBlock wrap code={`mkdir -p ~/.vibehangar\ncurl -fsSL ${location.origin + BASE}/cli.mjs -o ~/.vibehangar/cli.mjs\n${CLI} backup login ${url}`} label="Copy commands" />
         <p className="mt-4 mb-2 text-ink2">The token. It is shown once.</p>
         {token && <CodeBlock wrap code={token} label="Copy token" />}
         <p className="mt-4 text-ink2">The first backup is made right away, in the folder vibehangar-backups. Then it shows one more line, which makes your computer do this every day.</p>
