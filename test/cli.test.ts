@@ -83,7 +83,7 @@ test('scan only looks unless told to save, and prints names but no values', asyn
 test('status and apps report what is saved', async () => {
   const [status, apps] = await Promise.all([run('status'), run('apps')])
   assert.match(status.out, /1 apps, can edit, secrets: use/)
-  assert.match(apps.out, /^shop\s+live\s+\$0\/mo$/m)
+  assert.match(apps.out, /^shop\s+live\s+\$0\/mo  Website$/m)
   assert.match(apps.out, /^Total\s+\$0\/mo$/m)
 })
 

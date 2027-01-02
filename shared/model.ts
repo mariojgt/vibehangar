@@ -100,6 +100,8 @@ export interface Copy {
   worked?: number
 }
 
+export type AppType = 'web' | 'android' | 'ios' | 'desktop' | 'server' | 'extension' | 'game' | 'tool'
+export const APP_TYPES: AppType[] = ['web', 'android', 'ios', 'desktop', 'server', 'extension', 'game', 'tool']
 export interface App {
   kind: 'app'
   name: string
@@ -108,6 +110,10 @@ export interface App {
   status: AppStatus
   description?: string
   stack?: string[]
+  /** What it is, when the user chose that. Otherwise the code says it. */
+  types?: AppType[]
+  /** Categories that the user made up, such as "Work". */
+  labels?: string[]
   repos?: { url: string; label?: string }[]
   localPath?: string
   copies?: Copy[]

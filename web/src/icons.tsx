@@ -1,5 +1,5 @@
 import {
-  siAlgolia, siAnthropic, siApple, siAuth0, siBackblaze, siBetterstack, siBrevo, siBunnydotnet, siClerk, siCloudflare, siCloudinary, siConvex, siCoolify, siDatadog,
+  siAlgolia, siAndroid, siAnthropic, siApple, siAuth0, siBackblaze, siBetterstack, siBrevo, siBunnydotnet, siClerk, siCloudflare, siCloudinary, siConvex, siCoolify, siDatadog,
   siDigitalocean, siDiscord, siElevenlabs, siExpo, siFigma, siFirebase, siFlydotio, siGithub, siGitlab, siGodaddy, siGoogleanalytics, siGooglecloud, siGooglegemini,
   siGooglemaps, siGoogleplay, siHetzner, siHuggingface, siLaravel, siLemonsqueezy, siLinear, siMailchimp, siMailgun, siMapbox, siMeilisearch, siMeta, siMistralai,
   siMongodb, siMysql, siNamecheap, siNeon, siNetlify, siNgrok, siNotion, siOpenrouter, siOvh, siPaddle, siPaypal, siPerplexity, siPlanetscale, siPorkbun, siPortainer,
@@ -34,8 +34,11 @@ import {
   siGoogletagmanager, siGoogleads, siGoogleadsense, siSnapchat,
   siBitly, siChatwoot, siCloudways, siCoda, siFormspree, siHelpscout, siKofi, siMaptiler, siNhost, siPrismic, siRoboflow, siSinglestore, siSocket, siSpaceship, siTomtom, siWistia, siWpengine,
 } from 'simple-icons'
+import { Cpu, Gamepad2, Globe, Monitor, Puzzle, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import { TYPE_NAME, typesOf } from '../../shared/apptypes.ts'
 import { pictureOf } from '../../shared/icon.ts'
+import type { App, AppType } from '../../shared/model.ts'
 import { PROVIDER } from '../../shared/providers.ts'
 import { useVaultOrNull } from './store.ts'
 import { cx } from './ui.tsx'
@@ -192,6 +195,22 @@ export function AiIcon({ id, name, size = 28 }: { id: string; name: string; size
 }
 
 /** What an app is built with, as small logos with their names. */
+const TYPE_ICON: Record<AppType, LucideIcon | { path: string }> = { web: Globe, android: siAndroid, ios: siApple, desktop: Monitor, server: Cpu, extension: Puzzle, game: Gamepad2, tool: SquareTerminal }
+export function TypeIcon({ type, size = 16 }: { type: AppType; size?: number }) {
+  const I = TYPE_ICON[type]
+  return 'path' in I ? <svg aria-hidden viewBox="0 0 24 24" width={size - 1} height={size - 1} fill="currentColor" className="shrink-0"><path d={I.path} /></svg> : <I size={size} className="shrink-0" />
+}
+/** What an app is: a website, something for Android, and so on. */
+export function Types({ app, short, className }: { app: App; short?: boolean; className?: string }) {
+  const types = typesOf(app)
+  if (!types.length) return null
+  return (
+    <span className={cx('flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.9rem] text-ink2', className)}>
+      {types.map((t) => <span key={t} title={short ? TYPE_NAME[t] : undefined} className="inline-flex items-center gap-1.5"><TypeIcon type={t} size={15} />{short ? <span className="sr-only">{TYPE_NAME[t]}</span> : TYPE_NAME[t]}</span>)}
+    </span>
+  )
+}
+
 export function Stack({ names, max = 99 }: { names: string[]; max?: number }) {
   return (
     <span className="flex flex-wrap gap-1.5">

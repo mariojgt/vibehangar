@@ -116,7 +116,7 @@ export function Toggle({ checked, onChange, label, labelHidden }: { checked: boo
   )
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number; icon?: ReactNode }[]; onChange: (v: T) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] bg-ink/6 p-0.5">
       {options.map((o) => (
@@ -127,8 +127,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           onClick={() => onChange(o.value)}
           className={cx('h-8 rounded-lg px-3 text-[0.9rem] font-medium whitespace-nowrap transition-[background-color,color,box-shadow]', value === o.value ? 'bg-surface text-ink shadow-card' : 'text-ink2 hover:text-ink')}
         >
-          {o.label}
-          {o.count !== undefined && <span className="ml-1.5 font-normal text-ink2 tabular-nums">{o.count}</span>}
+          {o.icon && <span className="mr-1.5 inline-flex align-[-0.15em]">{o.icon}</span>}{o.label}
+          {o.count !== undefined && <>{' '}<span className="ml-0.5 font-normal text-ink2 tabular-nums">{o.count}</span></>}
         </button>
       ))}
     </div>

@@ -50,7 +50,7 @@ export async function addDemoData(vault: Vault): Promise<void> {
     setup: '## First run\n\n1. Install Node 24 and pnpm\n2. Copy the variables with `write_env_file`, or download them from the Variables tab\n3. Start it:\n\n```\npnpm install\npnpm db:push\npnpm dev\n```\n\nThe harbour list is seeded by `pnpm seed`. Tide data comes from the **NOAA** feed, which needs no key.',
     notes: 'The Stripe webhook must point to `/api/stripe`. After changing prices, update the plan ids in production too.',
   })
-  addApp(ids.invoice, { name: 'Invoice Fox', status: 'live', description: 'Invoices for freelancers, in four languages', stack: ['Laravel', 'Vue', 'Inertia'], color: '#b3402e', repos: [{ url: 'https://github.com/example/invoice-fox' }], localPath: '/Users/ana/code/invoice-fox', copies: [on('/Users/ana/code/invoice-fox', 12)], needs: read({
+  addApp(ids.invoice, { name: 'Invoice Fox', status: 'live', labels: ['Client work'], description: 'Invoices for freelancers, in four languages', stack: ['Laravel', 'Vue', 'Inertia'], color: '#b3402e', repos: [{ url: 'https://github.com/example/invoice-fox' }], localPath: '/Users/ana/code/invoice-fox', copies: [on('/Users/ana/code/invoice-fox', 12)], needs: read({
     tools: [tool('php', 'PHP', '^8.4', 'composer.json'), tool('composer', 'Composer', undefined, 'composer.json'), tool('node', 'Node.js')], local: [{ name: 'MySQL', from: 'DB_CONNECTION' }],
     keys: uses({ APP_KEY: '.env.example', DB_PASSWORD: '.env.example', STRIPE_SECRET: '.env.example', RESEND_API_KEY: '.env.example', ANTHROPIC_API_KEY: 'app/Services/Reader.php', VAT_CHECK_TOKEN: 'app/Services/Vat.php' }),
     commands: [{ name: 'Install', run: 'composer install && npm install' }, { name: 'Database', run: 'php artisan migrate' }, { name: 'Start', run: 'composer run dev' }],
@@ -61,8 +61,8 @@ export async function addDemoData(vault: Vault): Promise<void> {
     keys: uses({ EXPO_PUBLIC_SUPABASE_URL: 'src/db.ts', ANTHROPIC_API_KEY: 'server/read.ts', FAL_KEY: 'server/photo.ts' }), commands: [{ name: 'Install', run: 'npm install' }, { name: 'Start', run: 'npm start' }, { name: 'Build', run: 'eas build --platform all' }],
     phones: { android: { id: 'com.example.panela', version: '0.9.2', build: '41' }, ios: { id: 'com.example.panela', version: '0.9.2', build: '41' } },
   }) })
-  addApp(ids.status, { name: 'Pingboard', status: 'live', description: 'Public status pages', stack: ['Astro', 'Cloudflare Workers'], color: '#2f5fc4', repos: [{ url: 'https://github.com/example/pingboard' }], localPath: '/Users/ana/code/pingboard', copies: [on('/Users/ana/code/pingboard', 68)] })
-  addApp(ids.notes, { name: 'Margin Notes', status: 'paused', description: 'Notes next to any web page', stack: ['Svelte'], color: '#8b3fb0', localPath: '/Users/ana/old/margin-notes', copies: [on('/Users/ana/old/margin-notes', 250)] })
+  addApp(ids.status, { name: 'Pingboard', status: 'live', labels: ['Side projects'], description: 'Public status pages', stack: ['Astro', 'Cloudflare Workers'], color: '#2f5fc4', repos: [{ url: 'https://github.com/example/pingboard' }], localPath: '/Users/ana/code/pingboard', copies: [on('/Users/ana/code/pingboard', 68)] })
+  addApp(ids.notes, { name: 'Margin Notes', status: 'paused', labels: ['Side projects'], description: 'Notes next to any web page', stack: ['Browser extension', 'Svelte'], color: '#8b3fb0', localPath: '/Users/ana/old/margin-notes', copies: [on('/Users/ana/old/margin-notes', 250)] })
 
   const service = (provider: string, appIds: string[], extra: Partial<Service> = {}) => {
     const id = newId()

@@ -7,8 +7,9 @@ import { z } from 'zod'
 import { newId, randomBytes } from '../shared/crypto.ts'
 import { holdsValue, onlyInFile, parseDotenv, updateDotenv, VARIABLE_NAME } from '../shared/dotenv.ts'
 import { appGraph, portfolioGraph, toMermaid } from '../shared/graph.ts'
+import { readCategories, typesOf } from '../shared/apptypes.ts'
 import {
-  APP_STATUSES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
+  APP_STATUSES, APP_TYPES, CATEGORIES, CATEGORY_LABEL, ENV_TYPES, INTERVALS, repoUrl, safeUrl, type App, type Cost, type Domain, type Entity, type Environment, type Leak, type Rec,
   type Service, type Task,
 } from '../shared/model.ts'
 import { ASKABLE, testKeys, type Tested } from '../shared/alive.ts'
@@ -144,7 +145,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
       monthlyCost: money(r.monthly, r.currency),
       costsWithoutExchangeRate: r.missingRates.length ? r.missingRates : undefined,
       apps: d.apps.map((a) => ({
-        name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
+        name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
         monthlyCost: money(appMonthly(r, a.id), r.currency), openTasks: d.tasks.filter((t) => t.appId === a.id && !t.done).length,
       })),
       needsAttention: findIssues(d).map((i) => `[${i.level}] ${i.title}. ${i.detail}`),
@@ -158,7 +159,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     const r = costReport(d)
     const leaks = leaksOf(d, a)
     return {
-      id: a.id, name: a.name, slug: a.slug, status: a.status, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
+      id: a.id, name: a.name, slug: a.slug, status: a.status, types: typesOf(a), categories: a.labels, description: a.description, stack: a.stack, folder: folderOf(a), lastWorkedOn: workedOn(a),
       onOtherComputers: a.copies?.filter((c) => c.computer !== computerName()).map((c) => ({ computer: c.computer, folder: c.path, lastScanned: dayOf(c.seen) })), repositories: a.repos, everybodyCanReadTheCode: isPublic(d, a) || undefined, links: a.links, phones: a.phones, stillNeeds: appNeeds(d, a).missing.map((n) => n.title), keysOthersMaySee: leaks.length ? leaks.map(tellLeak) : undefined, scriptsInItsPages: a.needs?.tags?.map(sayTag), aiSetup: a.needs?.ai && { mcpServers: a.needs.ai.servers, instructions: a.needs.ai.guides, skills: a.needs.ai.skills, keysWrittenOut: a.needs.ai.exposed.map((x) => `${x.what} in ${x.file}`) }, setup: a.setup, notes: a.notes, monthlyCost: money(appMonthly(r, a.id), r.currency),
       environments: d.environments.filter((e) => e.appId === a.id).map((e) => ({
         id: e.id, name: e.name, type: e.type, url: e.url, runsOn: e.hostId ? service.get(e.hostId)?.name : undefined, region: e.region, deploy: e.deploy, envFile: e.envFile, notes: e.notes,
@@ -291,6 +292,8 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     status: z.enum(APP_STATUSES as [string, ...string[]]).optional(),
     description: z.string().optional(),
     stack: z.array(z.string()).optional(),
+    types: z.array(z.enum(APP_TYPES as [string, ...string[]])).optional().describe('What it is. Only needed when what Vibehangar made of the code is wrong. An empty list goes back to that.'),
+    categories: z.array(z.string()).optional().describe('Categories of the user, such as Work. Replaces the current list.'),
     repositories: z.array(z.string()).optional().describe('Repository URLs. Replaces the current list.'),
     folder: z.string().optional().describe('Absolute path on this computer'),
     links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
@@ -299,7 +302,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     appStoreId: z.string().optional().describe('The number in the App Store address'),
     setup: z.string().optional(),
     notes: z.string().optional(),
-  }, async ({ app, repositories, folder, links, status, androidPackage, iosBundleId, appStoreId, ...rest }, v) => {
+  }, async ({ app, repositories, folder, links, status, types, categories, androidPackage, iosBundleId, appStoreId, ...rest }, v) => {
     const had = app ? appOf(v, app).phones : undefined
     const phones = androidPackage || iosBundleId || appStoreId ? {
       ...had, ...(androidPackage ? { android: { ...had?.android, id: androidPackage } } : {}),
@@ -307,7 +310,7 @@ export function createMcpServer(open: () => Promise<Vault>, version: string, o: 
     } : undefined
     const fields = clean({
       phones,
-      ...rest, status: status as App['status'] | undefined, localPath: folder ? expand(folder) : undefined,
+      ...rest, status: status as App['status'] | undefined, types: types as App['types'], labels: categories && readCategories(categories.join(',')), localPath: folder ? expand(folder) : undefined,
       repos: repositories?.map((url) => ({ url: repoUrl(url) })), links: links?.filter((l) => safeUrl(l.url)),
     })
     const here = (a?: App) => (folder ? { copies: [...(a?.copies ?? []).filter((c) => c.computer !== computerName()), { ...a?.copies?.find((c) => c.computer === computerName()), computer: computerName(), path: expand(folder), seen: Date.now() }] } : {})

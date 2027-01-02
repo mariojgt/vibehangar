@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { CONNECTOR_NAME } from '../../shared/connectors.ts'
 import { appLive, liveEvents, type AppLive, type LiveRow } from '../../shared/live.ts'
 import { LINK_PROVIDERS, safeUrl, type App, type Data, type LiveEvent, type Rec, type RunState } from '../../shared/model.ts'
-import { appColor, AppIcon, brandVar, ProviderIcon } from './icons.tsx'
+import { appColor, AppIcon, brandVar, ProviderIcon, Types } from './icons.tsx'
 import { dayOf } from '../../shared/report.ts'
 import { addDays, showDay } from './log.tsx'
 import { readable, refreshNow, useBusy } from './refresh.ts'
@@ -50,6 +50,7 @@ export function StateCard({ app, x }: { app: Rec<App>; x: AppLive }) {
       <span className="flex items-center gap-3">
         <AppIcon app={app} size={40} />
         <span className="min-w-0 flex-1"><span className="block truncate font-display text-[1.08rem] leading-tight font-semibold tracking-[-0.015em]">{app.name}</span><AppState x={x} /></span>
+        <Types app={app} short className="self-start" />
       </span>
       <span className="mt-4 mb-4 min-w-0">
         <span className="line-clamp-1">{run?.title ?? 'No release or build was reported yet'}</span>

@@ -21,6 +21,7 @@ Run it on your own machine, or use it online at [vibehangar.com](https://vibehan
 - **Maps each app.** Domains, repositories, environments and services are drawn as a diagram you can edit: drag boxes, connect them, add services from a list of more than 400 providers. Copy any diagram as Mermaid.
 - **Stores `.env` files.** Paste a file and each key is linked to its service. Compare environments to see which keys are missing in production.
 - **Stores key files.** Android keystores, Apple `.p8` keys and service accounts stay here instead of in a cloud drive.
+- **Sorts your apps.** Websites, Android and iPhone apps, programs for computers, backends, extensions and games: the code says what each one is, and you can filter by it. Add your own categories, such as Work.
 - **Reads your accounts.** Connect GitHub, GitLab, Vercel, Netlify, Cloudflare, Supabase, Render, Fly.io, DigitalOcean, AWS and Sentry to see releases, broken builds, paused databases, open errors and vulnerable packages for each app. It only reads, and your tokens never reach the server.
 - **Compares your host with your vault.** See which keys are saved here and missing on Vercel, Netlify, Cloudflare Pages, Render, Fly.io or DigitalOcean, before a release breaks, and which are only there. For Vercel and Netlify, one click copies those into the vault.
 - **Adds up costs.** Per app, type and service, in several currencies, next to what GitHub, Vercel and AWS really charged.
