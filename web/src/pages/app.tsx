@@ -1,7 +1,7 @@
 import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, Pencil, Plus, Search, Trash2, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
-import { formatDotenv, parseDotenv } from '../../../shared/dotenv.ts'
+import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
 import { appGraph, toMermaid, type GraphNode } from '../../../shared/graph.ts'
 import { CATEGORY_LABEL, type App, type Data, type Domain, type Environment, type Rec, type Secret, type Service, type Task } from '../../../shared/model.ts'
 import { Conflict, saveChanges, saveNew } from '../../../shared/forms.ts'
@@ -332,7 +332,7 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   }, [cur?.id])
 
   const save = async () => {
-    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) return setError('Use letters, numbers and underscores for the name.')
+    if (!VARIABLE_NAME.test(key)) return setError('Use letters, numbers and underscores for the name.')
     if (variables(d, env.id).some((s) => s.key === key && s.id !== cur?.id)) return setError(`${env.name} already has ${key}.`)
     setError(null)
     let clash: Conflict | undefined
