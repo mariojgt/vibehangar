@@ -1,5 +1,5 @@
 import type { Revision } from './api.ts'
-import { formatDotenv, holdsValue, type EnvPair } from './dotenv.ts'
+import { formatDotenv, holdsValue, wasCut, type EnvPair } from './dotenv.ts'
 import type { App, Data, Entity, Environment, Rec, Secret, Service } from './model.ts'
 import { environmentsOf, variables } from './lookup.ts'
 import { slugify } from './model.ts'
@@ -83,7 +83,7 @@ export async function setVariables(vault: Vault, env: Rec<Environment>, pairs: E
       res.unchanged.push(p.key)
       continue
     }
-    if (cur?.hasSecret && values.get(cur.id) !== p.value && opts.keep?.(p, cur)) {
+    if (cur?.hasSecret && values.get(cur.id) !== p.value && !wasCut(values.get(cur.id)!, p.value) && opts.keep?.(p, cur)) {
       res.kept.push(p.key)
       continue
     }

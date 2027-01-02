@@ -15,6 +15,10 @@ export function holdsValue(text: string): boolean {
   // Longer than any note, and not worth a closer look.
   if (text.length > 2000) return true
   if (/^\s*(?:export\s+)?\w[\w.-]*\s*=\s*\S/.test(text)) return true
+  // Further on in the text too, but not in the address of a page.
+  if (/[\s:;,(][A-Za-z_][\w.-]*=\S/.test(text)) return true
+  // A password in words: "password: hunter2", "the old token was abc".
+  if (/\b(pass(word|wd|phrase|code)?|pwd|secret|token|key|pin)\b\s*([:=]|\s(is|was)\s)\s*\S+\s*$/i.test(text)) return true
   for (const m of text.matchAll(/\b([A-Z][A-Z0-9_]*)\s*[=:]\s*\S/g)) if (m[1]!.includes('_')) return true
   if (/:\/\/[^\s/:@]*:[^\s/@]+@/.test(text)) return true
   return text.split(/[\s/?&=:,;'"`()<>[\]{}]+/).some((w) => w.length >= 20 && /\d/.test(w) && /[A-Za-z]/.test(w) && !/^[a-z]+(-[a-z0-9.]{1,12})+$/.test(w))
@@ -60,7 +64,7 @@ function readLines(src: string): (EnvPair & { from: number; to: number })[] {
       value = src.slice(start + 1, close)
       to = close + 1
       // In C:\new\temp nothing stands for a new line or a tab.
-      if (quote === '"' && !/^[A-Za-z]:\\(?!\\)[^\n]*$/.test(value)) value = value.replace(/\\([nrt"\\$`])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
+      if (quote === '"' && !/^[A-Za-z]:\\(?![\\"$`])[^\n]*$/.test(value)) value = value.replace(/\\([nrt"\\$`])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
       const after = src.indexOf('\n', close)
       next = after === -1 ? src.length : after + 1
     } else if (src.startsWith('-----BEGIN ', start) && PEM.test(src.slice(start, start + 20000))) {
@@ -111,6 +115,9 @@ export function updateDotenv(text: string, pairs: EnvPair[]): { text: string; ch
 
 const PEM = /^-----BEGIN [A-Z0-9 ]{1,40}-----\n[^-]*-----END [A-Z0-9 ]{1,40}-----/
 
+/** Before 0.7.67, a value with \" and # in it was cut off there. Whether `saved` is what was left of this one. */
+export const wasCut = (saved: string, value: string): boolean => saved.endsWith('\\') && value.startsWith(`${saved.slice(0, -1)}"`)
+
 /** Where a quoted value ends. Some never do: then the quote is part of the value, and the next lines are not. */
 function closingQuote(s: string, from: number, q: string, eol: number): number {
   const rest = /[ \t]*(#.*)?(\n|$)/y
@@ -119,8 +126,8 @@ function closingQuote(s: string, from: number, q: string, eol: number): number {
   const fresh = /^\s*($|#|(export[ \t]+)?[A-Za-z_][\w.-]{0,200}[ \t]{0,9}=)/.test(s.slice(eol + 1, eol + 300))
   for (let i = from; i < s.length; i++) {
     if (s[i] === '\\' && q === '"') {
-      // "C:\app\" ends here when the next line starts something new.
-      if (fresh && s[i + 1] === q && i + 1 < eol && ends(i + 1)) return i + 1
+      // "C:\app\" ends here when the next line starts something new. With another quote further on, as in "{\"color\": \"#fff\"}", this one is part of the value.
+      if (fresh && s[i + 1] === q && i + 1 < eol && /^[ \t]*(#[^"]*)?$/.test(s.slice(i + 2, eol))) return i + 1
       i++
     } else if (s[i] === q) return i < eol || ends(i) ? i : -1
   }
@@ -130,6 +137,7 @@ function closingQuote(s: string, from: number, q: string, eol: number): number {
 /**
  * Writes a value so that the usual .env readers and a shell that loads the file get the same thing back. Nothing in it
  * may run as a command there: $(...) and `...` do in double quotes, so they are escaped.
+ * A new line after a letter and a colon stays one, because "a:\n" would be read as a folder on Windows.
  * With `names` a ${NAME} that points at another variable of the file stays a reference.
  */
 export function quoteValue(v: string, names?: Set<string>): string {
@@ -137,7 +145,7 @@ export function quoteValue(v: string, names?: Set<string>): string {
   const refs = names && [...v.matchAll(/\$\{([A-Za-z_]\w*)\}/g)].some((m) => names.has(m[1]!))
   // A backslash at the end would make some readers look for the end of the value further down.
   if (!refs && !/['\r]|\\$/.test(v)) return `'${v}'`
-  return `"${v.replace(/\$\{([A-Za-z_]\w*)\}|[\\"$`]/g, (x, name?: string) => (name && names?.has(name) ? x : `\\${x}`)).replace(/\n/g, '\\n').replace(/\r/g, '\\r')}"`
+  return `"${v.replace(/\$\{([A-Za-z_]\w*)\}|[\\"$`]/g, (x, name?: string) => (name && names?.has(name) ? x : `\\${x}`)).replace(/\n/g, /^[A-Za-z]:\n/.test(v) ? '\n' : '\\n').replace(/\r/g, '\\r')}"`
 }
 
 /** Names of variables with a value in this file that are not among these. */
