@@ -64,8 +64,7 @@ test('trying again after the answer got lost does not add an item twice', async 
   const task: Task = { kind: 'task', appId: 'a', title: 'Once', done: false, createdAt: 1 }
   const real = form.api.json.bind(form.api)
   form.api.json = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-    const r = await real<T>(method, path, body)
-    if (path !== '/batch') return r
+    if (path === '/batch') await real<T>(method, path, body)
     throw new TypeError('fetch failed')
   }
   await assert.rejects(saveNew(form, id, task), /fetch failed/)

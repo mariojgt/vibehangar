@@ -10,6 +10,7 @@ import { findProjects, scanProject } from '../../cli/scan.ts'
 import { PASSWORD } from '../../scripts/demo-data.ts'
 import { createVault, unlock } from '../../shared/auth.ts'
 import { TERMS_VERSION } from '../../shared/legal.ts'
+import type { App } from '../../shared/model.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { open, startUi, type Ui } from './browser.ts'
 
@@ -201,6 +202,29 @@ test('a folder that is dropped on the page, and what happens with one that has n
   await row(p, 'shop').getByText('5 variables in 2 files').waitFor()
   await row(p, 'group/api').getByText('2 variables in .env').waitFor()
   assert.deepEqual(ui.problems, [])
+})
+
+test('only a part of a repository is chosen: what was found in the repository before stays', async () => {
+  const { p, vault } = await start({ picker: false })
+  const top = mkdtempSync(join(tmpdir(), 'vh-part-'))
+  try {
+    mkdirSync(join(top, '.git'), { recursive: true })
+    mkdirSync(join(top, 'web'), { recursive: true })
+    writeFileSync(join(top, 'web/package.json'), '{"name":"web"}')
+    writeFileSync(join(top, 'web/.env'), `STRIPE_SECRET_KEY=${LIVE}\n`)
+    const leak = { where: 'repo' as const, file: '.env', what: ['STRIPE_SECRET_KEY'] }
+    const id = await vault.create({ kind: 'app', name: 'web', slug: 'web', status: 'live', needs: { ...scanProject(join(code, 'other/api')).needs, leaks: [leak] } })
+    await p.getByLabel('Folder', { exact: true }).setInputFiles(join(top, 'web'))
+    await row(p, 'web').getByText('Updates web').waitFor()
+    assert.equal(await p.getByText('Git could not be read').count(), 0, 'nothing is wrong, and nothing can be done about it')
+    await p.getByRole('button', { name: 'Save 1 app' }).click()
+    await p.getByText('1 app saved').waitFor()
+    await vault.sync()
+    assert.deepEqual(vault.get<App>(id)!.needs!.leaks, [leak])
+    assert.deepEqual(ui.problems, [])
+  } finally {
+    rmSync(top, { recursive: true, force: true })
+  }
 })
 
 test('on a phone it says where to do this', async () => {

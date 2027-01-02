@@ -78,8 +78,13 @@ test('first run, forgotten password, and moving to another server with a backup'
 
     // The backup was made before that, so it opens with the first password.
     await p.goto(`${b.url}/#/setup/test-code`)
+    const choose = () => p.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: readFileSync(file) })
+    await choose()
+    await p.getByText('Accept the terms first.').waitFor()
+    // A browser does not report the same file a second time, unless the field is empty again.
+    assert.equal(await p.locator('input[type=file]').inputValue(), '')
     await p.getByLabel('I accept the terms').check()
-    await p.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: readFileSync(file) })
+    await choose()
     await p.getByRole('heading', { name: /^Unlock / }).waitFor()
     await p.getByLabel('Master password').fill('first password here')
     await p.keyboard.press('Enter')

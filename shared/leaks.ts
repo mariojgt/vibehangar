@@ -116,8 +116,10 @@ export const allLeaks = (d: Data): { app: Rec<App>; leak: Leak }[] => d.apps.fil
 /** In one line: where it is and which keys. */
 export const sayLeak = (x: Leak): string => `${plain(x.file)}${x.line ? `:${x.line}` : ''} (${x.what.map((w) => plain(w)).join(', ')})`
 
+/** Places that could not be looked at. 'git' when no repository was in sight, as when a page may only read a folder inside of one. */
+export type Unseen = Leak['where'] | 'git'
 /** What a scan could not look at, for whoever reads its result. */
-export const sayUnseen = (unseen: Leak['where'][]): string[] => [
+export const sayUnseen = (unseen: Unseen[]): string[] => [
   unseen.includes('repo') ? 'Git did not say which files are in the repository, so keys in it may be missing here. "git status" in this folder shows why.'
     : unseen.includes('history') ? 'Git did not show the older versions of the files, so keys in them may be missing here.' : '',
   unseen.includes('code') ? 'There is more code than a scan reads, so keys in the rest of it may be missing here.' : '',

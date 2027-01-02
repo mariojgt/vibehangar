@@ -1,4 +1,4 @@
-import { Api, type AiAccess, type Revision, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
+import { Api, ApiError, type AiAccess, type Revision, type WireOp, type WireRecord, type Scopes, type SessionInfo } from './api.ts'
 import { Box, fingerprint, newId, parseToken, splitSecret, unwrapKeys, type Bytes, type VaultKeys } from './crypto.ts'
 import { endOfFile, endOfValue } from './ends.ts'
 import { mend } from './mend.ts'
@@ -67,6 +67,10 @@ export class Vault {
   private seq = 0
   private cached: Data | null = null
   private syncing: Promise<boolean> | null = null
+  /** A change was sent and its answer never came. Look at what is saved before doing it again. */
+  unsure = false
+  /** What was sent in such a change, until the next sync shows whether it arrived. */
+  private sought: { metas: Set<string>; found: boolean } | null = null
 
   constructor(api: Api, keys: VaultKeys, scopes: Scopes) {
     this.api = api
@@ -125,6 +129,7 @@ export class Vault {
         res.records.map(async (w) => ({ w, ...(w.deleted ? { data: null } : await this.openMeta(w.id, w.meta).catch(() => ({ data: undefined }))) }) as { w: WireRecord; data?: Entity | null; at?: number }),
       )
       for (const { w, data, at } of opened) {
+        if (this.sought?.metas.has(w.meta)) this.sought.found = true
         if (data && data.kind !== 'live') this.compare(w.id, at)
         // So that a copy from before it was deleted is an older one.
         else if (data === null && this.newest.has(w.id)) this.newest.set(w.id, Math.max(this.newest.get(w.id)!, (this.saved.get(w.id) ?? 0) + 1))
@@ -233,7 +238,17 @@ export class Vault {
       ops.push(op)
       sent.set(id, data)
     }
-    const { revs } = await this.api.json<{ revs?: Record<string, number> }>('POST', '/batch', { ops })
+    let revs: Record<string, number> | undefined
+    try {
+      ;({ revs } = await this.api.json<{ revs?: Record<string, number> }>('POST', '/batch', { ops }))
+    } catch (e) {
+      if (e instanceof ApiError && e.status && e.status < 500) throw e
+      this.unsure = true
+      if (!(await this.arrived(ops))) throw e
+      this.unsure = false
+      return ids
+    }
+    this.unsure = false
     // From here on it is saved. When reading it back fails, what was sent is used until the next sync.
     try {
       // A sync already in flight may have started before this write, so let it finish first.
@@ -248,6 +263,21 @@ export class Vault {
       this.cached = null
     }
     return ids
+  }
+
+  /** Whether changes were saved although the answer got lost. No two are ever encrypted to the same text, and all of one batch are saved or none. */
+  private async arrived(ops: WireOp[]): Promise<boolean> {
+    const metas = new Set(ops.flatMap((o) => (o.op === 'put' ? [o.meta] : [])))
+    try {
+      if (this.syncing) await this.syncing
+      const sought = (this.sought = { metas, found: false })
+      await this.sync()
+      return metas.size ? sought.found : ops.every((o) => !this.records.has(o.id))
+    } catch {
+      return false
+    } finally {
+      this.sought = null
+    }
   }
 
   /** Turns everything that uses a token on or off at once. */

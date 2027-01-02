@@ -135,7 +135,7 @@ export default function Shell() {
           ))}
         </nav>
         <AiSwitch />
-        <button type="button" onClick={lock} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
+        <button type="button" onClick={() => lock()} className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 font-medium text-ink2 transition-colors hover:bg-ink/5 hover:text-ink"><Lock size={18} strokeWidth={1.9} />Lock</button>
       </aside>
       <main key={route.slice(0, 2).join('/')} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Older /><Damaged />{route[0] !== 'settings' && <RecoveryUnsaved />}<NewTerms /><Crash page={route.join('/')}>{view(route)}</Crash></main>
       <Editor />

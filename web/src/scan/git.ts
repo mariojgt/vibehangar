@@ -170,6 +170,8 @@ function repoOf(dir: string): { top: string; git: string; inside: string } | und
   }
 }
 
+/** Whether the folder is in a repository that the page may read. Somebody may have chosen only a part of one, and then its .git is out of reach. */
+export const inSight = (dir: string): boolean => !!repoOf(dir)
 export function trackedIn(dir: string, paths: string[]): ReturnType<typeof Computer.trackedIn> {
   const repo = repoOf(dir)
   if (!repo) return undefined
@@ -204,4 +206,4 @@ export const versions = (): ReturnType<typeof Computer.versions> => new Map()
 export const blobId = (): undefined => undefined
 
 type Same = Omit<typeof Computer, 'git'>
-void ({ trackedIn, ignoredIn, versionsOf, versions, blobId } satisfies { [K in keyof Same]: Same[K] })
+void ({ inSight, trackedIn, ignoredIn, versionsOf, versions, blobId } satisfies { [K in keyof Same]: Same[K] })

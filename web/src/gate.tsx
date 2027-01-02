@@ -10,7 +10,7 @@ import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
-import { account, accountHere, BASE, FRONT, go, knownHere, message, openVault, seen, toast, useRoute } from './store.ts'
+import { account, accountHere, BASE, FRONT, go, knownHere, message, openVault, seen, toast, useRoute, whyLocked } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CodeInput, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
 
@@ -145,7 +145,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
       </form>
       <label className="mt-5 block cursor-pointer text-center text-ink2 underline decoration-ink/25 underline-offset-3 focus-within:outline-2 focus-within:outline-accent-ink hover:text-ink">
         {restoring ? 'Restoring your backup. Keep this page open.' : 'Restore from a backup file instead'}
-        <input type="file" disabled={restoring} accept=".json,application/json" className="sr-only" onChange={(e) => void restore(e.target.files?.[0])} />
+        <input type="file" disabled={restoring} accept=".json,application/json" className="sr-only" onChange={(e) => (void restore(e.target.files?.[0]), (e.target.value = ''))} />
       </label>
     </Frame>
   )
@@ -312,6 +312,7 @@ function Unlock({ name, passkeys, second }: { name?: string; passkeys: boolean; 
   const recovery = mode === 'recovery'
   return (
     <Frame title={recovery ? 'Use your recovery key' : `Unlock ${called}`} intro={recovery ? 'You will choose a new password next.' : mine?.email}>
+      {whyLocked && !recovery && <p role="status" className="mb-5 rounded-xl bg-warn-soft px-4 py-3">{whyLocked}</p>}
       {first && !recovery && (
         <>
           <Button look="primary" icon={Fingerprint} busy={touch.busy} onClick={() => touch.submit()} className="w-full">Unlock with your passkey</Button>
