@@ -14,9 +14,10 @@ export type WireOp =
   /**
    * `secret` left out keeps the stored value; null removes it. `baseRev` 0 creates.
    * `live` marks a new record as a copy of outside data: it is logged as a refresh and older versions are not kept.
+   * A change that does not say so ends that, because the server cannot see whether it is true.
    */
   | { op: 'put'; id: string; baseRev: number; meta: string; secret?: string | null; live?: true }
-  | { op: 'delete'; id: string; baseRev: number }
+  | { op: 'delete'; id: string; baseRev: number; live?: true }
 
 export type SecretsScope = 'none' | 'use' | 'reveal'
 export interface Scopes {
@@ -89,7 +90,10 @@ export interface AuditEntry {
   at: number
   actor: string
   action: string
+  /** In an old entry with very many of them, only the first ones. */
   recordIds: string[]
+  /** How many there were, when that is more. */
+  total?: number
   /** For a sign-in: what kind of browser it was, such as "Chrome on Mac". */
   device?: string
 }

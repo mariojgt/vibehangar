@@ -58,9 +58,9 @@ const dayTitle = (day: string) => {
 /** Log entries under a heading for each day. `gone` names items that are in the trash. */
 export function LogList({ entries, gone }: { entries: AuditEntry[]; gone?: Map<string, Entity> }) {
   useData()
-  const describe = (ids: string[]) => {
+  const describe = ({ recordIds: ids, total = ids.length }: AuditEntry) => {
     const names = ids.map((id) => nameOf(getVault().get(id) ?? gone?.get(id)) ?? 'a deleted item')
-    return names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ')
+    return total > 3 ? `${names.slice(0, 2).join(', ')} and ${total - 2} more` : names.join(', ')
   }
   const days = new Map<string, AuditEntry[]>()
   for (const e of entries) days.set(dayOf(e.at), [...(days.get(dayOf(e.at)) ?? []), e])
@@ -73,7 +73,7 @@ export function LogList({ entries, gone }: { entries: AuditEntry[]; gone?: Map<s
         return (
           <li key={l.id} className="flex items-start gap-3 px-5 py-1.5">
             <span className={cx('mt-px grid size-6 shrink-0 place-items-center rounded-md', failed ? 'bg-danger-soft text-danger' : isTool(l.actor) ? 'bg-soft text-accent-ink' : 'bg-ink/6 text-ink2')}><Icon size={14} /></span>
-            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="font-semibold">{l.actor}</strong> <span className={failed ? 'text-danger' : ''}>{text}</span>{l.device && <span className="text-ink2">, {l.device}</span>}{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l.recordIds)}</span></>}</p>
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="font-semibold">{l.actor}</strong> <span className={failed ? 'text-danger' : ''}>{text}</span>{l.device && <span className="text-ink2">, {l.device}</span>}{!l.action.startsWith('token.') && l.recordIds.length > 0 && <> <span className="text-ink2">{describe(l)}</span></>}</p>
             <time dateTime={new Date(l.at).toISOString()} title={new Date(l.at).toLocaleString()} className="shrink-0 pt-px text-[0.9rem] text-ink2 tabular-nums">{new Date(l.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
           </li>
         )

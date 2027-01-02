@@ -27,6 +27,8 @@ const KEEP_FAILED = 500
 const KEEP_LOCKS = 5000
 const DAILY_WORK = "(action LIKE 'record.%' OR action IN ('secret.read', 'file.read', 'live.refreshed', 'backup.downloaded'))"
 const LOG_PARTS: Record<string, number> = { "action = 'login.failed'": KEEP_FAILED, [DAILY_WORK]: KEEP_LOG, [`NOT ${DAILY_WORK} AND action <> 'login.failed'`]: KEEP_LOCKS }
+/** Characters that the names of items in the log may take before old entries are made shorter. */
+const LOG_SIZE = 4e6
 /** Uploaded files whose record has not arrived yet. */
 const MAX_WAITING = 20
 const TRASH_PAGE = 1000
@@ -145,10 +147,16 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   const vault = () => db.get<VaultRow>('SELECT * FROM vault WHERE id = 1')
   const seq = () => db.get<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM records')!.n
 
+  /** Old entries with very many items keep the first ones and the number of them, so that reading in a loop does not fill the vault. */
+  const shorten = () => {
+    const from = db.get<{ id: number }>('SELECT id FROM (SELECT id, SUM(LENGTH(record_ids)) OVER (ORDER BY id DESC) AS size FROM audit) WHERE size > ? ORDER BY id DESC LIMIT 1', LOG_SIZE)
+    if (from) db.run('UPDATE audit SET n = json_array_length(record_ids), record_ids = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(audit.record_ids) LIMIT 10)) WHERE id <= ? AND json_array_length(record_ids) > 10', from.id)
+  }
   const audit = (actor: string, action: string, ids: string[] = [], device: string | null = null) => {
     db.run('INSERT INTO audit (at, actor, action, record_ids, device) VALUES (?, ?, ?, ?, ?)', Date.now(), actor, action, JSON.stringify(ids), device)
     // Each part has its own end. Only now and then, because counting reads the whole log, and at once for what strangers cause.
     const all = db.get<{ n: number }>('SELECT MAX(id) AS n FROM audit')!.n % 200 === 0
+    if (all) shorten()
     for (const [part, keep] of Object.entries(LOG_PARTS))
       if (all || (keep === KEEP_FAILED && action === 'login.failed')) db.run(`DELETE FROM audit WHERE ${part} AND id <= (SELECT id FROM audit WHERE ${part} ORDER BY id DESC LIMIT 1 OFFSET ?)`, keep)
   }
@@ -232,11 +240,11 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     db.run(
       `INSERT INTO records (id, rev, seq, deleted, meta, secret, updated_at, updated_by, live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, seq = excluded.seq, deleted = excluded.deleted, meta = excluded.meta,
-         secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+         secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by, live = excluded.live`,
       r.id, r.rev, seq() + 1, r.deleted ? 1 : 0, r.meta, r.secret, now, by, r.live ? 1 : 0,
     )
-  const keepRevision = (r: RecordRow, now = Date.now()) => {
-    if (r.deleted || r.live) return
+  const keepRevision = (r: RecordRow, now = Date.now(), live = true) => {
+    if (r.deleted || (r.live && live)) return
     db.run('INSERT OR REPLACE INTO revisions (record_id, rev, meta, secret, at, by, until) VALUES (?, ?, ?, ?, ?, ?, ?)', r.id, r.rev, r.meta, r.secret, r.updated_at, r.updated_by, now)
     // A program that writes the same record over and over must not push out the version worth going back to:
     // the ones that were in use for a day, and the last one the owner saved.
@@ -299,13 +307,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     const ops = input.map((raw): WireOp => {
       const o = obj(raw)
       if (!isId(o.id) || !Number.isInteger(o.baseRev)) throw bad('Invalid change.')
-      if (o.op === 'delete') return { op: 'delete', id: o.id, baseRev: o.baseRev as number }
+      if (o.op === 'delete') return { op: 'delete', id: o.id, baseRev: o.baseRev as number, ...(o.live === true && { live: true as const }) }
       if (o.op !== 'put' || !isBox(o.meta) || !(o.secret === undefined || o.secret === null || isBox(o.secret))) throw bad('Invalid change.')
       if (o.meta.length + (o.secret?.length ?? 0) > db.maxValue) throw new HttpError(413, 'One of these is too long to save. Store long text as a file.')
       if (o.secret !== undefined) canSecrets(a)
       return { op: 'put', id: o.id, baseRev: o.baseRev as number, meta: o.meta, ...(o.secret !== undefined ? { secret: o.secret } : {}), ...(o.live === true && { live: true as const }) }
     })
-    if (ops.some((o) => o.op === 'put')) checkRoom()
+    if (ops.some((o) => o.op === 'put')) checkRoom(ops.reduce((n, o) => n + (o.op === 'put' ? o.meta.length + (o.secret?.length ?? 0) : 0), 0))
     // One moment for all of it, so that what was deleted or unlinked together can come back together.
     const now = Date.now()
     const did = { created: [] as string[], updated: [] as string[], deleted: [] as string[], refreshed: [] as string[] }
@@ -314,16 +322,16 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
         const cur = db.get<RecordRow>('SELECT * FROM records WHERE id = ?', o.id)
         if ((cur && !cur.deleted ? cur.rev : 0) !== o.baseRev)
           throw new HttpError(409, 'Someone or something else changed this at the same time. Reload and try again.')
-        if (cur) keepRevision(cur, now)
+        // Only who changes it can tell that it is a copy of outside data. Whoever does not say so gets a history, also when a token made the item.
+        const live = (cur && !cur.deleted ? !!cur.live : true) && !!o.live
+        if (cur) keepRevision(cur, now, live)
         const rev = (cur?.rev ?? 0) + 1
         if (o.op === 'delete') {
           if (!cur || cur.deleted) continue
           putRecord({ id: o.id, rev, deleted: true, meta: '', secret: null }, a.name, now)
-          did[cur.live ? 'refreshed' : 'deleted'].push(o.id)
+          did[live ? 'refreshed' : 'deleted'].push(o.id)
         } else {
           const secret = o.secret === undefined ? (cur && !cur.deleted ? cur.secret : null) : o.secret
-          // Decided once, when the record is made: nobody can later switch off the history of an existing one.
-          const live = cur ? !!cur.live : !!o.live
           putRecord({ id: o.id, rev, deleted: false, meta: o.meta, secret, live }, a.name, now)
           did[live ? 'refreshed' : cur && !cur.deleted ? 'updated' : 'created'].push(o.id)
         }
@@ -542,13 +550,13 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     }
 
     if (route === 'GET /audit')
-      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string; device: string | null }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
-        .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids), device: r.device ?? undefined }))
+      return db.all<{ id: number; at: number; actor: string; action: string; record_ids: string; device: string | null; n: number | null }>('SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200', Number(req.query.get('before')) || Number.MAX_SAFE_INTEGER)
+        .map((r): AuditEntry => ({ id: r.id, at: r.at, actor: r.actor, action: r.action, recordIds: JSON.parse(r.record_ids), total: r.n ?? undefined, device: r.device ?? undefined }))
 
     // Quarter-hour buckets, so the browser can group them by day in any time zone.
     if (route === 'GET /audit/counts')
       return db.all<{ at: number; actor: string; action: string; n: number }>(
-        'SELECT at / 900000 * 900000 AS at, actor, action, SUM(MAX(1, json_array_length(record_ids))) AS n FROM audit WHERE at >= ? GROUP BY 1, actor, action ORDER BY 1', Number(req.query.get('since')) || 0,
+        'SELECT at / 900000 * 900000 AS at, actor, action, SUM(COALESCE(n, MAX(1, json_array_length(record_ids)))) AS n FROM audit WHERE at >= ? GROUP BY 1, actor, action ORDER BY 1', Number(req.query.get('since')) || 0,
       ).map((r): AuditCount => ({ ...r }))
 
     if (route === 'GET /revisions') {
