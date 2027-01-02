@@ -136,6 +136,11 @@ test('env pull writes a private file, will not overwrite it, and push sends chan
   assert.match((await parts('--part', 'Blue')).out, /0 added, 1 changed/)
   assert.match((await piped(`sk_${'test'}_${'aZ3kQ9xV7mB2'.repeat(2)}`)).err, /a key without a name/)
   assert.match((await piped('')).err, /The text has no variables/)
+  // A value that is not understood is never guessed, and with --replace its name is not deleted either.
+  const tagged = 'env:\n  FROM_HOST: !vault secret/shop\n  OTHER_ONE: two\n'
+  assert.match((await piped(tagged)).out, /^Not read: FROM_HOST\.[^\n]*\nRead as YAML: OTHER_ONE\n0 added, 0 changed, 1 the same/)
+  const replaced = await cli(['env', 'push', 'shop', 'production', '-f', '-', '--replace'], { VIBEHANGAR_HOME: join(project.root, 'home-full') }, tagged)
+  assert.match(replaced.err, /value of FROM_HOST is written in a way that is not understood\. Nothing was changed/)
   assert.equal((await run('env', 'push', 'shop', 'production', '-f', file, '--replace')).code, 0)
 })
 

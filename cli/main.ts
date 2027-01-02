@@ -462,12 +462,15 @@ If everybody may see it, write vibehangar:allow in a comment on that line. AI to
         const source = o.file === '-' ? '-' : o.file ? expand(o.file) : envFileOf(app, env)
         if (!source || (source !== '-' && !existsSync(source))) throw new Error('No .env file found. Say which one with -f <file>.')
         const found = readPasted(readFileSync(source === '-' ? 0 : source, 'utf8'))
-        const { as, kind, parts, twice } = found
+        const { as, kind, parts, twice, unread } = found
         if (kind) throw new Error('This is a key without a name. Write it as NAME=value.')
         const part = parts && (o.part ? parts.find((x) => x.name.toLowerCase() === o.part!.toLowerCase()) : partFor(parts, env))
         if (parts && !part) throw new Error(`The text has different values for ${parts.map((x) => `"${x.name}"`).join(', ')}. Say which ones with --part <name>.`)
         if (part) say(`Took the values of "${part.name}".`)
         if (twice) say(`${twice.join(', ')}: more than one value, and the last one counts.`)
+        // With --replace, a name that was not understood would be deleted.
+        if (unread && o.replace) throw new Error(`The value of ${unread.join(', ')} is written in a way that is not understood. Nothing was changed.`)
+        if (unread) say(`Not read: ${unread.join(', ')}. The value is written in a way that is not understood, so add it by hand.`)
         const pairs = part?.pairs ?? found.pairs
         if (as) say(`Read as ${as}: ${pairs.map((x) => x.key).join(', ')}`)
         // With --replace an empty file would delete everything.

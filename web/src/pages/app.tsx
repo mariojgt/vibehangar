@@ -501,6 +501,12 @@ function VariableDialog({ target, env, app, d, onClose }: { target: Rec<Secret> 
   )
 }
 
+/** The start of a value, to see at a glance whether it was read right. */
+function Short({ value }: { value: string }) {
+  const lines = value.trimEnd().split('\n')
+  return <span className="flex gap-2"><span className="truncate">{value ? lines[0]!.slice(0, 300) : 'is empty'}</span>{lines.length > 1 && <span className="shrink-0 font-sans">{lines.length} lines</span>}</span>
+}
+
 function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Environment>; d: Data; onClose: () => void }) {
   const [text, setText] = useState('')
   const [name, setName] = useState<string | null>(null)
@@ -540,8 +546,9 @@ function PasteDialog({ open, env, d, onClose }: { open: boolean; env: Rec<Enviro
       {found.kind ? (
         <Field label="Name" hint={`This looks like a ${found.kind}. Use the name that your code reads.`} className="mt-4"><Input value={pairs[0]!.key} onChange={(e) => setName(e.target.value.trim())} spellCheck={false} className="font-mono text-[0.9rem]" /></Field>
       ) : pairs.length > 0 ? (
-        <ul aria-label="Found" className="mt-3 flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">{pairs.map((p) => <li key={p.key} className={cx('rounded-md px-2 py-1 font-mono text-[0.84rem] [overflow-wrap:anywhere]', p.value ? 'bg-sunken' : 'bg-warn-soft text-warn')}><Breaks>{p.key}</Breaks>{!p.value && <span className="font-sans"> is empty</span>}</li>)}</ul>
-      ) : text.trim() && !found.parts ? <p role="status" className="mt-3">No names with values found. Write them as NAME=value, one on each line.</p> : null}
+        <ul aria-label="Found" tabIndex={0} className="mt-3 max-h-60 divide-y divide-line overflow-y-auto rounded-lg bg-sunken px-3 font-mono text-[0.84rem]">{pairs.map((p) => <li key={p.key} className="flex gap-4 py-1.5"><span className="w-2/5 shrink-0 [overflow-wrap:anywhere]"><Breaks>{p.key}</Breaks></span><span className={cx('min-w-0 flex-1', p.value ? 'text-ink2' : 'font-sans text-warn')}><Short value={p.value} /></span></li>)}</ul>
+      ) : text.trim() && !found.parts && !found.unread ? <p role="status" className="mt-3">No names with values found. Write them as NAME=value, one on each line.</p> : null}
+      {found.unread && <p role="status" className="mt-3 text-[0.95rem] text-warn">Not read: {found.unread.join(', ')}. {found.unread.length === 1 ? 'Its value is' : 'Their values are'} written in a way that Vibehangar does not know for sure, so add {found.unread.length === 1 ? 'it' : 'them'} by hand.</p>}
       {twice.length > 0 && <p role="status" className="mt-3 text-[0.95rem] text-warn">{twice.join(', ')}: more than one value is in this text, and the last one counts.</p>}
       {pairs.some((p) => saved.has(p.key)) && <p className="mt-3 text-[0.95rem] text-ink2">{pairs.length === 1 ? `${pairs[0]!.key} is` : `${plural(pairs.filter((p) => saved.has(p.key)).length, 'of them is', 'of them are')}`} saved already and will get the new value. The old one stays under Earlier versions.</p>}
     </Dialog>

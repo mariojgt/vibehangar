@@ -110,7 +110,14 @@ test('paste: a list from somewhere else, and a key that has no name', async () =
   assert.ok(await p.getByRole('button', { name: 'Save variables' }).isDisabled())
   await box.fill('{"QUEUE_URL": "https://queue.example.com", "QUEUE_SIZE": 5, "QUEUE_NOTE": ""}')
   await p.getByText('3 variables found, read as JSON').waitFor()
-  await p.getByRole('list', { name: 'Found' }).getByText('QUEUE_NOTE is empty').waitFor()
+  const row = (key: string) => p.getByRole('list', { name: 'Found' }).getByRole('listitem').filter({ hasText: key })
+  await row('QUEUE_NOTE').getByText('is empty').waitFor()
+  await row('QUEUE_URL').getByText('https://queue.example.com', { exact: true }).waitFor()
+  // What is not understood is named, and the button does not save a guess.
+  await box.fill('env:\n  QUEUE_PASS: !vault secret/queue')
+  await p.getByText(/^Not read: QUEUE_PASS\./).waitFor()
+  assert.ok(await p.getByRole('button', { name: 'Save variables' }).isDisabled())
+  await box.fill('{"QUEUE_URL": "https://queue.example.com", "QUEUE_SIZE": 5, "QUEUE_NOTE": ""}')
   await p.getByRole('button', { name: 'Save variables' }).click()
   await p.getByText('3 added, 0 changed').waitFor()
 
