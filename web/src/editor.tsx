@@ -8,10 +8,11 @@ import { newId } from '../../shared/crypto.ts'
 import { Conflict, saveChanges, saveNew } from '../../shared/forms.ts'
 import { deleteRecord, uniqueSlug } from '../../shared/ops.ts'
 import { readAmount } from '../../shared/report.ts'
-import { findProvider, PROVIDER, PROVIDERS } from '../../shared/providers.ts'
+import { PROVIDER, PROVIDERS } from '../../shared/providers.ts'
 import { CURRENCIES } from './gate.tsx'
 import { History } from './history.tsx'
 import { APP_COLORS, appColor, AppIcon, ProviderIcon } from './icons.tsx'
+import { ProviderInput } from './picker.tsx'
 import { act, getVault, go, toast, useData } from './store.ts'
 import { Button, ConfirmButton, cx, Dialog, Field, IconButton, Input, Select, Textarea, Toggle, useBusy } from './ui.tsx'
 
@@ -290,12 +291,10 @@ function ServiceFields({ d, patch, data, isNew }: P<Service> & { data: Data; isN
       <div className="flex items-end gap-3">
         <ProviderIcon id={d.provider || undefined} size={40} />
         <Field label="Provider" className="flex-1">
-          <Input list="providers" value={provider} autoFocus={isNew && !d.provider} required placeholder="Stripe, Supabase, Hetzner…" onChange={(e) => {
-            setProvider(e.target.value)
-            const p = findProvider(e.target.value)
-            patch(p ? { provider: p.id, category: p.category, dashboardUrl: d.dashboardUrl && !PROVIDERS.some((x) => x.dashboard === d.dashboardUrl) ? d.dashboardUrl : p.dashboard } : { provider: e.target.value })
+          <ProviderInput value={provider} autoFocus={isNew && !d.provider} onChange={(name, p) => {
+            setProvider(name)
+            patch(p ? { provider: p.id, category: p.category, dashboardUrl: d.dashboardUrl && !PROVIDERS.some((x) => x.dashboard === d.dashboardUrl) ? d.dashboardUrl : p.dashboard } : { provider: name })
           }} />
-          <datalist id="providers">{PROVIDERS.map((p) => <option key={p.id} value={p.name} />)}</datalist>
         </Field>
       </div>
       <Row>
