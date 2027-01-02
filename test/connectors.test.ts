@@ -150,6 +150,13 @@ test('one team that does not answer does not make the month look cheaper', async
   assert.deepEqual((await readAccount('vercel', 't', { now: NOW, fetch: answers(refuse(500)) })).costs, [], 'half a sum is not shown as the whole')
   // A free team never shares its costs, and that must not hide those of the other.
   assert.equal((await readAccount('vercel', 't', { now: NOW, before, fetch: answers(refuse(403)) })).costs.find((m) => m.month === '2027-02')!.total, 30.5)
+  // When nobody shares them any more, the months since then are unknown. They did not cost nothing.
+  const old = [{ ...costs[0]!, month: '2026-12' }]
+  for (const status of [400, 402, 403, 404]) {
+    const closed = ((u: string, i: RequestInit) => (u.includes('/charges') ? Promise.resolve(refuse(status)) : fake(two)(u, i))) as typeof fetch
+    const r = await readAccount('vercel', 't', { now: NOW, before: { ...before, costs: old }, fetch: closed })
+    assert.deepEqual([r.costs, r.notes.length], [old, 1])
+  }
 })
 
 test('AWS: an account that stopped charging, and one that was not read for months', async () => {

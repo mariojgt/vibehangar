@@ -261,12 +261,12 @@ export async function refresh(vault: Vault, id: string, o: { now?: number; fetch
 }
 
 /** Saves a new account together with the service it belongs to, and what was read from it while checking the token. */
-export async function addConnection(vault: Vault, newId: () => string, o: { provider: LinkProvider; name?: string; scope?: string; secret: string; first?: LiveResult; now?: number }): Promise<string> {
+export async function addConnection(vault: Vault, newId: () => string, o: { id?: string; provider: LinkProvider; name?: string; scope?: string; secret: string; first?: LiveResult; now?: number }): Promise<string> {
   const p = PROVIDER.get(o.provider)!
   const mine = vault.data.services.filter((s) => s.provider === o.provider && !vault.data.connections.some((c) => c.serviceId === s.id))
   const service = mine.find((s) => s.cost) ?? mine[0]
   const serviceId = service?.id ?? newId()
-  const id = newId()
+  const id = o.id ?? newId()
   const now = o.now ?? Date.now()
   const plain = CONNECTOR_NAME[o.provider]
   const name = o.name?.trim() || (o.first && vault.data.connections.some((c) => c.name === plain) ? `${plain} (${o.first.account})` : plain)

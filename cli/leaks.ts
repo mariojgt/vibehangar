@@ -1,8 +1,8 @@
 import { parseDotenv, type EnvPair } from '../shared/dotenv.ts'
-import { holdsKey, inBrowser, keysIn, LEAK_ORDER, looksReal, madeForAll, sentToBrowser } from '../shared/leaks.ts'
+import { holdsKey, inBrowser, keysIn, LEAK_ORDER, looksReal, madeForAll, sentToBrowser, type Unseen } from '../shared/leaks.ts'
 import type { Leak, Needs } from '../shared/model.ts'
 import { basename, join } from './disk.ts'
-import { blobId, ignoredIn, trackedIn, versions, versionsOf } from './git.ts'
+import { blobId, ignoredIn, inSight, trackedIn, versions, versionsOf } from './git.ts'
 
 /** Files with settings of an app that are meant to be in the repository. */
 export const SHIPS_WITH_APP = /^(google-services\.json|GoogleService-Info\.plist)$|\.(mobileprovision)$/
@@ -65,9 +65,9 @@ interface Project {
 }
 
 /** Places where somebody else may see a key of the project. Names and places, never a value. `unseen` are the ones that could not be looked at. */
-export function findLeaks(dir: string, o: Project): { leaks: Leak[]; unseen: Leak['where'][] } {
+export function findLeaks(dir: string, o: Project): { leaks: Leak[]; unseen: Unseen[] } {
   const out: Leak[] = []
-  const done = (list = out, ...unseen: Leak['where'][]) => ({ leaks: sorted(list), unseen })
+  const done = (list = out, ...unseen: Unseen[]) => ({ leaks: sorted(list), unseen: inSight(dir) ? unseen : [...unseen, 'git' as const] })
   const { mine } = o.keys
   const say = (where: Leak['where'], file: string, what: string[]) => void (what.length && out.push({ where, file, what: [...new Set(what)] }))
   const real = (pairs: EnvPair[]) => pairs.filter((p) => mine.get(p.value)).map((p) => p.key)

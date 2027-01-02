@@ -21,6 +21,8 @@ export function git(dir: string, args: string[], { input, commit }: { input?: st
 }
 
 const inRepo = (dir: string): boolean => exists(join(dir, '.git')) || (dirname(dir) !== dir && inRepo(dirname(dir)))
+/** Git looks in the folders above by itself, and may read them. */
+export const inSight = (_dir: string): boolean => true
 /** The ones of these files that are in the repository. Nothing when the folder is in none, and 'unknown' when git does not say. */
 export function trackedIn(dir: string, paths: string[]): Set<string> | 'unknown' | undefined {
   const r = git(dir, ['--literal-pathspecs', 'ls-files', '-z', '--', ...paths])

@@ -1,6 +1,7 @@
 import { newId } from './crypto.ts'
 import type { EnvPair } from './dotenv.ts'
-import type { Leak, App, Copy, Data, EnvType, Needs, PhoneOs, Phones, Rec } from './model.ts'
+import type { Unseen } from './leaks.ts'
+import type { App, Copy, Data, EnvType, Needs, PhoneOs, Phones, Rec } from './model.ts'
 import { linkProvider, setVariables, uniqueSlug } from './ops.ts'
 import { PROVIDER } from './providers.ts'
 import type { Change, Vault } from './vault.ts'
@@ -33,7 +34,7 @@ export interface Scan {
   left: { file: string; to: string }[]
   needs: Needs
   /** Places that could not be searched for keys, or not all of them. */
-  unseen: Leak['where'][]
+  unseen: Unseen[]
 }
 
 /** Where a project is. */
@@ -100,7 +101,8 @@ export async function saveScan(vault: Vault, s: Scan, { place, readFile, taken }
     { computer: place.computer, path: path!, seen: Date.now(), worked: Math.max(here?.worked ?? 0, s.worked ?? 0) || undefined },
   ]
   // What was found before in a place that could not be looked at this time still counts.
-  const older = existing?.needs?.leaks?.filter((x) => s.unseen.includes(x.where) && x.where !== 'code')
+  const blind = new Set<Unseen>(s.unseen.includes('git') ? [...s.unseen, 'repo', 'history', 'next'] : s.unseen)
+  const older = existing?.needs?.leaks?.filter((x) => blind.has(x.where) && x.where !== 'code')
   const needs: Needs = older?.length ? { ...s.needs, leaks: [...(s.needs.leaks ?? []), ...older] } : s.needs
   const app: App = existing
     ? {

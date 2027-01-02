@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { ApiError } from '../../shared/api.ts'
 import { EDITORS, type Editor } from '../../shared/editors.ts'
 import { SETTINGS_ID, type Data, type Settings } from '../../shared/model.ts'
+import { plural } from '../../shared/text.ts'
 import type { Vault } from '../../shared/vault.ts'
 
 /** Where this vault is served: empty for a private server, /v/<name> on a hosted one. Never starts with two slashes, which would be another site. */
@@ -83,6 +84,7 @@ export function useData(): Data {
 }
 export function openVault(v: Vault): void {
   vault = v
+  whyLocked = ''
   lastActive = Date.now()
   emit()
   void v.lookBack(seen.get()).then(() => (emit(), seen.save(v)))
@@ -94,9 +96,15 @@ function forget(): void {
   for (const d of document.querySelectorAll('dialog')) d.close()
   emit()
 }
-export function lock(): void {
+/** Why the page asks for the password again, when nobody asked for it to lock. */
+export let whyLocked = ''
+const SIGNED_OUT = 'This page was signed out. Its sign-in ended, or was ended on another device.'
+export function lock(why = ''): void {
   const v = vault
+  const typed = [...openDialogs].some((x) => x.state() === 'typed')
   forget()
+  whyLocked = [why, why && typed && 'What you were typing was not saved.'].filter(Boolean).join(' ')
+  emit()
   if (v) void v.api.json('POST', '/logout').catch(() => {})
 }
 
@@ -135,14 +143,17 @@ export const message = (e: unknown): string => (e instanceof Error ? e.message :
 /** Runs a change, refreshes the view and reports the outcome. Returns whether it worked. */
 export async function act(fn: (v: Vault) => Promise<unknown>, done?: string): Promise<boolean> {
   try {
-    await fn(getVault())
+    const v = getVault()
+    // The last change may have arrived after all. Without looking, a second try would add everything twice.
+    if (v.unsure) await v.sync()
+    await fn(v)
     emit()
     void seen.save(vault)
     if (done) toast(done)
     return true
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) lock()
-    else if (e instanceof ApiError && e.status === 409) await vault?.sync().catch(() => {})
+    if (e instanceof ApiError && e.status === 401) return lock(SIGNED_OUT), false
+    if (e instanceof ApiError && e.status === 409) await vault?.sync().catch(() => {})
     emit()
     toast(message(e), true)
     return false
@@ -166,14 +177,14 @@ let asked = 0
 setInterval(() => {
   if (!vault) return
   const minutes = lockMinutes.get()
-  if (minutes && Date.now() - lastActive > minutes * 60000) return lock()
+  if (minutes && Date.now() - lastActive > minutes * 60000) return lock(`Locked, because this page was not used for ${plural(minutes, 'minute')}.`)
   if (document.visibilityState !== 'visible') return
   // A shared server answers many people, so a page nobody is using asks it less often.
   if (BASE && Date.now() - lastActive > 60000 && Date.now() - asked < 19000) return
   asked = Date.now()
   vault.sync().then(
     (changed) => changed && (emit(), void seen.save(vault)),
-    (e: unknown) => e instanceof ApiError && e.status === 401 && lock(),
+    (e: unknown) => e instanceof ApiError && e.status === 401 && lock(SIGNED_OUT),
   )
 }, 4000)
 

@@ -274,6 +274,7 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
   const since = `${last?.month}-01`
   const from = !last ? monthStart(c.now, 5) : since < oldest ? oldest : since < recent ? since : recent
   let later = false
+  let read = false
 
   for (const team of chosen.length ? chosen.map((t) => t.id) : [undefined]) {
     const slug = chosen.find((t) => t.id === team)?.slug
@@ -319,6 +320,7 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
           const x = JSON.parse(line) as { BilledCost: number; ChargePeriodStart: string; ServiceName?: string; ChargeDescription?: string; Tags?: { ProjectId?: string } }
           ledger.add(x.ChargePeriodStart.slice(0, 7), x.ServiceName ?? x.ChargeDescription ?? 'Other', x.BilledCost, x.Tags?.ProjectId)
         }
+        read = true
       } catch (e) {
         // Not allowed stays that way. Anything else is over soon, and a sum without this team would be wrong.
         if (!(e instanceof Refused && [400, 402, 403, 404].includes(e.status))) later = true
@@ -326,7 +328,8 @@ async function vercel(c: Ctx, token: string): Promise<LiveResult> {
       }
     })
   }
-  out.costs = later ? (c.before?.costs ?? []) : ledger.result(c.before?.costs, from, c.now)
+  // When no team shares its costs any more, a month without charges is unknown, and not free.
+  out.costs = later || !read ? (c.before?.costs ?? []) : ledger.result(c.before?.costs, from, c.now)
   return out
 }
 

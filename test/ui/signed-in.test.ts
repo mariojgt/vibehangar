@@ -28,12 +28,16 @@ test('the Security page shows who is signed in, and can sign another browser out
   assert.match((await list()).find((x) => !x.here)!.device!, /^Chrome on (Mac|Windows|Linux)$/)
   await open(here, '/security')
   await here.getByText('This one').waitFor()
+  // Somebody is filling in a form there.
+  await open(other, '/apps')
+  await other.getByRole('button', { name: 'Add app' }).first().click()
+  await other.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Half typed')
   assert.equal(await here.getByRole('button', { name: 'Sign out' }).count(), 2)
   // The newest first: this page, the other one, and the test itself.
   await here.getByRole('listitem').filter({ hasText: /Chrome on/ }).getByRole('button', { name: 'Sign out' }).click()
   await here.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click()
   await here.getByText('Signed out').waitFor()
-  await open(other, '/activity')
+  await other.getByText('This page was signed out. Its sign-in ended, or was ended on another device. What you were typing was not saved.').waitFor()
   await other.getByLabel('Master password').waitFor()
   await open(here, '/activity')
   await here.getByText(/signed in, Chrome on/).first().waitFor()

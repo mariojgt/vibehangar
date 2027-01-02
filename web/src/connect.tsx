@@ -56,6 +56,8 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
   const [scope, setScope] = useState(existing?.scope ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Chosen once, so that a second try after a lost answer does not connect it twice.
+  const [id] = useState(() => existing?.id ?? newId())
   const save = async () => {
     setBusy(true)
     setError(null)
@@ -63,8 +65,10 @@ function ConnectForm({ provider, existing, onClose }: { provider: LinkProvider; 
     try {
       const first = await readAccount(provider, secret, { scope })
       const ok = await act(async (v) => {
-        if (!existing) return addConnection(v, newId, { provider, scope, secret, first })
-        const { id, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = v.data.connections.find((x) => x.id === existing.id)!
+        const saved = v.data.connections.find((x) => x.id === id)
+        if (!saved && !existing) return addConnection(v, newId, { id, provider, scope, secret, first })
+        if (!saved) throw new Error('This account was disconnected somewhere else.')
+        const { id: _, rev: _r, updatedAt: _u, hasSecret: _h, ...c } = saved
         await v.commit([{ id, put: { ...c, scope: scope.trim() || undefined }, secret }])
         // AWS bills each look, and the check above was one.
         if (!aws) await refresh(getVault(), id)
