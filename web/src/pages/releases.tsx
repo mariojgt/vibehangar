@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { LEVELS, appLive, liveAlerts, liveEvents, type LiveRow } from '../../../shared/live.ts'
-import type { App, Data, Rec } from '../../../shared/model.ts'
+import { appLive, liveAlerts, liveEvents, type LiveRow } from '../../../shared/live.ts'
+import { LEVELS, type App, type Data, type Rec } from '../../../shared/model.ts'
 import { CONNECTOR_NAME } from '../../../shared/connectors.ts'
 import { ProviderIcon } from '../icons.tsx'
 import { appsWithLive, ConnectPrompt, EventList, Lanes, RefreshButton, RunMark, StateCard, WALL } from '../live.tsx'

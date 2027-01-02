@@ -68,6 +68,32 @@ test('GitHub: repositories, builds, alerts and costs by repository', async () =>
   assert.ok(seen.every((s) => s.auth === 'Bearer tok' && s.url.startsWith('https://api.github.com/')))
 })
 
+test('GitHub: a serious alert is found behind hundreds of small ones, and what is left out is said', async () => {
+  const alert = (number: number, severity: string) => ({ number, createdAt: '2027-03-01T00:00:00Z', securityVulnerability: { severity, package: { name: `p${number}`, ecosystem: 'NPM' }, firstPatchedVersion: null }, securityAdvisory: { summary: 'x' } })
+  const page = (from: number, n: number, last: boolean, severity = 'LOW') => ({ totalCount: 350, pageInfo: { hasNextPage: !last, endCursor: `c${from + n}` }, nodes: Array.from({ length: n }, (_, i) => alert(from + i, severity)) })
+  const routes = github([repo('old', { vulnerabilityAlerts: page(0, 25, false) }), repo('shop')])
+  const asked: string[] = []
+  const answer = (broken = false) => (async (url: string, init: RequestInit = {}) => {
+    const { query, variables } = url.endsWith('/graphql') ? JSON.parse(String(init.body)) : {}
+    if (!variables?.name) return fake(routes)(url, init)
+    assert.ok(query.includes('fragment alerts') && query.includes('...alerts'))
+    asked.push(`${variables.owner}/${variables.name} ${variables.after}`)
+    if (broken) return refuse(502)
+    const from = Number(variables.after.slice(1))
+    return Response.json({ data: { repository: { vulnerabilityAlerts: from < 325 ? page(from, 100, false) : page(from, 25, true, 'CRITICAL') } } })
+  }) as typeof fetch
+  const r = await readAccount('github', 't', { now: NOW, fetch: answer() })
+  assert.deepEqual(asked, ['ana/old c25', 'ana/old c125', 'ana/old c225', 'ana/old c325'])
+  assert.deepEqual(r.projects[0]!.alerts, { critical: 25, high: 0, medium: 0, low: 325 })
+  assert.equal(r.alerts.length, 300)
+  assert.deepEqual([r.alerts[24]!.level, r.alerts[25]!.package, r.alerts[26]!.level], ['critical', 'left-pad', 'low'])
+  assert.deepEqual(r.notes, ['The 300 most serious of 351 security alerts are listed.'])
+
+  const half = await readAccount('github', 't', { now: NOW, fetch: answer(true) })
+  assert.equal(half.alerts.length, 26)
+  assert.ok(half.notes.some((n) => /325 more security alerts were not read/.test(n)), half.notes.join())
+})
+
 test('GitHub: missing permissions become notes, and builds are read another way', async () => {
   const routes = github([repo('shop', { defaultBranchRef: { name: 'main', target: { messageHeadline: 'x', committedDate: '2027-03-09T10:00:00Z', url: 'u', statusCheckRollup: null } } })], {
     'https://api.github.com/users/ana/settings/billing/usage': refuse(403),

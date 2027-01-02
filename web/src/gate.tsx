@@ -4,7 +4,7 @@ import { Api, ApiError, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
 import { restoreBackup } from '../../shared/backup.ts'
 import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
-import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
+import { DEFAULT_SETTINGS, SETTINGS_ID, type Settings } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
 import { newDevice } from '../../shared/second.ts'
 import { plural } from '../../shared/text.ts'
@@ -101,7 +101,7 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     await (currencySaved.current = saveCurrency(r.vault))
   })
   const currencySaved = useRef<Promise<unknown>>(Promise.resolve())
-  const saveCurrency = (v: Vault) => v.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency } }]).catch(() => {})
+  const saveCurrency = (v: Vault) => v.commit([{ id: SETTINGS_ID, put: { ...DEFAULT_SETTINGS, currency, recoveryUnsaved: true } }]).catch(() => {})
   const [restoring, setRestoring] = useState(false)
   const restore = async (file?: File) => {
     if (!file) return
@@ -120,9 +120,11 @@ function Setup({ code: initial = '', onRestored }: { code?: string; onRestored: 
     }
   }
 
-  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={() => {
-    // Once more if it did not arrive, but not while it is still on its way.
-    void currencySaved.current.then(() => void (created.vault.get(SETTINGS_ID) || saveCurrency(created.vault)))
+  if (created) return <RecoveryKey recoveryKey={created.recoveryKey} onDone={async () => {
+    await currencySaved.current
+    // Once more if it did not arrive.
+    if (!created.vault.get(SETTINGS_ID)) await saveCurrency(created.vault)
+    await created.vault.patch<Settings>(SETTINGS_ID, { recoveryUnsaved: undefined }).catch(() => {})
     go('')
     openVault(created.vault)
   }} />
@@ -259,8 +261,9 @@ export function RecoveryKeyBox({ recoveryKey }: { recoveryKey: string }) {
   )
 }
 
-function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
+function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => Promise<void> }) {
   const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
   return (
     <Frame title="Save your recovery key" intro="If you forget your password, this key is the only way back in. It is shown once. Keep it somewhere other than this computer.">
       <RecoveryKeyBox recoveryKey={recoveryKey} />
@@ -268,7 +271,7 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-[18px] accent-(--c-accent)" />
         I saved it somewhere safe
       </label>
-      <Button look="primary" disabled={!saved} className="mt-3 w-full" onClick={onDone}>Open Vibehangar</Button>
+      <Button look="primary" disabled={!saved} busy={busy} className="mt-3 w-full" onClick={() => (setBusy(true), void onDone())}>Open Vibehangar</Button>
     </Frame>
   )
 }

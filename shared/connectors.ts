@@ -1,5 +1,5 @@
-import type { AlertLevel, LinkProvider, Live, LiveCost, LiveEvent, LiveKey, LiveProject, RunState } from './model.ts'
-import { repoUrl } from './model.ts'
+import type { AlertLevel, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveKey, LiveProject, RunState } from './model.ts'
+import { LEVELS, repoUrl } from './model.ts'
 
 /**
  * Reads accounts at other providers. This runs where the vault is unlocked (the browser, the CLI or the MCP server)
@@ -130,12 +130,15 @@ const REPOS = `query($login:String!,$after:String){ repositoryOwner(login:$login
   repositories(first:50,after:$after,ownerAffiliations:[OWNER],isArchived:false,orderBy:{field:PUSHED_AT,direction:DESC}){ pageInfo{hasNextPage endCursor}
   nodes{ nameWithOwner url isPrivate isFork pushedAt description homepageUrl primaryLanguage{name} issues(states:OPEN){totalCount} pullRequests(states:OPEN){totalCount}
     defaultBranchRef{ name target{ ... on Commit { messageHeadline committedDate url statusCheckRollup{state} } } }
-    vulnerabilityAlerts(first:25,states:OPEN){ totalCount nodes{ number createdAt securityVulnerability{ severity package{name ecosystem} firstPatchedVersion{identifier} } securityAdvisory{summary} } } } } } }`
+    vulnerabilityAlerts(first:25,states:OPEN){ ...alerts } } } } }
+fragment alerts on RepositoryVulnerabilityAlertConnection { totalCount pageInfo{hasNextPage endCursor} nodes{ number createdAt securityVulnerability{ severity package{name ecosystem} firstPatchedVersion{identifier} } securityAdvisory{summary} } }`
+const MORE_ALERTS = `query($owner:String!,$name:String!,$after:String){ repository(owner:$owner,name:$name){ vulnerabilityAlerts(first:100,after:$after,states:OPEN){ ...alerts } } }
+${REPOS.slice(REPOS.indexOf('fragment'))}`
 interface GhRepo {
   nameWithOwner: string; url: string; isPrivate: boolean; isFork: boolean; pushedAt: string | null; description: string | null; homepageUrl: string | null
   primaryLanguage: { name: string } | null; issues: { totalCount: number } | null; pullRequests: { totalCount: number } | null
   defaultBranchRef: { name: string; target: { messageHeadline?: string; committedDate?: string; url?: string; statusCheckRollup?: { state: string } | null } | null } | null
-  vulnerabilityAlerts: { totalCount: number; nodes: { number: number; createdAt: string; securityVulnerability: { severity: string; package: { name: string; ecosystem: string }; firstPatchedVersion: { identifier: string } | null } | null; securityAdvisory: { summary: string } | null }[] } | null
+  vulnerabilityAlerts: { totalCount: number; pageInfo?: { hasNextPage: boolean; endCursor: string }; nodes: { number: number; createdAt: string; securityVulnerability: { severity: string; package: { name: string; ecosystem: string }; firstPatchedVersion: { identifier: string } | null } | null; securityAdvisory: { summary: string } | null }[] } | null
 }
 const GH_STATE: Record<string, RunState> = { SUCCESS: 'ok', FAILURE: 'failed', ERROR: 'failed', PENDING: 'running', EXPECTED: 'running' }
 const SEVERITY: Record<string, AlertLevel> = { CRITICAL: 'critical', HIGH: 'high', MODERATE: 'medium', LOW: 'low' }
@@ -163,6 +166,24 @@ async function github(c: Ctx, token: string): Promise<LiveResult> {
     after = owner.repositories.pageInfo.endCursor
   }
   if (blocked.has('vulnerabilityAlerts')) out.notes.push('Security alerts could not be read for every repository. Give the token "Dependabot alerts: Read".')
+
+  // Each repository came with its first 25. A project that is no longer looked after can have hundreds, in no order of importance.
+  const many = repos.filter((r) => r.vulnerabilityAlerts?.pageInfo?.hasNextPage)
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let r = many.shift(); r; r = many.shift()) {
+      const all = r.vulnerabilityAlerts!
+      const [owner, name] = r.nameWithOwner.split('/')
+      for (let page = 0; page < 10 && all.pageInfo?.hasNextPage; page++) {
+        const more = await optional(out, 'Some security alerts could not be read.', () => json<{ data?: { repository: { vulnerabilityAlerts: typeof all } | null } }>(c, 'https://api.github.com/graphql', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: MORE_ALERTS, variables: { owner, name, after: all.pageInfo!.endCursor } }) }))
+        const next = more?.data?.repository?.vulnerabilityAlerts
+        if (!next) break
+        all.nodes.push(...next.nodes)
+        all.pageInfo = next.pageInfo
+      }
+    }
+  }))
+  const unread = repos.reduce((n, r) => n + Math.max(0, (r.vulnerabilityAlerts?.totalCount ?? 0) - (r.vulnerabilityAlerts?.nodes.length ?? 0)), 0)
+  if (unread) out.notes.push(`${unread} more security alerts were not read.`)
 
   for (const r of repos) {
     const commit = r.defaultBranchRef?.target
@@ -429,11 +450,16 @@ export const looksRight = (provider: LinkProvider, secret: string): boolean => L
 
 const READ: Record<LinkProvider, (c: Ctx, secret: string) => Promise<LiveResult>> = { github, vercel, netlify, sentry, aws }
 
+const MAX_ALERTS = 300
+
 export async function readAccount(provider: LinkProvider, secret: string, o: { scope?: string; before?: Live; now?: number; fetch?: typeof fetch; mine?: Ctx['mine'] } = {}): Promise<LiveResult> {
   const c: Ctx = { name: CONNECTOR_NAME[provider], fetch: o.fetch ?? ((...a) => fetch(...a)), now: o.now ?? Date.now(), scope: o.scope?.trim() || undefined, before: o.before, mine: o.mine }
   const out = await READ[provider](c, secret.trim())
   const newest = (a: { at: number }, b: { at: number }) => b.at - a.at
-  return { ...out, events: out.events.sort(newest).slice(0, 80) as LiveEvent[], projects: out.projects.slice(0, 200) as LiveProject[], alerts: out.alerts.slice(0, 200) }
+  // The worst ones first, so that those are never the ones that are left out.
+  const alerts = out.alerts.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || newest(a, b)) as LiveAlert[]
+  if (alerts.length > MAX_ALERTS) out.notes.push(`The ${MAX_ALERTS} most serious of ${alerts.length} security alerts are listed.`)
+  return { ...out, events: out.events.sort(newest).slice(0, 80) as LiveEvent[], projects: out.projects.slice(0, 200) as LiveProject[], alerts: alerts.slice(0, MAX_ALERTS) }
 }
 
 // ------------------------------------------------------------------ values, only when someone asks for them
