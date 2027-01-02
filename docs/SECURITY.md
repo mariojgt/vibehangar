@@ -75,7 +75,7 @@ gh attestation verify oci://ghcr.io/mariojgt/vibehangar:latest --repo mariojgt/v
 - An agent putting secrets in a conversation by accident, or writing them where git would commit them
 - Values that hide in readable text: a variable that is commented out in a `.env` file, an address with a password or a long random word never becomes a note, and AI tools write a `.env` or key file only under its own kind of name
 - An agent that was talked into collecting your private files: it cannot save files from hidden folders such as `.ssh` or `.aws`, apart from signing keys
-- An agent that was talked into writing where it should not: it cannot touch hidden folders such as `.ssh` or start files such as `.zshrc`, and it cannot replace files outside the app's folder
+- An agent that was talked into writing where it should not: it cannot touch hidden folders such as `.ssh` or start files such as `.zshrc`, and it cannot replace files outside the app's folder. In a project it cannot write to folders that programs start from, such as `.git` and `.vscode`, and it does not replace a `.env` file that has a key you have not saved
 - A stolen write token planting code on your computer: saved file names cannot lead out of the project, and `vibehangar run` leaves out variables that make programs load other code
 - Password guessing over the network, which is slowed down after 5 failures. The owner is told about wrong passwords at the next sign-in
 - Somebody at a computer you left open: it locks itself, a sign-in ends after 12 hours at most, and a new password, a new recovery key or deleting the vault needs the password again

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { checkReadForTools, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
+import { checkReadForTools, envFileOf, inFolder, readAtMost, readSmallFile, readText, startsCode, writeNew, writePrivate, writeSecretFile } from '../cli/files.ts'
 import { formatDotenv, parseDotenv } from '../shared/dotenv.ts'
 
 const HOME = process.env.HOME
@@ -64,10 +64,33 @@ test('AI tools cannot write where programs start from, or replace files outside 
   write(join(app, 'keys/upload.jks'))
   write(join(other, 'upload.jks'), false)
   write(join(other, '.env.copy'), false)
-  write(join(other, '.env.copy'))
+  // The .env file of another project is not the tool's to replace.
+  assert.throws(() => write(join(other, '.env.copy')), /only replace files inside/)
+  write(join(app, '.env.copy'), false)
+  write(join(app, '.env.copy'))
   // And the owner can write anywhere.
   writeSecretFile(mine, 'new', { overwrite: true })
   assert.equal(readFileSync(mine, 'utf8'), 'new')
+})
+
+test('another spelling of a path does not get around the guard, and projects keep their own rules', () => {
+  const tool = { folder: app }
+  const write = (path: string, t: { folder?: string } = tool) => writeSecretFile(path, 'x', { overwrite: true, tool: t })
+  // On a Mac these are the same folder as the home folder.
+  for (const twin of [join(home, '..', 'HOME'), `/System/Volumes/Data${home}`]) if (existsSync(twin)) assert.throws(() => write(join(twin, '.ssh/authorized_keys')), /AI tools cannot write/, twin)
+  for (const path of ['.git/hooks/pre-commit', '.vscode/tasks.json', '.husky/pre-commit', 'node_modules/x/index.js']) assert.throws(() => write(join(app, path)), /because programs start from there/, path)
+  // Coding tools keep whole projects in hidden folders.
+  const tree = join(home, '.tool/worktrees/one')
+  mkdirSync(join(tree, '.git'), { recursive: true })
+  write(join(tree, 'web/.env'), { folder: tree })
+  assert.throws(() => write(join(tree, '.git/config'), { folder: tree }), /AI tools cannot write/)
+})
+
+test('a saved place for a .env file must be one', () => {
+  assert.equal(envFileOf({ localPath: app }, {}), join(app, '.env'))
+  assert.equal(envFileOf({ localPath: app }, { envFile: 'apps/web/.env.production' }), join(app, 'apps/web/.env.production'))
+  assert.equal(envFileOf({}, { envFile: '.env' }), undefined)
+  for (const [localPath, envFile] of [[home, '.zshrc'], [join(home, '.ssh'), 'authorized_keys'], [join(home, '.ssh'), '.env'], [app, 'Makefile']] as const) assert.throws(() => envFileOf({ localPath }, { envFile }), /is saved as the place/, `${localPath} ${envFile}`)
 })
 
 test('AI tools cannot pick up private files, but still find signing keys', () => {
@@ -90,8 +113,8 @@ test('a name or a note cannot add a variable of its own to a .env file', () => {
 })
 
 test('variables that make programs load code are recognised, normal Node options are not', () => {
-  for (const [k, v] of [['NODE_OPTIONS', '--import=data:text/javascript,x'], ['NODE_OPTIONS', '--max-old-space-size=100 -r ./x.js'], ['DYLD_INSERT_LIBRARIES', '/x'], ['LD_PRELOAD', 'x'], ['BASH_ENV', 'x'], ['GIT_SSH_COMMAND', 'x']] as const) assert.ok(startsCode(k, v), `${k}=${v}`)
-  for (const [k, v] of [['NODE_OPTIONS', '--max-old-space-size=4096'], ['NODE_ENV', 'production'], ['APP_ENV', 'local'], ['PATH_PREFIX', '/x']] as const) assert.ok(!startsCode(k, v), `${k}=${v}`)
+  for (const [k, v] of [['NODE_OPTIONS', '--import=data:text/javascript,x'], ['NODE_OPTIONS', '--max-old-space-size=100 -r ./x.js'], ['DYLD_INSERT_LIBRARIES', '/x'], ['LD_PRELOAD', 'x'], ['BASH_ENV', 'x'], ['GIT_SSH_COMMAND', 'x'], ['PATH', '/x'], ['NODE_OPTIONS', '--experimental_loader ./x.mjs'], ['NODE_PATH', '/x'], ['PYTHONPATH', '/x'], ['ENV', '/x/rc'], ['EDITOR', '/x/run'], ['npm_config_script_shell', '/x'], ['JAVA_TOOL_OPTIONS', '-javaagent:x']] as const) assert.ok(startsCode(k, v), `${k}=${v}`)
+  for (const [k, v] of [['NODE_OPTIONS', '--max-old-space-size=4096'], ['NODE_ENV', 'production'], ['APP_ENV', 'local'], ['PATH_PREFIX', '/x'], ['ENV', 'production'], ['BROWSER', 'none']] as const) assert.ok(!startsCode(k, v), `${k}=${v}`)
 })
 
 test('a private file is made once, and replaced without ever being readable by others', { skip: process.platform === 'win32' }, () => {
