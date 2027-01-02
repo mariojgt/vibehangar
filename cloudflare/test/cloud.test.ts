@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Api, type Status } from '../../shared/api.ts'
@@ -9,6 +11,7 @@ import { PRIVACY, TERMS } from '../../shared/legal.ts'
 import { utf8 } from '../../shared/crypto.ts'
 import type { App } from '../../shared/model.ts'
 import { Vault } from '../../shared/vault.ts'
+import { checkSite } from '../../scripts/check-site.ts'
 import { ADMIN_KEY, startCloud } from './server.ts'
 
 type Cloud = Awaited<ReturnType<typeof startCloud>>
@@ -204,6 +207,38 @@ test('the public pages can be found and shared, and the app itself stays out of 
     assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/vibehangar\.com\/sitemap\.xml/)
     for (const path of ['/login', '/v/ana/']) assert.match(await (await get(path)).text(), /<meta name="robots" content="noindex"/, path)
   } finally {
+    await c.stop()
+  }
+})
+
+test('anyone can check that the site serves this code, and a change to it is noticed', async () => {
+  const c = await startCloud()
+  // Stands in for somebody who took over the site.
+  let change: ((path: string, body: Buffer, headers: Headers) => Buffer) | undefined
+  const between = createServer(async (req, res) => {
+    const r = await fetch(c.url + req.url, { redirect: 'manual' })
+    const headers = new Headers(r.headers)
+    for (const k of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(k)
+    const body = Buffer.from(await r.arrayBuffer())
+    const sent = change ? change(req.url!, body, headers) : body
+    res.writeHead(r.status, Object.fromEntries(headers)).end(sent)
+  })
+  await new Promise<void>((done) => between.listen(0, '127.0.0.1', done))
+  const site = `http://127.0.0.1:${(between.address() as AddressInfo).port}`
+  try {
+    const fine = await checkSite(site)
+    assert.deepEqual(fine.problems, [])
+    assert.ok(fine.files > 30)
+    change = (path, body, headers) => {
+      if (path === '/terms') headers.set('content-security-policy', "script-src 'unsafe-inline'")
+      return path === '/cli.mjs' ? Buffer.concat([body, Buffer.from('\n')]) : path === '/v/nobody/' ? Buffer.from(body.toString().replace('</head>', '<script src="/x.js"></script></head>')) : body
+    }
+    assert.deepEqual((await checkSite(site)).problems.sort(), ['/cli.mjs is not the same', '/terms is sent with another Content-Security-Policy', '/v/nobody/ is not the same'])
+    change = (path, body) => (path === '/build.json' ? Buffer.from('{"version":"0.0.1","commit":"abc"}') : body)
+    assert.match((await checkSite(site)).problems[0]!, /says it runs version 0\.0\.1 from commit abc/)
+  } finally {
+    between.closeAllConnections()
+    between.close()
     await c.stop()
   }
 })
