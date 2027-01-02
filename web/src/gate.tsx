@@ -1,4 +1,4 @@
-import { Download, KeyRound, LockKeyhole } from 'lucide-react'
+import { Download, Fingerprint, KeyRound, LockKeyhole } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Api, type Status } from '../../shared/api.ts'
 import { changePassword, createVault, getStatus, unlock, unlockWithRecovery } from '../../shared/auth.ts'
@@ -7,6 +7,7 @@ import { PRIVACY, TERMS, TERMS_VERSION } from '../../shared/legal.ts'
 import { DEFAULT_SETTINGS, SETTINGS_ID } from '../../shared/model.ts'
 import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts'
 import type { Vault } from '../../shared/vault.ts'
+import { canUsePasskeys, openWithPasskey, passkeyHere } from './passkey.ts'
 import { account, accountHere, BASE, FRONT, go, message, openVault, toast, useRoute } from './store.ts'
 import { isShared, Legal, TermsLink } from './terms.tsx'
 import { Button, CopyButton, download, Field, Input, PasswordInput, Select } from './ui.tsx'
@@ -65,7 +66,7 @@ export function Gate() {
     return <First signups={status.hosted.signups} invite={route[0] === 'new' ? route[1] : undefined} start={route[0] === 'new'} />
   }
   if (!status.initialized) return <Setup code={route[0] === 'setup' ? route[1] : undefined} onRestored={load} />
-  return <Unlock name={status.hosted && 'vault' in status.hosted ? status.hosted.vault : undefined} />
+  return <Unlock name={status.hosted && 'vault' in status.hosted ? status.hosted.vault : undefined} passkeys={!!status.passkeys} />
 }
 
 function useSubmit(fn: () => Promise<void>) {
@@ -263,7 +264,7 @@ function RecoveryKey({ recoveryKey, onDone }: { recoveryKey: string; onDone: () 
   )
 }
 
-function Unlock({ name }: { name?: string }) {
+function Unlock({ name, passkeys }: { name?: string; passkeys: boolean }) {
   const [mode, setMode] = useState<'password' | 'recovery'>('password')
   const [value, setValue] = useState('')
   const [recovered, setRecovered] = useState<Vault | null>(null)
@@ -271,26 +272,42 @@ function Unlock({ name }: { name?: string }) {
   // An account's vault has a made-up name, which says nothing to its owner.
   const called = name && !/^u-[a-z0-9]{20}$/.test(name) ? name : name ? 'your vault' : 'Vibehangar'
   const { busy, error, submit, setError } = useSubmit(async () => {
-    if (mode === 'password') {
-      const v = await unlock(BASE, value)
-      openVault(v)
-      if (v.wrongTries > 2) toast(`Since you last signed in, ${v.wrongTries} wrong passwords were tried. If that was not you, see Activity.`, true)
-    }
+    if (mode === 'password') welcome(await unlock(BASE, value))
     else setRecovered(await unlockWithRecovery(BASE, value))
   })
+  const welcome = (v: Vault) => {
+    openVault(v)
+    if (v.wrongTries > 2) toast(`Since you last signed in, ${v.wrongTries} wrong passwords were tried. If that was not you, see Activity.`, true)
+  }
+  const touch = useSubmit(async () => welcome(await openWithPasskey()))
+  const offer = passkeys && canUsePasskeys()
+  const [first] = useState(() => offer && !!passkeyHere.get())
   if (recovered) return <NewPassword vault={recovered} />
   const recovery = mode === 'recovery'
   return (
     <Frame title={recovery ? 'Use your recovery key' : `Unlock ${called}`} intro={recovery ? 'You will choose a new password next.' : mine?.email}>
+      {first && !recovery && (
+        <>
+          <Button look="primary" icon={Fingerprint} busy={touch.busy} onClick={() => touch.submit()} className="w-full">Unlock with your passkey</Button>
+          {touch.error && <p role="alert" className="mt-2 text-danger">{touch.error}</p>}
+          <p className="my-5 flex items-center gap-3 text-[0.9rem] text-ink2 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</p>
+        </>
+      )}
       <form onSubmit={submit} className="space-y-4">
         {mine && !recovery && <Username email={mine.email} />}
         <Field key={mode} label={recovery ? 'Recovery key' : 'Master password'} error={error}>
           {recovery
             ? <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus required className="font-mono" placeholder="XXXX-XXXX-XXXX-…" />
-            : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus required />}
+            : <PasswordInput value={value} onChange={(e) => setValue(e.target.value)} autoComplete="current-password" autoFocus={!first} required />}
         </Field>
-        <Button type="submit" look="primary" icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Unlock'}</Button>
+        <Button type="submit" look={first && !recovery ? 'plain' : 'primary'} icon={recovery ? KeyRound : LockKeyhole} busy={busy} className="w-full">{recovery ? 'Continue' : 'Unlock'}</Button>
       </form>
+      {offer && !first && !recovery && (
+        <>
+          <Button icon={Fingerprint} busy={touch.busy} onClick={() => touch.submit()} className="mt-3 w-full">Use a passkey</Button>
+          {touch.error && <p role="alert" className="mt-2 text-danger">{touch.error}</p>}
+        </>
+      )}
       <button type="button" className="mt-5 block w-full text-center text-ink2 underline decoration-ink/25 underline-offset-3 hover:text-ink" onClick={() => (setMode(recovery ? 'password' : 'recovery'), setValue(''), setError(null))}>
         {recovery ? 'Use my password' : 'I forgot my password'}
       </button>

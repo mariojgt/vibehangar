@@ -9,6 +9,7 @@
 | File names and contents | Activity log: which token touched which record id |
 | Provider tokens, and everything read with them: releases, alerts, costs | Which records are refreshed copies of provider data |
 | The vault keys | Password settings (Argon2id cost and salt) |
+| | Names and last use of your passkeys |
 | | Sessions, stored hashed, and for about an hour the address of a device that entered a wrong password |
 
 Someone who steals the database or a backup has to guess your master password, and each guess costs 64 MB of memory and three Argon2id passes.
@@ -22,18 +23,28 @@ flowchart TD
   pk -->|HKDF| pw2["Wrapping key<br/>never leaves the client"]
   rk["Recovery key<br/>160 random bits"] -->|HKDF| rw["Wrapping key"]
   tk["AI token<br/>256 random bits"] -->|HKDF| tw["Wrapping key"]
+  ps["Passkey<br/>256 bits from your device"] -->|HKDF| sw["Wrapping key"]
   pw2 --> mk["Metadata key"] & sk["Secret key"]
   rw --> mk & sk
+  sw --> mk & sk
   tw --> mk
   tw -.->|only with secrets access| sk
 ```
 
 - Two random 256-bit keys encrypt everything with AES-256-GCM and a fresh nonce each time.
 - The record id and slot are part of the authentication, so the server cannot swap one value for another record's value. Tokens of connected accounts have a slot of their own, so nobody can dress up a variable as an account to have it sent somewhere.
-- The password, recovery key and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
-- **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, the old recovery key and all other sign-ins open nothing.
+- The password, recovery key, each passkey and each token hold their own wrapped copy of the keys. Changing the password does not re-encrypt anything.
+- **Settings → New encryption keys** replaces both keys. Your browser encrypts every record, older version and file again, and checks that each one opens before it is sent. The server keeps the new copy apart and swaps old for new in one step, only when all of it has arrived. A browser that closes halfway changes nothing. Afterwards the old keys, all AI tokens, all passkeys, the old recovery key and all other sign-ins open nothing.
 - A token without secrets access gets no copy of the secret key. That limit is enforced by encryption as well as by a server check. If it may edit, it can still rename and move variables, and everything it does is in the log and the history.
 - The client refuses password settings below a safe minimum, so a hostile server cannot ask for an easy-to-guess sign-in value.
+
+## Passkeys
+
+- A passkey opens the vault with a fingerprint, a face or a security key. Your device derives a 256-bit secret for this website from it (the WebAuthn `prf` extension), only after it has checked that it is you. The browser splits that secret like the others: a sign-in value, stored hashed, and a wrapping key that never leaves the browser.
+- Adding one needs the master password, so an open page is not enough. Removing one ends every sign-in that was made with a passkey.
+- It cannot be typed into a fake website, because the browser only uses it on the address it was made for.
+- Apple, Google and password managers copy passkeys between devices. Whoever controls such an account could then open the vault, so protect that account as well as the vault.
+- Backups do not contain passkeys. After restoring one, add them again.
 
 ## Connected accounts
 

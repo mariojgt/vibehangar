@@ -45,9 +45,9 @@ export async function createVault(base: string, setupCode: string, password: str
   return { vault, recoveryKey }
 }
 
-async function login(base: string, method: 'password' | 'recovery', auth: string, wrapKey: Bytes): Promise<Vault> {
-  const res = await new Api(base).json<{ session: string; wrong?: number; terms?: string | null; keys: WrappedKeys }>('POST', '/login', { method, auth })
-  const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, method), OWNER)
+async function login(base: string, method: 'password' | 'recovery' | 'passkey', auth: string, wrapKey: Bytes, id?: string): Promise<Vault> {
+  const res = await new Api(base).json<{ session: string; wrong?: number; terms?: string | null; keys: WrappedKeys }>('POST', '/login', { method, auth, id })
+  const vault = new Vault(new Api(base, res.session), await unwrapKeys(res.keys, wrapKey, id ? `passkey:${id}` : method), OWNER)
   vault.wrongTries = res.wrong ?? 0
   vault.terms = res.terms ?? null
   await vault.sync()
@@ -64,6 +64,18 @@ export async function unlock(base: string, password: string): Promise<Vault> {
 export async function unlockWithRecovery(base: string, recoveryKey: string): Promise<Vault> {
   const { auth, wrapKey } = await splitSecret(recoveryKeyBytes(recoveryKey), 'recovery')
   return login(base, 'recovery', auth, wrapKey)
+}
+
+/** The secret comes from the device that holds the passkey, and only for this website. */
+export async function unlockWithPasskey(base: string, id: string, secret: Bytes): Promise<Vault> {
+  const { auth, wrapKey } = await splitSecret(secret, 'passkey')
+  return login(base, 'passkey', auth, wrapKey, id)
+}
+
+/** `proof` is the password's, so that an open page is not enough to add a second way in. */
+export async function addPasskey(vault: Vault, proof: string | undefined, name: string, id: string, secret: Bytes): Promise<void> {
+  const { auth, wrapKey } = await splitSecret(secret, 'passkey')
+  await vault.api.json('POST', '/passkeys', { currentAuth: proof, id, name, auth, keys: await wrapKeys(vault.keys, wrapKey, `passkey:${id}`) })
 }
 
 /** Shows the server that someone knows the password, without sending it. */

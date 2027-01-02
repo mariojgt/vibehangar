@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
-  AiAccess, AuditCount, AuditEntry, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
+  AiAccess, AuditCount, AuditEntry, PasskeyInfo, BackupHead, Revision, Scopes, SessionInfo, SetupBody, Status, TokenInfo, WireOp, WireRecord,
 } from '../shared/api.ts'
 import type { WrappedKeys } from '../shared/crypto.ts'
 import pkg from '../package.json' with { type: 'json' }
@@ -77,6 +77,15 @@ interface TokenRow {
   last_used_at: number | null
   expires_at: number | null
   paused: number
+}
+
+interface PasskeyRow {
+  id: string
+  name: string
+  auth_hash: string
+  keys: string
+  created_at: number
+  last_used_at: number | null
 }
 
 export function same(a: string, b: string): boolean {
@@ -176,7 +185,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (a.scopes.secrets === 'none') throw new HttpError(403, 'This token has no access to secret values.')
   }
 
-  const startSession = (via: 'password' | 'recovery') => {
+  const startSession = (via: 'password' | 'recovery' | 'passkey') => {
     db.run('DELETE FROM sessions WHERE expires < ?', Date.now())
     const token = randomBytes(32).toString('base64url')
     db.run('INSERT INTO sessions (id, expires, via, started) VALUES (?, ?, ?, ?)', sha(token), Date.now() + SESSION_IDLE, via, Date.now())
@@ -232,7 +241,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
   /** What a restore that broke off halfway may have left behind. */
   const empty = () =>
     db.tx(() => {
-      for (const t of ['records', 'blobs', 'tokens', 'ai']) db.run(`DELETE FROM ${t}`)
+      for (const t of ['records', 'blobs', 'tokens', 'passkeys', 'ai']) db.run(`DELETE FROM ${t}`)
     })
 
   /** Removes uploads whose record never arrived, e.g. after a crash halfway. */
@@ -318,7 +327,7 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
     if (route === 'GET /status') {
       const v = vault()
       const s: Status = { app: 'vibehangar', version: VERSION, initialized: !!v, ...(opts.vaultName && { hosted: { vault: opts.vaultName } }) }
-      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt })
+      if (v) Object.assign(s, { kdf: JSON.parse(v.kdf), salt: v.salt, passkeys: db.get('SELECT 1 FROM passkeys') ? true : undefined })
       return s
     }
 
@@ -342,16 +351,18 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const v = vault()
       if (!v) throw new HttpError(409, 'This Vibehangar is not set up yet.')
       guard(ip)
-      const recovery = b.method === 'recovery'
-      if (!same(sha(auth(b.auth)), recovery ? v.recovery_hash : v.password_hash)) {
+      const via = b.method === 'recovery' || b.method === 'passkey' ? b.method : 'password'
+      const passkey = via === 'passkey' ? db.get<PasskeyRow>('SELECT * FROM passkeys WHERE id = ?', String(b.id)) : undefined
+      if (!same(sha(auth(b.auth)), via === 'passkey' ? (passkey?.auth_hash ?? '') : via === 'recovery' ? v.recovery_hash : v.password_hash)) {
         failed(ip)
         audit('Unknown', 'login.failed')
-        throw new HttpError(401, recovery ? 'That recovery key is not right.' : 'Wrong password.')
+        throw new HttpError(401, { password: 'Wrong password.', recovery: 'That recovery key is not right.', passkey: 'That passkey does not open this vault. It may have been removed. Use your password.' }[via])
       }
       passed(ip)
-      const wrong = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = 'login.failed' AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery')), 0)")!.n
-      audit('You', recovery ? 'login.recovery' : 'login')
-      return { session: startSession(recovery ? 'recovery' : 'password'), wrong, terms: v.terms, keys: JSON.parse(recovery ? v.recovery_keys : v.password_keys) }
+      if (passkey) db.run('UPDATE passkeys SET last_used_at = ? WHERE id = ?', Date.now(), passkey.id)
+      const wrong = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit WHERE action = 'login.failed' AND id > COALESCE((SELECT MAX(id) FROM audit WHERE action IN ('login', 'login.recovery', 'login.passkey')), 0)")!.n
+      audit('You', via === 'password' ? 'login' : `login.${via}`)
+      return { session: startSession(via), wrong, terms: v.terms, keys: JSON.parse(passkey ? passkey.keys : via === 'recovery' ? v.recovery_keys : v.password_keys) }
     }
 
     // A backup comes back in pieces, so it never has to fit in memory: start, records and files, then the vault itself.
@@ -553,6 +564,32 @@ export function createVaultApp(db: Db, opts: VaultOptions = {}) {
       const n = db.run('DELETE FROM sessions WHERE id <> ?', a.sessionId!)
       audit('You', 'sessions.ended')
       return { ended: n > 0 }
+    }
+    if (route === 'GET /passkeys')
+      return db.all<PasskeyRow>('SELECT * FROM passkeys ORDER BY created_at DESC').map((p): PasskeyInfo => ({ id: p.id, name: p.name, createdAt: p.created_at, lastUsedAt: p.last_used_at }))
+    if (route === 'POST /passkeys/check') {
+      // So that a wrong password shows before the device makes a passkey.
+      provePassword(a, ip, (await readJson(req, SMALL)).currentAuth, 'The password is not right.')
+      return { ok: true }
+    }
+    if (route === 'POST /passkeys') {
+      const b = await readJson(req, SMALL)
+      provePassword(a, ip, b.currentAuth, 'The password is not right.')
+      if (typeof b.id !== 'string' || !/^[\w-]{16,1400}$/.test(b.id) || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) throw bad('Give the passkey a name.')
+      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM passkeys')!.n >= 20) throw bad('There are 20 passkeys already. Remove one you no longer use.')
+      if (db.get('SELECT 1 FROM passkeys WHERE id = ?', b.id)) throw new HttpError(409, 'This passkey was already added.')
+      db.run('INSERT INTO passkeys (id, name, auth_hash, keys, created_at) VALUES (?, ?, ?, ?, ?)', b.id, b.name.trim(), sha(auth(b.auth)), JSON.stringify(wrapped(b.keys, true)), Date.now())
+      audit('You', 'passkey.added')
+      return { ok: true }
+    }
+    if (route === 'POST /passkeys/remove') {
+      const { id } = await readJson(req, SMALL)
+      if (typeof id === 'string' && db.run('DELETE FROM passkeys WHERE id = ?', id)) {
+        // Whoever holds it may be signed in with it.
+        db.run("DELETE FROM sessions WHERE via = 'passkey' AND id <> ?", a.sessionId!)
+        audit('You', 'passkey.removed')
+      }
+      return { ok: true }
     }
     if (route === 'POST /recovery') {
       const b = await readJson(req)
