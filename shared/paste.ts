@@ -591,6 +591,9 @@ function toml(t: string, whole: EnvPair[], { free }: Held): Pasted {
   })
 }
 
+/** `export NAME="a"b`, where a shell puts the parts together. */
+const PARTLY = /^[ \t]*export[ \t]+(\w+)=(?:"(?:[^"\\\n]|\\.)*"[^\s;#&|]|'[^'\n]*'[^\s;#&|]|[^\s"'`;#&|][^\s"'`;&|]*(?:"[^"\n]*"|'[^'\n]*'))/gm
+
 export function readPasted(text: string): Pasted {
   const held = holder()
   const t = aside(text.replace(/^\uFEFF/, ''), held)
@@ -602,12 +605,21 @@ export function readPasted(text: string): Pasted {
   const env: Pasted = headings ? toml(t, all, held) : { pairs: values.filter((p): p is EnvPair => p.value !== UNREAD), ...(double.length && { twice: double }), ...(unread.length && { unread }) }
   // The first line that says something decides, because values may hold anything.
   const first = t.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith('#'))?.trim() ?? ''
-  // What only a shell reads right: two commands on one line, and a quote inside of quotes.
-  if (/^export\s/.test(first) && t.length < 1e6 && /;[ \t]*export[ \t]|[ \t][A-Z][A-Z0-9_]*=|'(\\'|"'")'/.test(t)) {
+  // What only a shell reads right: two commands on one line, a quote inside of quotes, and quotes around a part of the value.
+  const partly = new Set(t.length < 1e6 ? Array.from(t.matchAll(PARTLY), (m) => m[1]!) : [])
+  if (/^export\s/.test(first) && t.length < 1e6 && (partly.size || /;[ \t]*export[ \t]|[ \t][A-Z][A-Z0-9_]*=|'(\\'|"'")'/.test(t))) {
     const found = commands(t, held)
     const exported = new Set(Array.from(t.matchAll(/(?:^|;)[ \t]*export[ \t]+([A-Z][A-Z0-9_]*)=/gm), (m) => m[1])).size
-    const shell = /;[ \t]*export[ \t]|'(\\'|"'")'/.test(t) && count(found) >= exported
-    if (shell || count(found) > count(env)) return { ...found, as: 'commands' }
+    const shell = (partly.size || /;[ \t]*export[ \t]|'(\\'|"'")'/.test(t)) && count(found) >= exported
+    const known = new Set([found.pairs, ...(found.parts ?? []).map((p) => p.pairs)].flat().map((p) => p.key))
+    const missed = [...partly].filter((k) => !known.has(k))
+    if (shell || count(found) > count(env)) return { ...found, ...(missed.length && { unread: [...new Set([...(found.unread ?? []), ...missed])] }), as: 'commands' }
+  }
+  // Names that only the other reader knows, such as `a`: better named than saved with half of the value.
+  if (partly.size && !env.parts) {
+    env.unread = [...new Set([...(env.unread ?? []), ...env.pairs.flatMap((p) => (partly.has(p.key) ? [p.key] : []))])]
+    env.pairs = env.pairs.filter((p) => !partly.has(p.key))
+    if (!env.pairs.length) return env
   }
   if (count(env) && (t.length > 1e6 || /^(export\s+)?[\w.-]+\s*=/.test(first) || (first.startsWith('[') && headings))) return env
   const fromJson = json(t)

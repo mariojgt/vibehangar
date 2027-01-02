@@ -198,6 +198,9 @@ test('a token for a GitHub of their own does not go to github.com', () => shop(a
   for (const [key, value, usual] of [
     ['GITHUB_URL', 'https://git.example.com'], ['GITHUB_ENDPOINT', 'git.example.com/api/v3'], ['GIT_HOST', 'git.example.com'], ['NEXT_PUBLIC_GITHUB_API_URL', 'https://git.example.com'], ['OCTOKIT_BASE_URL', 'https://git.example.com'],
     ['GIT_REMOTE', 'git@git.example.com:shop/web.git'], ['GIT_REMOTE', 'ssh://git@git.example.com:2222/shop/web.git'], ['GIT_REMOTE', 'git@github.com:shop/web.git', true], ['GITHUB_REPO', 'https://github.com/shop/web', true],
+    ['GITHUB_API_URL', 'https://github/api/v3'], ['GITHUB_API_URL', 'http://[fd00::5]/api/v3'], ['GITHUB_HOST', 'ghe'], ['GITHUB_API_BASE_PATH', 'https://git.example.com/api/v3'], ['GITHUB_PROFILE_URL', 'https://git.example.com/shop'],
+    ['GITHUB_WEBHOOK_HOST', 'https://git.example.com'], ['GITHUBAPIURL', 'https://git.example.com/api/v3'], ['ENTERPRISE_URL', 'https://git.example.com'],
+    ['GITHUB_KEY_PATH', './keys/app.pem', true], ['GITHUB_REPO', 'shop/web.js', true], ['GITHUB_OWNER', 'shop', true], ['GITHUB_WEBHOOK_URL', 'https://shop.example.com/hook', true],
     ['GITHUB_CALLBACK_URL', 'https://shop.example.com/auth', true], ['GIT_AUTHOR_EMAIL', 'ana@example.com', true], ['DIGITAL_URL', 'https://example.com', true],
   ] as const) {
     await setVariables(v, env, [{ key, value }], { newId })

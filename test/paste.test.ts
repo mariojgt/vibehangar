@@ -154,6 +154,17 @@ test('commands: several on a line, values over several lines, and the environmen
   assert.deepEqual(readPasted('fly secrets set B_KEY=y A_KEY="never ends').unread, ['A_KEY'])
 })
 
+test('a value in several quoted parts is put together as a shell does it, or named as not read', () => {
+  const read = (text: string) => readPasted(text)
+  for (const [line, value] of [[`"https://a.example/shop"?mode=b`, 'https://a.example/shop?mode=b'], [`'abc'def`, 'abcdef'], [`"https://"a.example`, 'https://a.example'], [`"x y"'z'`, 'x yz'], [`p#q"r s"`, 'p#qr s'], [`ab'c d'`, 'abc d']]) {
+    assert.deepEqual(read(`export A_KEY=${line}`).pairs, [{ key: 'A_KEY', value }], line)
+    assert.deepEqual(read(`export B_KEY=1\nexport A_KEY=${line}\n`).pairs.map((p) => p.value).sort(), ['1', value].sort(), line)
+  }
+  const odd = read(`export a="x"y\nexport B_KEY=2`)
+  assert.deepEqual([odd.pairs, odd.unread], [[{ key: 'B_KEY', value: '2' }], ['a']])
+  assert.deepEqual(read(`export A_KEY=it's\nexport B_KEY="b" # note\nexport C_KEY='c'`).pairs.map((p) => p.value), [`it's`, 'b', 'c'])
+})
+
 test('a table without values gives none, and only clear names stand for an environment', () => {
   assert.deepEqual(readPasted('| Variable | Description |\n|---|---|\n| API_KEY | Your key |\n| PORT_A | Where it listens |').pairs, [])
   assert.deepEqual(readPasted('| Name | Type | Default |\n|---|---|---|\n| PORT_A | number | 3000 |').pairs, [])
