@@ -157,3 +157,68 @@ test('the server insists on every piece, the right password and the same session
     await s.stop()
   }
 })
+
+test('a variable with many earlier values does not stop a change of the keys, and neither does a token that fills them in', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'old password')
+    const id = await vault.create(key('STRIPE'), 'value number 0 of it')
+    for (let i = 1; i <= 12; i++) await vault.commit([{ id, put: key('STRIPE'), secret: `value number ${i} of it` }])
+    const agent = await Vault.fromToken(s.url, await createToken(vault, 'Agent', { write: true, secrets: 'none' }, null))
+    // What such a token writes does not have to come from this code.
+    const odd = new Box(agent.keys.meta)
+    const put = async (item: string, x: object) => ({ op: 'put', id: item, baseRev: agent.get(item)?.rev ?? 0, meta: await odd.seal(JSON.stringify(x).replaceAll('"big"', '1e20'), `meta/${item}`) })
+    await agent.api.json('POST', '/batch', { ops: [
+      await put('odd', { ...key('ODD'), was: Array.from({ length: 2000 }, (_, i) => `made-up-print-${i}`) }),
+      await put('settings', { kind: 'settings', currency: 'EUR', rates: {}, keysBefore: 5, more: Array(500).fill('big') }),
+    ] })
+    await vault.sync()
+    const before = await vault.memory()
+    const other = { ...vault.keys }
+    await changeLocks(vault, 'old password')
+    assert.notDeepEqual(vault.keys, other)
+    const again = await unlock(s.url, 'old password')
+    assert.equal((await again.readSecrets([id])).get(id), 'value number 12 of it')
+    await again.lookBack(before)
+    assert.deepEqual([again.otherKeys, again.data.settings.keysBefore?.length], [false, 1])
+  } finally {
+    await s.stop()
+  }
+})
+
+test('a page that closes right after the change, and one that saves during it', async () => {
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'old password')
+    await vault.create(key('STRIPE'), 'the first value')
+    await vault.commit([{ id: 'settings', put: { ...vault.data.settings, currency: 'EUR' } }])
+    const memory = await vault.memory()
+    // Something that this page does by itself, such as reading an account again, comes in the middle.
+    const json = vault.api.json.bind(vault.api)
+    let during: Promise<unknown> | undefined
+    vault.api.json = (async (...a: Parameters<typeof json>) => {
+      if (a[1] === '/rekey/finish') during = vault.create(key('LATE'), 'saved in the middle')
+      return json(...a)
+    }) as typeof json
+    await changeLocks(vault, 'old password')
+    await during
+    const second = await unlock(s.url, 'old password')
+    const late = second.data.secrets.find((x) => x.key === 'LATE')!
+    assert.equal((await second.readSecrets([late.id])).get(late.id), 'saved in the middle')
+
+    let closed = false
+    const other = second.api.json.bind(second.api)
+    second.api.json = (async (...a: Parameters<typeof other>) => {
+      if (closed) throw new ApiError(0, 'The page is gone.')
+      const r = await other(...a)
+      closed = a[1] === '/rekey/finish'
+      return r
+    }) as typeof other
+    await changeLocks(second, 'old password')
+    const third = await unlock(s.url, 'old password')
+    await third.lookBack(memory)
+    assert.deepEqual([third.otherKeys, third.isOlder, third.data.settings.currency], [false, false, 'EUR'])
+  } finally {
+    await s.stop()
+  }
+})

@@ -87,8 +87,9 @@ export function createRekey(db: Db, t: RekeyTools) {
           const r = obj(raw)
           if (typeof r.id !== 'string' || !Number.isInteger(r.rev) || !t.isBox(r.meta) || !(r.secret === null || t.isBox(r.secret))) throw bad('Invalid part.')
           const old = db.get<{ meta: string; secret: string | null }>(`SELECT meta, secret FROM ${kind} WHERE ${id} = ? AND rev = ? AND ${where}`, r.id, r.rev as number)
-          // The same text with another key is exactly as long, give or take a fingerprint.
-          if (!old || (old.secret === null) !== (r.secret === null) || r.secret?.length !== old.secret?.length || Math.abs(r.meta.length - old.meta.length) > 100) throw bad('This part does not belong to this vault.')
+          // The same text with another key is as long, give or take a fingerprint and the name of the old key. What was known
+          // about earlier values stays behind, and that can be a lot.
+          if (!old || (old.secret === null) !== (r.secret === null) || r.secret?.length !== old.secret?.length || r.meta.length - old.meta.length > 100) throw bad('This part does not belong to this vault.')
           db.run('INSERT OR REPLACE INTO rekey_rows (kind, id, rev, meta, secret) VALUES (?, ?, ?, ?, ?)', kind, r.id, r.rev as number, r.meta, r.secret)
           const now = db.get<Row>('SELECT id, rev, meta, secret FROM rekey_rows WHERE kind = ? AND id = ? AND rev = ?', kind, r.id, r.rev as number)!
           stored.push([now.id, now.rev, now.meta, now.secret])
