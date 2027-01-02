@@ -211,7 +211,7 @@ test('keys that only the host has are copied into the vault, and nothing saved i
     assert.ok(!seen.some((x) => x.url.includes('/v1/projects/')), 'values are only read when asked for')
 
     const before = check()
-    assert.deepEqual((await copyFromHost(vault, newId, app(), before, o)).sort(), ['DB_URL', 'MAIL_KEY', 'SITE_NAME'])
+    assert.deepEqual((await copyFromHost(vault, newId, app(), before, o)).saved.sort(), ['DB_URL', 'MAIL_KEY', 'SITE_NAME'])
     const env = check().env!
     assert.deepEqual([env.name, env.hostId, env.url], ['production', vault.get<Connection>(vc)!.serviceId, 'https://shop.dev'])
     assert.deepEqual(Object.fromEntries((await readVariables(vault, env.id)).map((x) => [x.key, x.value])), { DB_URL: 'from-vercel', MAIL_KEY: 'mail-value', SITE_NAME: 'Shop' })
@@ -221,14 +221,14 @@ test('keys that only the host has are copied into the vault, and nothing saved i
 
     // Someone saved another value in the meantime. It stays.
     await setVariables(vault, env, [{ key: 'DB_URL', value: 'mine' }], { newId })
-    assert.deepEqual(await copyFromHost(vault, newId, app(), before, o), [])
+    assert.deepEqual(await copyFromHost(vault, newId, app(), before, o), { saved: [], differ: [] })
     assert.equal((await readVariables(vault, env.id)).find((x) => x.key === 'DB_URL')!.value, 'mine')
 
     // Production runs on another server, so the keys of Vercel get an environment of their own.
     await vault.patch<Environment>(env.id, { hostId: shop, name: 'api' })
     assert.equal(check().env, undefined)
     for (const x of vault.data.secrets) await deleteRecord(vault, x.id)
-    assert.equal((await copyFromHost(vault, newId, app(), check(), o)).length, 3)
+    assert.equal((await copyFromHost(vault, newId, app(), check(), o)).saved.length, 3)
     assert.deepEqual([check().env!.name, variables(vault.data, env.id).length], ['Vercel production', 0])
   } finally {
     await s.stop()
@@ -337,6 +337,37 @@ test('connecting, refreshing, importing and real costs, end to end', async () =>
     const app = vault.get<App>(shop)!
     await vault.commit([{ id: shop, put: { ...app, name: 'Shop 2' }, live: true }])
     assert.equal((await s.db.all('SELECT 1 FROM revisions WHERE record_id = ?', shop)).length, 1)
+  } finally {
+    await s.stop()
+  }
+})
+
+test('an app that is two projects on its host: different values under one name are not saved as if they were one', async () => {
+  const api = 'https://api.vercel.com'
+  const s = await startServer()
+  try {
+    const { vault } = await createVault(s.url, 'test-code', 'correct horse battery')
+    const shop = await vault.create({ kind: 'app', name: 'Shop', slug: 'shop', status: 'live', repos: [{ url: 'https://github.com/ana/shop' }] } as App)
+    const service = await vault.create({ kind: 'service', name: 'Vercel', provider: 'vercel', category: 'hosting', appIds: [shop] } as unknown as Service)
+    const env = await vault.create({ kind: 'environment', appId: shop, name: 'production', type: 'production', hostId: service } as Environment)
+    await setVariables(vault, vault.get<Environment>(env) as Rec<Environment>, ['TURBO_TOKEN', 'NX_CLOUD_ACCESS_TOKEN', 'VERCEL_URL', 'REAL_GAP'].map((key) => ({ key, value: 'x' })), { newId })
+    const c = await vault.commit([{ put: { kind: 'connection', provider: 'vercel', name: 'Vercel', serviceId: service, updatePrice: false, projects: {} } as Connection, secret: 'vc-token' }])
+    const project = (id: string, keys: { name: string; hidden?: boolean }[]) => ({ id, name: id, repo: 'https://github.com/ana/shop', keys: keys.map((k) => ({ at: ['production' as const], ...k })) })
+    await vault.commit([{ live: true, put: { kind: 'live', connectionId: c[0]!, at: 1, account: 'a', notes: [], events: [], costs: [], domains: [], alerts: [], projects: [
+      project('web', [{ name: 'SESSION_KEY' }, { name: 'SAME_KEY' }, { name: 'ONE_HIDDEN' }]), project('api', [{ name: 'SESSION_KEY' }, { name: 'SAME_KEY' }, { name: 'ONE_HIDDEN', hidden: true }]),
+    ] } }])
+    const app = vault.get<App>(shop) as Rec<App>
+    const [h] = hostKeys(vault.data, app)
+    assert.deepEqual(h!.missing, ['REAL_GAP'], 'what Vercel keeps to itself is not missing there')
+    const names = ['SESSION_KEY', 'SAME_KEY', 'ONE_HIDDEN']
+    const routes: Record<string, unknown> = { [`${api}/v2/teams`]: { teams: [] }, [`${api}/v2/teams?limit=100`]: { teams: [] }, [`${api}/v2/user`]: { user: { username: 'ana' } } }
+    for (const id of ['web', 'api']) {
+      routes[`${api}/v10/projects/${id}/env`] = { envs: names.map((key) => ({ id: key, key, type: 'encrypted', target: ['production'] })) }
+      for (const key of names) routes[`${api}/v1/projects/${id}/env/${key}`] = { key, type: 'encrypted', decrypted: true, value: key === 'SESSION_KEY' ? `of-${id}` : 'both' }
+    }
+    const r = await copyFromHost(vault, newId, app, h!, { fetch: fake(routes) })
+    assert.deepEqual(r, { saved: ['SAME_KEY'], differ: [{ name: 'SESSION_KEY', projects: ['web', 'api'] }] })
+    assert.deepEqual(hostKeys(vault.data, app)[0]!.extra, ['ONE_HIDDEN', 'SESSION_KEY'], 'it still says that these are only there')
   } finally {
     await s.stop()
   }

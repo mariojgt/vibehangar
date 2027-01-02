@@ -72,7 +72,7 @@ export const monthStart = (now: number, back = 0): string => {
 }
 
 /** What a host sets by itself, and what only its own tools use. */
-const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^NODE_ENV$/
+export const HOST_OWN = /^(VERCEL|NETLIFY|NX|TURBO)(_|$)|^NODE_ENV$/
 /** Asks for the variables of each project that is an app. Some hosts send the values along. They are dropped here, before anything is kept. */
 async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: (id: string) => Promise<LiveKey[] | undefined>): Promise<void> {
   const list = projects.filter((p) => c.mine?.(p) ?? true).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 40)
@@ -86,7 +86,7 @@ async function readKeys(c: Ctx, out: LiveResult, projects: LiveProject[], read: 
         const same = by.get(k.name)
         by.set(k.name, { name: k.name, at: [...new Set([...(same?.at ?? []), ...k.at])], ...((same?.hidden || (k.hidden && k.at.includes('production'))) && { hidden: true }) })
       }
-      if (keys) p.keys = [...by.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 400)
+      if (keys) p.keys = [...by.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 2000)
     }
   }
   await Promise.all(Array.from({ length: 6 }, next))

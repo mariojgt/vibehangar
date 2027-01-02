@@ -1,4 +1,4 @@
-import { CONNECTOR_NAME, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
+import { CONNECTOR_NAME, HOST_OWN, looksRight, readAccount, readValues, Refused, type LiveResult } from './connectors.ts'
 import type { AlertLevel, App, Connection, Data, Domain, Environment, LinkProvider, Live, LiveAlert, LiveCost, LiveEvent, LiveProject, Rec, Service } from './model.ts'
 import { slugify } from './model.ts'
 import { environmentsOf, variables, variablesOf } from './lookup.ts'
@@ -127,29 +127,38 @@ export function hostKeys(d: Data, app: Rec<App>): HostKeys[] {
     return {
       provider, rows: mine, env, url: settingsPage(mine[0]!), same: [...here].filter((k) => there.has(k)).sort(), extra, hidden: extra.filter((k) => hides.has(k)),
       // These are made by the host itself, or only say how a program was started.
-      missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !/^(VERCEL|NETLIFY)(_|$)|^(NODE_ENV|PORT)$/.test(k)) : [],
+      missing: env && all.every((r) => r.keys || r.connection.id !== id) ? open(here, there).filter((k) => !HOST_OWN.test(k) && k !== 'PORT') : [],
     }
   })
 }
 
-/** Saves the values that only the host has. What is saved already stays as it is. Returns the names that were saved. */
-export async function copyFromHost(vault: Vault, newId: () => string, app: Rec<App>, h: HostKeys, o: { fetch?: typeof fetch } = {}): Promise<string[]> {
+/**
+ * Saves the values that only the host has. What is saved already stays as it is. When an app is several projects there and
+ * they have different values under one name, none of them is saved, or the others would look as if they were here too.
+ */
+export async function copyFromHost(vault: Vault, newId: () => string, app: Rec<App>, h: HostKeys, o: { fetch?: typeof fetch } = {}): Promise<{ saved: string[]; differ: { name: string; projects: string[] }[] }> {
   const c = h.rows[0]!.connection
   const { token, old } = await vault.readToken(c.id)
   if (!token || (old && !looksRight(c.provider, token))) throw new Error('The saved token does not open. Use "Replace token" under Accounts.')
   const pairs = new Map<string, string>()
+  const mixed = new Set<string>()
   for (const r of h.rows) {
-    const names = r.keys!.filter((k) => !k.hidden && h.extra.includes(k.name) && !pairs.has(k.name)).map((k) => k.name)
-    if (names.length) for (const [key, value] of await readValues(c.provider, token, r.id, names, { scope: c.scope, fetch: o.fetch })) pairs.set(key, value)
+    const names = r.keys!.filter((k) => h.extra.includes(k.name) && !h.hidden.includes(k.name)).map((k) => k.name)
+    if (names.length) for (const [key, value] of await readValues(c.provider, token, r.id, names, { scope: c.scope, fetch: o.fetch })) {
+      if (pairs.has(key) && pairs.get(key) !== value) mixed.add(key)
+      pairs.set(key, value)
+    }
   }
-  if (!pairs.size) return []
+  const differ = [...mixed].map((name) => ({ name, projects: h.rows.filter((r) => r.keys!.some((k) => k.name === name)).map((r) => r.name) }))
+  for (const k of mixed) pairs.delete(k)
+  if (!pairs.size) return { saved: [], differ }
   await vault.sync()
   // When production runs somewhere else, these keys do not belong among the ones of that place.
   const other = environmentsOf(vault.data, app.id).some((e) => e.type === 'production')
   // What the page showed may be older than what was just read.
   const now = hostKeys(vault.data, vault.get<App>(app.id) as Rec<App>).find((x) => x.rows[0]!.connection.id === c.id)
   const envId = now?.env?.id ?? (await vault.create({ kind: 'environment', appId: app.id, name: other ? `${CONNECTOR_NAME[c.provider]} production` : 'production', type: 'production', url: h.rows[0]!.url, hostId: c.serviceId }))
-  return (await setVariables(vault, vault.get<Environment>(envId) as Rec<Environment>, [...pairs].map(([key, value]) => ({ key, value })), { newId, keep: () => true })).added
+  return { differ, saved: (await setVariables(vault, vault.get<Environment>(envId) as Rec<Environment>, [...pairs].map(([key, value]) => ({ key, value })), { newId, keep: () => true })).added }
 }
 
 // ------------------------------------------------------------------ what was really charged
