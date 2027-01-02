@@ -56,6 +56,16 @@ export interface Needs {
   phones: Phones
 }
 
+/** Where a project is on one of your computers. Scanning it there keeps this up to date. */
+export interface Copy {
+  computer: string
+  path: string
+  /** When it was last scanned. */
+  seen: number
+  /** Time of the last commit in that copy. */
+  worked?: number
+}
+
 export interface App {
   kind: 'app'
   name: string
@@ -66,6 +76,7 @@ export interface App {
   stack?: string[]
   repos?: { url: string; label?: string }[]
   localPath?: string
+  copies?: Copy[]
   links?: { label: string; url: string }[]
   /** Markdown: how to get this app running from zero. */
   setup?: string

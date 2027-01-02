@@ -1,5 +1,5 @@
 import {
-  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type App, type Connection, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
+  APP_STATUSES, CATEGORIES, ENV_TYPES, INTERVALS, LINK_PROVIDERS, type App, type Connection, type Copy, type Cost, type Domain, type Entity, type Environment, type FileEntry, type Kind,
   type Live, type LiveAlert, type LiveCost, type LiveEvent, type LiveProject, type LiveRun, type Needs, type Phone, type Secret, type Service, type Settings, type Task,
 } from './model.ts'
 
@@ -62,7 +62,7 @@ const project = shape<LiveProject>({
 
 const ENTITY: Record<Kind, Fix> = {
   app: shape<App>({
-    name: [text, NAMELESS], slug: [text, 'app'], status: [oneOf(APP_STATUSES), 'building'], color: text, description: text, stack: list(text), localPath: text, setup: text, notes: text, phones, needs, notNeeded: list(text),
+    name: [text, NAMELESS], slug: [text, 'app'], status: [oneOf(APP_STATUSES), 'building'], color: text, description: text, stack: list(text), localPath: text, copies: list(shape<Copy>({ computer: [text, undefined], path: [text, undefined], seen: [number, 0], worked: number })), setup: text, notes: text, phones, needs, notNeeded: list(text),
     repos: list(shape<{ url: string; label?: string }>({ url: [text, undefined], label: text })), links: list(shape<{ label: string; url: string }>({ label: [text, ''], url: [text, undefined] })),
     layout: byName(place), connections: list(shape<{ from: string; to: string; label?: string }>({ from: [text, undefined], to: [text, undefined], label: text })),
   }),

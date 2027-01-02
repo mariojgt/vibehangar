@@ -1,11 +1,20 @@
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export const expand = (p: string): string => {
   const full = p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p
   return resolve(full)
+}
+
+/** The name you know this computer by, without what the network adds to it. */
+export const computerName = (): string => process.env.VIBEHANGAR_COMPUTER || hostname().replace(/\.(local|lan|home|localdomain|internal)$/i, '') || 'This computer'
+
+/** An app's folder on this computer, or the one that was typed in. */
+export const folderOf = (a: { localPath?: string; copies?: { computer: string; path: string }[] }): string | undefined => {
+  const here = a.copies?.find((c) => c.computer === computerName())
+  return here && existsSync(here.path) ? here.path : a.localPath
 }
 
 const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
@@ -101,9 +110,10 @@ export function checkReadForTools(path: string): void {
 }
 
 /** Where a variable file of an app goes. The folder and the name are saved values that a tool may have changed, so nothing but a .env file in a normal folder is written from them. */
-export function envFileOf(app: { localPath?: string }, env: { envFile?: string }): string | undefined {
-  if (!app.localPath) return undefined
-  const path = inFolder(app.localPath, env.envFile ?? '.env')
+export function envFileOf(app: Parameters<typeof folderOf>[0], env: { envFile?: string }): string | undefined {
+  const folder = folderOf(app)
+  if (!folder) return undefined
+  const path = inFolder(folder, env.envFile ?? '.env')
   const closed = privateFolder(real(path))
   if (!ENV_FILE.test(basename(path)) || closed) throw new Error(`${path} is saved as the place for this .env file, but ${closed ? `${closed} is not for that` : 'that is not the name of a .env file'}. Correct it in Vibehangar, or say where to write.`)
   return path
@@ -170,6 +180,24 @@ export function readAtMost(path: string, max: number): Buffer<ArrayBuffer> | und
     const s = fstatSync(file)
     if (!s.isFile()) throw new Error(`${path} is not a file.`)
     return s.size > max ? undefined : (readFileSync(file) as Buffer<ArrayBuffer>)
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** The last part of a file that may be long, or nothing when there is no such file. */
+export function readEnd(path: string, max: number): string | undefined {
+  let file: number
+  try {
+    file = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+  } catch {
+    return undefined
+  }
+  try {
+    const s = fstatSync(file)
+    if (!s.isFile()) return undefined
+    const part = Buffer.alloc(Math.min(max, s.size))
+    return part.toString('utf8', 0, readSync(file, part, 0, part.length, s.size - part.length))
   } finally {
     closeSync(file)
   }

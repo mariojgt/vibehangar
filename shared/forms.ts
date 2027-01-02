@@ -9,7 +9,7 @@ import type { Vault } from './vault.ts'
 
 const LABEL: Record<string, string> = {
   appIds: 'apps', autoRenew: 'renewal', cost: 'price', description: 'what it does', dashboardUrl: 'dashboard', deploy: 'how to deploy', dnsProvider: 'DNS', due: 'due date', envFile: '.env file', environmentId: 'what it points to', expiresOn: 'expiry date', hostId: 'where it runs',
-  localPath: 'folder', phones: 'Android and iPhone', renewsOn: 'renewal date', repos: 'repositories', serviceId: 'service', setup: 'how to set it up', url: 'address', account: 'login',
+  localPath: 'folder', copies: 'folders on your computers', phones: 'Android and iPhone', renewsOn: 'renewal date', repos: 'repositories', serviceId: 'service', setup: 'how to set it up', url: 'address', account: 'login',
 }
 /** The same things were changed somewhere else. Saving again with these in `accept` keeps what the person typed. */
 export class Conflict extends Error {

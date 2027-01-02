@@ -1,4 +1,4 @@
-import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, Pencil, Plus, Search, Trash2, WandSparkles } from 'lucide-react'
+import { ClipboardPaste, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, FolderGit2, FolderOpen, GitCommitHorizontal, Pencil, Plus, Search, Trash2, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { newId } from '../../../shared/crypto.ts'
 import { formatDotenv, parseDotenv, VARIABLE_NAME } from '../../../shared/dotenv.ts'
@@ -9,7 +9,7 @@ import { deleteRecord, readVariables, renderDotenv, setVariables, variables } fr
 import { PROVIDERS, providerForKey } from '../../../shared/providers.ts'
 import { appLive } from '../../../shared/live.ts'
 import { appNeeds } from '../../../shared/needs.ts'
-import { appMonthly, costReport, money } from '../../../shared/report.ts'
+import { appMonthly, costReport, lastWorked, money, since } from '../../../shared/report.ts'
 import { Canvas } from '../canvas.tsx'
 import { create, edit } from '../editor.tsx'
 import { History } from '../history.tsx'
@@ -61,7 +61,8 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
           <Button icon={Pencil} onClick={() => edit(app.id)}>Edit</Button>
         </div>
       </header>
-      <nav aria-label="App sections" className="-mx-3 mt-6 flex gap-1 overflow-x-auto">
+      <Whereabouts app={app} />
+      <nav aria-label="App sections" className="-mx-3 mt-4 flex gap-1 overflow-x-auto">
         {(Object.keys(TABS) as Tab[]).map((t) => (
           <a key={t} href={`#/apps/${app.slug}/${t}`} aria-current={t === current ? 'page' : undefined} className={cx('flex h-11 items-center gap-1.5 rounded-t-xl px-3.5 font-medium whitespace-nowrap transition-colors', t === current ? 'bg-bg text-ink' : 'text-ink2 hover:text-ink')}>
             {TABS[t]}{counts[t] ? <span className="text-ink3 tabular-nums">{counts[t]}</span> : null}
@@ -85,6 +86,20 @@ export function AppPage({ slug, tab = 'map' }: { slug: string; tab?: string }) {
   )
 }
 type TabProps = { app: Rec<App>; d: Data }
+
+/** The first answer to "where is it": the folder that was used last, and when that was. */
+function Whereabouts({ app }: { app: Rec<App> }) {
+  const copy1 = app.copies?.toSorted((a, b) => (b.worked ?? 0) - (a.worked ?? 0) || b.seen - a.seen)[0]
+  const path = copy1?.path ?? app.localPath
+  const worked = lastWorked(app)
+  if (!path && !worked) return null
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-[0.94rem] text-ink2">
+      {path && <button type="button" title="Copy the folder" onClick={() => void copy(path, 'Folder copied')} className="group flex min-h-8 min-w-0 items-center gap-2 text-left hover:text-ink"><FolderOpen size={16} className="shrink-0" /><span className="font-mono text-[0.9em] [overflow-wrap:anywhere]">{path}</span>{copy1 && <span>on {copy1.computer}</span>}</button>}
+      {worked && <span className="flex items-center gap-2" title={new Date(worked).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' })}><GitCommitHorizontal size={16} className="shrink-0" />Last commit {since(worked)}</span>}
+    </p>
+  )
+}
 const round = (n: number) => Math.round(n * 100) / 100
 
 // ------------------------------------------------------------------ map
@@ -110,7 +125,7 @@ function MapTab({ app, d }: TabProps) {
       <div className="min-w-0">
         <Canvas
           graph={graph}
-          height="h-[70vh] min-h-[440px]"
+          height="h-[70vh] min-h-[440px] lg:h-[calc(100dvh-20rem)]"
           onOpen={open}
           onMove={(layout) => void act((v) => v.patch<App>(app.id, { layout }))}
           onConnect={connect}
@@ -134,7 +149,7 @@ function Palette({ app, d }: TabProps) {
   const catalog = PROVIDERS.filter((p) => match(`${p.name} ${CATEGORY_LABEL[p.category]}`))
   const row = 'flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left font-medium transition-[background-color,scale] hover:bg-ink/6 active:scale-[0.98]'
   return (
-    <aside className="flex max-h-[70vh] min-h-[440px] flex-col rounded-2xl bg-surface shadow-card">
+    <aside className="flex max-h-[70vh] min-h-[440px] flex-col lg:max-h-[calc(100dvh-20rem)] rounded-2xl bg-surface shadow-card">
       <div className="p-3 pb-2">
         <h2 className="mb-2 px-1 font-semibold">Add to this app</h2>
         <div className="relative">
@@ -186,9 +201,14 @@ function SetupTab({ app, d }: TabProps) {
         <Card title="Where it lives">
           <dl className="space-y-3">
             {app.repos?.map((r) => <Fact key={r.url} name="Repository"><Ext href={r.url}>{r.url.replace(/^https?:\/\//, '')}</Ext></Fact>)}
-            {app.localPath && <Fact name="Folder"><span className="flex items-start gap-1"><code className="flex-1 font-mono text-[0.87rem]">{app.localPath}</code><span className="-my-1.5"><CopyButton text={app.localPath} label="Copy folder" /></span></span></Fact>}
+            {(app.copies?.length ? app.copies : app.localPath ? [{ computer: '', path: app.localPath, worked: undefined, seen: 0 }] : []).map((c) => (
+              <Fact key={c.computer} name={c.computer ? `Folder on ${c.computer}` : 'Folder'}>
+                <span className="flex items-start gap-1"><code className="flex-1 font-mono text-[0.87rem]">{c.path}</code><span className="-my-1.5"><CopyButton text={c.path} label={c.computer ? `Copy folder on ${c.computer}` : 'Copy folder'} /></span></span>
+                {!!c.seen && <span className="block text-[0.9rem] text-ink2">{c.worked ? `Last commit ${since(c.worked)}, scanned` : 'Scanned'} {since(c.seen)}</span>}
+              </Fact>
+            ))}
             {app.links?.map((l) => <Fact key={l.url} name={l.label || 'Link'}><Ext href={l.url}>{l.url.replace(/^https?:\/\//, '')}</Ext></Fact>)}
-            {!app.repos?.length && !app.localPath && <p className="text-ink2">No repository or folder saved.</p>}
+            {!app.repos?.length && !app.localPath && !app.copies?.length && <p className="text-ink2">No repository or folder saved.</p>}
           </dl>
         </Card>
         <Card title="Environments" flush action={<Button look="quiet" small icon={Plus} onClick={() => create('environment', { appId: app.id })}>Add</Button>}>
