@@ -129,6 +129,31 @@ test('a vault has a size limit, can be deleted by its owner, and its name is fre
   }
 })
 
+test('a deleted vault leaves the list, also when the list does not answer at first', async () => {
+  const c = await startCloud({ SIGNUPS: 'open' })
+  try {
+    const password = 'ana has a long password'
+    const listed = async () => (await c.sql('RegistryObject', 'registry', 'SELECT name FROM vaults')).length
+    const left = async () => (await c.sql('VaultObject', 'ana', "SELECT name FROM sqlite_master WHERE name = 'about'")).length
+    const ana = await open(c, 'ana', password)
+    await c.sql('RegistryObject', 'registry', 'ALTER TABLE accounts RENAME TO away')
+    await ana.api.json('DELETE', '/vault', { currentAuth: await passwordProof(ana, password) })
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepEqual([await listed(), await left()], [1, 0], 'the data is gone at once, and the name is not free yet')
+    const object = (await c.worker.getEnv()).VAULTS.getByName('ana') as { retry(): Promise<void> }
+    await assert.rejects(object.retry())
+    await c.sql('RegistryObject', 'registry', 'ALTER TABLE away RENAME TO accounts')
+    await object.retry()
+    assert.equal(await listed(), 0)
+    // A late try does nothing to whoever has the name now.
+    await open(c, 'ana', 'someone else entirely')
+    await object.retry()
+    assert.deepEqual([await listed(), await left()], [1, 1])
+  } finally {
+    await c.stop()
+  }
+})
+
 test('a token that reads in a loop cannot fill a vault', async () => {
   const c = await startCloud({ SIGNUPS: 'open', MAX_VAULT_MB: '10' })
   try {

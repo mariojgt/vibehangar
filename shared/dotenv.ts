@@ -103,6 +103,10 @@ export function updateDotenv(text: string, pairs: EnvPair[]): { text: string; ch
     // A file that names one twice gets the value in both places, because readers disagree about which one counts.
     out += src.slice(at, l.from) + quoteValue(p.value, names)
     at = l.to
+    // What stands behind the closing quote belongs to the old value, unless it is a comment.
+    const end = src.indexOf('\n', at)
+    const rest = src.slice(at, end === -1 ? src.length : end)
+    if (!/^[ \t]*(#.*)?$/.test(rest)) at += rest.length
     changed.add(l.key)
   }
   out += src.slice(at)
@@ -113,10 +117,12 @@ export function updateDotenv(text: string, pairs: EnvPair[]): { text: string; ch
   return { text: (text.startsWith('\uFEFF') ? '\uFEFF' : '') + out, changed: [...changed], added: added.map((p) => p.key), kept: [...there].filter((k) => !want.has(k)) }
 }
 
-const PEM = /^-----BEGIN [A-Z0-9 ]{1,40}-----\n[^-]*-----END [A-Z0-9 ]{1,40}-----/
+/** One key or certificate, or several in a row. An old one with a password has lines such as "Proc-Type: 4,ENCRYPTED" in it. */
+const PEM = /^(?:-----BEGIN [A-Z0-9 ]{1,40}-----\n(?:(?!-----)[^])*-----END [A-Z0-9 ]{1,40}-----(?:\n(?=-----BEGIN ))?)+/
 
-/** Before 0.7.67, a value with \" and # in it was cut off there. Whether `saved` is what was left of this one. */
-export const wasCut = (saved: string, value: string): boolean => saved.endsWith('\\') && value.startsWith(`${saved.slice(0, -1)}"`)
+/** Before 0.7.67, a value with \" and # in it was cut off there, and before 0.7.77 a key with a password after its first line. Whether `saved` is what was left of this one. */
+export const wasCut = (saved: string, value: string): boolean =>
+  (saved.endsWith('\\') && value.startsWith(`${saved.slice(0, -1)}"`)) || (/^-----BEGIN [A-Z0-9 ]{1,40}-----$/.test(saved) && value.startsWith(`${saved}\n`))
 
 /** Where a quoted value ends. Some never do: then the quote is part of the value, and the next lines are not. */
 function closingQuote(s: string, from: number, q: string, eol: number): number {
